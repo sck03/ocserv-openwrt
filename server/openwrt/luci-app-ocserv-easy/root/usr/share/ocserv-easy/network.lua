@@ -16,7 +16,7 @@ elseif arg[1] == "create" and #arg == 5 then
     for _, port in ipairs({tcp, udp}) do
         assert(port:match("^%d+$") and tonumber(port) >= 1 and tonumber(port) <= 65535, "Invalid VPN port")
     end
-    local sections = firewall.sections({ipaddr=ip, netmask=mask, port=tcp, udp_port=udp})
+    local sections = firewall.sections({ipaddr=ip, netmask=mask, port=tcp, udp_port=udp, udp="1"})
     for _, id in ipairs(sorted(sections)) do
         local section = sections[id]
         print("set firewall." .. id .. "=" .. section[".type"])

@@ -2,6 +2,7 @@
 from pathlib import Path
 import unittest
 from lupa.lua51 import LuaRuntime, LuaError
+from lua_modules import install_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPERS = ROOT / 'server/openwrt/luci-app-ocserv-easy/root/usr/share/ocserv-easy'
@@ -16,6 +17,7 @@ class CommandExit(Exception):
 class MaintenanceTests(unittest.TestCase):
     def runtime(self, script, args):
         runtime = LuaRuntime(unpack_returned_tuples=True)
+        install_modules(runtime)
         runtime.globals().arg = runtime.table_from(args)
         runtime.globals().arg[0] = str(HELPERS / script).replace('\\', '/')
         output = []
@@ -32,12 +34,15 @@ class MaintenanceTests(unittest.TestCase):
 
     def test_managed_names_work_before_installation_and_after_package_removal(self):
         self.assertEqual(set(self.network(['names'], with_logic=False)),
-                         {'ocserv_vpn', 'ocserv_vpn_to_lan', 'ocserv_vpn_nat', 'ocserv_vpn_entry'})
+                         {'ocserv_vpn', 'ocserv_vpn_to_lan', 'ocserv_vpn_nat', 'ocserv_vpn_entry', 'ocserv_vpn_entry_udp', 'ocserv_account_policy'})
 
     def test_candidate_contains_correct_pool_ports_and_device_list(self):
         commands = self.network(['create', '10.77.0.0', '255.255.255.0', '4443', '8443'])
         self.assertIn("set firewall.ocserv_vpn_nat.src_ip='10.77.0.0/24'", commands)
-        self.assertIn("set firewall.ocserv_vpn_entry.dest_port='4443 8443'", commands)
+        self.assertIn("set firewall.ocserv_vpn_entry.dest_port='4443'", commands)
+        self.assertIn("set firewall.ocserv_vpn_entry.proto='tcp'", commands)
+        self.assertIn("set firewall.ocserv_vpn_entry_udp.dest_port='8443'", commands)
+        self.assertIn("set firewall.ocserv_vpn_entry_udp.proto='udp'", commands)
         self.assertIn("add_list firewall.ocserv_vpn.device='vpns+'", commands)
         self.assertEqual(commands[-1], 'commit firewall')
         self.assertEqual(sum(line.startswith('set firewall.') and line.endswith('=zone') for line in commands), 1)

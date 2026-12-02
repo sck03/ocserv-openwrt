@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from lupa.lua51 import LuaRuntime
+from lua_modules import install_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class RuntimeTests(unittest.TestCase):
     def test_account_records_use_the_same_strict_policy_at_startup(self):
         lua = LuaRuntime(unpack_returned_tuples=True)
+        install_modules(lua)
         logic = lua.execute((ROOT / "server/openwrt/ocserv/files/lua/logic.lua").read_text(encoding="utf-8"))
         hashed = "$6$fixtureSalt$" + "a" * 86
         for password, expected in ((hashed, hashed), ("!" + hashed, "!" + hashed),

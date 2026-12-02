@@ -1,0 +1,22 @@
+#!/usr/bin/lua
+-- Root-only CLI bridge to the same transaction and revocation path as LuCI.
+local logic=require "ocserv.logic"
+local ok,result=pcall(function()
+    logic.require(require("nixio").getuid()==0,"forbidden")
+    local command,name,mode=unpack(arg)
+    logic.require(logic.username(name),"invalid_username")
+    if command=="validate" then
+        if mode and mode~="" then require("ocserv.access").mode(mode) end
+        return "valid"
+    end
+    logic.require(command=="save","bad_action")
+    local raw=io.read(260) or ""
+    local password,repeat_password=raw:match("^([^\n]*)\n([^\n]*)\n$")
+    logic.require(password and password==repeat_password,"password_mismatch")
+    return require("luci.model.ocserv_easy.backend").account_cli(name,password,mode~="" and mode or nil).effect
+end)
+if not ok then
+    io.stderr:write("Account update failed: ",type(result)=="table" and result.code or "internal_error","\n")
+    os.exit(1)
+end
+if arg[1]~="validate" then io.stdout:write("Account: ",result,"\n") end

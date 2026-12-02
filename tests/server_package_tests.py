@@ -54,7 +54,8 @@ class ServerPackageTests(unittest.TestCase):
         startup.parent.mkdir(parents=True)
         shutil.copyfile(self.root / "server/openwrt/ocserv/files/ocserv.init", startup)
         (server_root / "usr/libexec").mkdir(parents=True)
-        shutil.copyfile(self.root / "server/openwrt/ocserv/files/ocserv-render", server_root / "usr/libexec/ocserv-render")
+        for name in ('ocserv-render', 'ocserv-access'):
+            shutil.copyfile(self.root / "server/openwrt/ocserv/files" / name, server_root / "usr/libexec" / name)
         shutil.copytree(self.root / "server/openwrt/ocserv/files/lua", server_root / "usr/lib/lua/ocserv")
         ui = self.root / "server/openwrt/luci-app-ocserv-easy"
         self.ui_stage = self.sdk / "build_dir/target-fixture/luci-app-ocserv-easy/.pkgdir/luci-app-ocserv-easy"
@@ -62,7 +63,7 @@ class ServerPackageTests(unittest.TestCase):
         shutil.copytree(ui / "luasrc", self.ui_stage / "usr/lib/lua/luci")
         shutil.copytree(ui / "htdocs", self.ui_stage / "www")
         self.runtime = {self.ui_stage / relative for relative in (
-            "etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/sbin/lansyra-uninstall")}
+            "etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/sbin/lansyra-uninstall")}
         for path in self.runtime:
             path.chmod(0o755)
 

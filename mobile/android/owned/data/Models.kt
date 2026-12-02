@@ -92,7 +92,7 @@ data class AppSettings(
     val splitTunnelNetworks: Set<String> = emptySet(),
 
     /** Keep LAN/private-range traffic off the tunnel. */
-    val bypassLocalNetworks: Boolean = true,
+    val bypassLocalNetworks: Boolean = false,
 
     val connectOnBoot: Boolean = false,
     val reconnectOnNetworkChange: Boolean = true,

@@ -41,7 +41,8 @@ local function reset()
         ocserv_vpn={ [".name"]="ocserv_vpn", [".type"]="zone", name="ocvpn", device={"vpns+"}, input="ACCEPT", output="ACCEPT", forward="REJECT", mtu_fix="1" },
         ocserv_vpn_to_lan={ [".name"]="ocserv_vpn_to_lan", [".type"]="forwarding", src="ocvpn", dest="lan" },
         ocserv_vpn_nat={ [".name"]="ocserv_vpn_nat", [".type"]="nat", name="ocserv VPN source NAT", src="lan", src_ip="10.77.0.0/24", proto="all", family="ipv4", target="MASQUERADE" },
-        ocserv_vpn_entry={ [".name"]="ocserv_vpn_entry", [".type"]="rule", name="Allow ocserv from LAN", src="lan", proto="tcp udp", dest_port="4443", target="ACCEPT" }
+        ocserv_vpn_entry={ [".name"]="ocserv_vpn_entry", [".type"]="rule", name="Allow ocserv from LAN", src="lan", proto="tcp", dest_port="4443", target="ACCEPT" },
+        ocserv_vpn_entry_udp={ [".name"]="ocserv_vpn_entry_udp", [".type"]="rule", name="Allow ocserv UDP from LAN", src="lan", proto="udp", dest_port="4443", target="ACCEPT" }
     }
     S.files["/etc/config/ocserv"]=serialize(S.db);S.history[S.files["/etc/config/ocserv"]]=clone(S.db)
     S.files["/etc/config/firewall"]=serialize(S.firewall);S.history[S.files["/etc/config/firewall"]]=clone(S.firewall)
@@ -84,6 +85,7 @@ local fs={
         if S.history[S.files[to]] then
             if to=="/etc/config/ocserv" then S.db=clone(S.history[S.files[to]]) end
             if to=="/etc/config/firewall" then S.firewall=clone(S.history[S.files[to]]) end
+            if to=="/etc/config/openclash" then S.openclash=clone(S.history[S.files[to]]) end
         end
         return true
     end
@@ -114,30 +116,39 @@ local function cursor(directory,savedir)
     directory=directory or "/etc/config"
     local db=clone(directory=="/etc/config" and S.db or S.history[S.files[directory.."/ocserv"]] or S.db)
     local fw=clone(directory=="/etc/config" and S.firewall or S.history[S.files[directory.."/firewall"]] or S.firewall)
+    local oc=clone(directory=="/etc/config" and S.openclash or S.history[S.files[directory.."/openclash"]] or S.openclash or {})
     local function find(id)for _,row in ipairs(db)do if row[".name"]==id then return row end end end
     local function find_fw(id) return fw[id] end
+    local function package_row(package,id)
+        if package=="firewall" then return find_fw(id) end
+        if package=="openclash" then return oc[id] end
+        if package=="ocserv" then return find(id) end
+    end
     return {
         get_confdir=function()return directory end,get_savedir=function()return savedir end,
         load=function(_,package)return directory=="/etc/config" or S.fail_load~=package end,unload=function()end,
-        get=function(_,package,id,key)local row=package=="firewall" and find_fw(id) or find(id);return row and row[key or ".type"]end,
-        get_all=function(_,package,id)return clone(package=="firewall" and find_fw(id) or find(id))end,
+        get=function(_,package,id,key)local row=package_row(package,id);return row and row[key or ".type"]end,
+        get_all=function(_,package,id)return clone(package_row(package,id))end,
         get_first=function()return "lan"end,
         foreach=function(_,package,kind,fn)if package=="ocserv"then for _,row in ipairs(db)do if row[".type"]==kind then fn(clone(row))end end end end,
         changes=function(_,package)return (S.pending==true or S.pending==package) and {[package]={"pending"}} or {}end,
         add=function(_,package,kind)local id="added"..tostring(#db+1);if package=="firewall" then id="added-fw"..tostring(#db+1);fw[id]={[".name"]=id,[".type"]=kind};return id end;db[#db+1]={[".name"]=id,[".type"]=kind};return id end,
         set=function(_,package,id,key,value)
             if package=="firewall" and value==nil then fw[id]={[".name"]=id,[".type"]=key};return true end
-            local row=package=="firewall" and find_fw(id) or find(id);if not row then return nil end;row[key]=value;return true
+            if package=="openclash" and value==nil then oc[id]={[".name"]=id,[".type"]=key};return true end
+            local row=package_row(package,id);if not row then return nil end;row[key]=value;return true
         end,
         delete=function(_,package,id,key)
-            local row=package=="firewall" and find_fw(id) or find(id)
+            local row=package_row(package,id)
             if key then if not row or row[key]==nil then return false end;row[key]=nil;return true end
             if package=="firewall" then fw[id]=nil;return true end
+            if package=="openclash" then oc[id]=nil;return true end
             for i,item in ipairs(db)do if item[".name"]==id then table.remove(db,i);return true end end
         end,
         revert=function()db=clone(S.db);fw=clone(S.firewall);return true end,
         commit=function(_,package)
             if S.fail_commit then return nil end
+            if package=="openclash" then local raw=serialize(oc);S.history[raw]=clone(oc);S.files[directory.."/openclash"]=raw;if directory=="/etc/config" then S.openclash=clone(oc) end;return true end
             if package=="firewall" then local raw=serialize(fw);S.history[raw]=clone(fw);S.files[directory.."/firewall"]=raw;if directory=="/etc/config" then S.firewall=clone(fw) end;return true end
             local raw=serialize(db);S.history[raw]=clone(db);S.files[directory.."/ocserv"]=raw;if directory=="/etc/config" then S.db=clone(db) end;return true
         end

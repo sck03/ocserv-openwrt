@@ -1,7 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Pure policy and rendering shared by service startup and management.
 local M = {}
-M.settings_contract = 3
+M.settings_contract = 4
+local access = require "ocserv.access"
 
 function M.fail(code) error({ code = code }, 0) end
 function M.require(ok, code) if not ok then M.fail(code) end return ok end
@@ -172,7 +173,7 @@ function M.public_users(users)
         if u.name and u.name ~= "" then
             local password=type(u.password)=="string" and u.password or ""
             local valid=M.password_hash((password:gsub("^!+","")))
-            rows[#rows+1] = { id=u.id, name=u.name, group=M.user_group(u.group), enabled=valid and password:sub(1,1)~="!", needs_password=not valid }
+            rows[#rows+1] = { id=u.id, name=u.name, group=M.user_group(u.group), access=access.mode(u.access), enabled=valid and password:sub(1,1)~="!", needs_password=not valid }
         end
     end
     return rows
@@ -200,7 +201,7 @@ function M.change_user(users, request, hash_password)
     local target, index
     local copy = {}
     for i,u in ipairs(users) do
-        copy[i] = { id=u.id, name=u.name, group=u.group, password=u.password }
+        copy[i] = { id=u.id, name=u.name, group=u.group, password=u.password, access=u.access }
         if request.id and request.id ~= "" and u.id == request.id then target=copy[i]; index=i end
     end
     M.require(not request.id or request.id == "" or target, "user_not_found")
@@ -213,6 +214,7 @@ function M.change_user(users, request, hash_password)
         M.require(M.username(request.name), "invalid_username")
         M.require(M.group(request.group or "*"), "invalid_group")
         M.require(type(request.enabled) == "boolean", "bad_request")
+        local mode=access.mode(request.access or (target and target.access))
         for _,u in ipairs(copy) do M.require(u == target or u.name ~= request.name, "duplicate_user") end
         local password = request.password or ""
         M.require(type(password) == "string", "invalid_password")
@@ -223,11 +225,12 @@ function M.change_user(users, request, hash_password)
         local encoded = password ~= "" and hash_password(password) or previous:gsub("^!+", "")
         M.require(M.password_hash(encoded), "hash_failed")
         if not request.enabled then encoded = "!" .. encoded end
-        if target and (target.name ~= request.name or (target.group or "*") ~= (request.group or "*") or
+        if target and (target.name ~= request.name or access.mode(target.access)~=mode or (target.group or "*") ~= (request.group or "*") or
            (target.password ~= encoded and not (previous:sub(1,1)=="!" and request.enabled and password==""))) then revoke=target.name end
         target = target or {}
         if not index then copy[#copy+1]=target end
         target.name=request.name; target.group=request.group or "*"; target.password=encoded
+        target.access=mode
     end
     M.passwd(copy)
     return copy, revoke
@@ -236,6 +239,7 @@ end
 M.defaults = { port="4443", udp_port="", max_clients="8", max_same="2", dpd="120", udp="1", compression="0",
     cisco_compat="1", predictable_ips="1", ipaddr="192.168.100.0", netmask="255.255.255.0", ip6addr="", default_domain="", easy_public_url="",
     ping_leases="0",server_cert="/etc/ocserv/server-cert.pem",server_key="/etc/ocserv/server-key.pem" }
+for key,value in pairs(access.defaults) do M.defaults[key]=value end
 local numbers={port={1,65535},max_clients={1,4096},max_same={1,64},dpd={10,3600}}
 local flags={udp=true,compression=true,cisco_compat=true,predictable_ips=true,ping_leases=true}
 local certificate_modes={pin=true,address=true,profile=true}
@@ -338,6 +342,7 @@ function M.validate_settings(input)
             end
         end
     end
+    access.validate(out,input.route_mode)
     return out,dns,routes
 end
 function M.render(template, extra, config, dns, routes, context)
@@ -347,6 +352,16 @@ function M.render(template, extra, config, dns, routes, context)
     for line in ((extra or "").."\n"):gmatch("([^\n]*)\n") do
         M.require(not line:match("^%s*split%-dns%s*=") and
             not line:match("^%s*tunnel%-all%-dns%s*="), "unsupported_dns_policy")
+        if config.account_policy=="1" then
+            local key=line:match("^%s*([%w-]+)%s*=")
+            M.require(not ({["config-per-user"]=true,["config-per-group"]=true,["connect-script"]=true,
+                ["disconnect-script"]=true,["default-user-config"]=true,["default-group-config"]=true,
+                ["ipv6-network"]=true,["ipv4-network"]=true,["ipv4-netmask"]=true,
+                ["auth"]=true,["enable-auth"]=true,["device"]=true,["no-route"]=true,["route"]=true,["dns"]=true,
+                ["explicit-ipv4"]=true,["restrict-user-to-routes"]=true,["append-routes"]=true,
+                ["proxy-proto"]=true,["ipv6-subnet-prefix"]=true})[key] and
+                not line:match("^%s*%["),"custom_override")
+        end
     end
     local function flag(key,default) return (config[key] or default)=="1" and "true" or "false" end
     local domain=config.default_domain or ""
@@ -360,12 +375,17 @@ function M.render(template, extra, config, dns, routes, context)
         PING_LEASES=flag("ping_leases","0"), UDP=(config.udp or "1")=="1" and "" or "#", COMPRESSION=config.compression=="1" and "" or "#",
         IPV4ADDR=config.ipaddr or "192.168.100.0", NETMASK=config.netmask or "255.255.255.0", IPV6ADDR=config.ip6addr or "",
         ENABLE_IPV6=config.ip6addr and config.ip6addr~="" and "" or "#",
-        SERVER_CERT=config.server_cert or "/etc/ocserv/server-cert.pem", SERVER_KEY=config.server_key or "/etc/ocserv/server-key.pem" }
+        SERVER_CERT=config.server_cert or "/etc/ocserv/server-cert.pem", SERVER_KEY=config.server_key or "/etc/ocserv/server-key.pem",
+        USER_CONFIG=config.account_policy=="1" and access.directory or "/etc/ocserv/config-per-user/",
+        GROUP_CONFIG=config.account_policy=="1" and "#" or "" }
     for _,value in pairs(values) do M.require(M.text(value,512) and not value:find("[~&]"), "unsafe_config_value") end
     local output={template:gsub("|([A-Z0-9_]+)|",function(key) M.require(values[key]~=nil,"unknown_template"); return values[key] end),
         "\n",extra or "","\n"}
     for _,row in ipairs(routes) do output[#output+1]="route = "..row.ip.."/"..row.netmask.."\n" end
     for _,row in ipairs(dns) do output[#output+1]="dns = "..row.ip.."\n" end
+    if config.account_policy=="1" then
+        output[#output+1]="connect-script = /usr/libexec/ocserv-access\ndisconnect-script = /usr/libexec/ocserv-access\n"
+    end
     return table.concat(output)
 end
 function M.standard_auth(runtime)

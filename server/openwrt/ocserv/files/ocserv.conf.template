@@ -47,8 +47,8 @@ ipv4-netmask = |NETMASK|
 # Clients use the VPN DNS; domain and proxy decisions belong to the resolver.
 tunnel-all-dns = true
 ping-leases = |PING_LEASES|
-config-per-user = /etc/ocserv/config-per-user/
-config-per-group = /etc/ocserv/config-per-group/
+config-per-user = |USER_CONFIG|
+|GROUP_CONFIG|config-per-group = /etc/ocserv/config-per-group/
 route-add-cmd = "/sbin/route add -net %{RI} dev %{D}"
 route-del-cmd = "/sbin/route del -net %{RI} dev %{D}"
 cisco-client-compat = |CISCO_COMPAT|

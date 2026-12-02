@@ -88,10 +88,10 @@ if [ "${OCSERV_EASY_LOCK_OWNER:-}" != "$$" ]; then
 fi
 
 journal=/etc/lansyra-uninstall
-keys='firewall nikki momo nikki-template momo-template'
+keys='firewall openclash nikki momo nikki-template momo-template'
 target() {
     case "$1" in
-        firewall|nikki|momo) printf '/etc/config/%s' "$1" ;;
+        firewall|openclash|nikki|momo) printf '/etc/config/%s' "$1" ;;
         nikki-template) printf '/etc/nikki/ucode/hijack.ut' ;;
         momo-template) printf '/etc/momo/ucode/hijack.ut' ;;
         *) return 1 ;;
@@ -102,7 +102,7 @@ replace_file() {
 }
 reload_network() {
     bounded 30 "$firewall_command" check && bounded 30 /etc/init.d/firewall reload || return 1
-    for proxy in nikki momo; do
+    for proxy in openclash nikki momo; do
         if [ -f "$journal/restart-$proxy" ]; then bounded 100 /etc/init.d/"$proxy" restart || return 1; fi
     done
 }
@@ -209,6 +209,12 @@ for package in firewall nikki momo; do
     done
     uci -c "$journal/after" -t "$journal/delta" commit "$package"
 done
+if [ -f "$journal/after/openclash" ] && [ -x /usr/libexec/ocserv-access ]; then
+    bounded 30 /usr/libexec/ocserv-access restore-proxy "$journal/after" "$journal/delta"
+    if ! cmp -s "$journal/before/openclash" "$journal/after/openclash" && service_running openclash; then
+        : > "$journal/restart-openclash"
+    fi
+fi
 for proxy in nikki momo; do
     template="$journal/after/$proxy-template"
     if [ -f "$template" ]; then
@@ -231,6 +237,7 @@ for key in $keys; do
     cmp -s "$path" "$journal/after/$key" || replace_file "$journal/after/$key" "$path"
 done
 reload_network
+if [ -x /usr/libexec/ocserv-access ]; then bounded 30 /usr/libexec/ocserv-access cleanup; fi
 if [ "$#" -gt 0 ]; then
     echo "正在删除软件包：$*"
     apk del "$@"
@@ -240,7 +247,11 @@ for package in ocserv luci-app-ocserv-easy luci-app-ocserv luci-i18n-ocserv-zh-c
 done
 rm -f /etc/config/ocserv /etc/config/ocserv.apk-new /etc/config/ocserv.apk-old
 rm -rf -- /etc/ocserv
-rm -f /var/etc/ocserv.conf /var/etc/ocpasswd /var/run/ocserv.pid
+rm -f /var/etc/ocserv.conf /var/etc/ocpasswd /var/etc/ocserv-access.nft /var/run/ocserv.pid
+rm -rf -- /var/etc/ocserv-users
+if [ -d /var/run/ocserv-access ]; then
+    find /var/run/ocserv-access -mindepth 1 -maxdepth 1 ! -name lock -exec rm -rf -- '{}' ';'
+fi
 # Keep the shared lock inode: an already waiting process must see the same lock.
 if [ -d /var/run/ocserv-easy ]; then
     find /var/run/ocserv-easy -mindepth 1 -maxdepth 1 ! -name lock -exec rm -rf -- '{}' ';'

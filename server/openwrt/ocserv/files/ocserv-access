@@ -1,0 +1,21 @@
+#!/usr/bin/lua
+-- Never log account credentials, environment contents or child output.
+local ok,failure=pcall(function()
+    local runtime=require "ocserv.access_runtime"
+    local command=arg[1]
+    if command=="prepare" then runtime.prepare()
+    elseif command=="stop" then runtime.stop()
+    elseif command=="cleanup" then runtime.cleanup()
+    elseif command=="restore-proxy" then runtime.restore_proxy(arg[2],arg[3])
+    else
+        local env={}
+        for _,key in ipairs({"REASON","USERNAME","DEVICE","IP_REMOTE","IPV6_REMOTE","ID"}) do env[key]=os.getenv(key) end
+        runtime.event(env)
+    end
+end)
+if not ok then
+    local code=type(failure)=="table" and failure.code or "internal_error"
+    require("nixio").syslog("err","ocserv account policy: "..code)
+    io.stderr:write("ocserv account policy: ",code,"\n")
+    os.exit(1)
+end

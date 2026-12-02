@@ -30,6 +30,7 @@ if name=='lua':
     if pathlib.Path(args[0]).name=='network.lua':
         runtime.globals().arg=runtime.table_from(args[1:]);runtime.globals().arg[0]=args[0]
         runtime.execute('local path=...; package.preload["ocserv.logic"]=function() return assert(loadfile(path))() end',str(root/'bundle/logic.lua'))
+        runtime.execute('local path=...; package.preload["ocserv.access"]=function() return assert(loadfile(path))() end',str(root/'bundle/access.lua'))
         runtime.execute(pathlib.Path(args[0]).read_text())
         sys.exit(0)
     def open_file(path,flags,mode):
@@ -237,6 +238,7 @@ with tempfile.TemporaryDirectory(prefix='lansyra-install-test-') as temporary:
             'network.lua':'server/openwrt/luci-app-ocserv-easy/root/usr/share/ocserv-easy/network.lua',
             'firewall.lua':'server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/firewall.lua',
             'logic.lua':'server/openwrt/ocserv/files/lua/logic.lua',
+            'access.lua':'server/openwrt/ocserv/files/lua/access.lua',
         }.items(): (root/'bundle'/name).write_text((ROOT/source).read_text(),encoding='utf-8')
         lease=(ROOT / 'server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/lease.lua').read_text(encoding='utf-8')
         (root / 'bundle/lease.lua').write_text(lease.replace('/var/run/',str(root/'var/run')+'/'),encoding='utf-8')

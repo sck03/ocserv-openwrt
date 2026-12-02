@@ -345,7 +345,7 @@
   }
   function renderPresence(badge) {
     var count = onlineCounts[badge.dataset.account] || 0;
-    var text = state.online_error
+    var text = state.online_error || state.online === undefined
       ? t("未知", "Unknown")
       : count
         ? t("在线", "Online") + (count > 1 ? " (" + count + ")" : "")
@@ -363,6 +363,7 @@
       [
         t("登录账号", "Username"),
         t("用户组", "Group"),
+        t("上网方式", "Internet access"),
         t("账号状态", "Account status"),
         t("在线状态", "Online"),
         t("操作", "Actions"),
@@ -395,6 +396,7 @@
                 id: user.id,
                 name: user.name,
                 group: user.group,
+                access: user.access,
                 password: "",
                 enabled: !user.enabled,
               },
@@ -407,6 +409,7 @@
         return element("tr", {}, [
           element("td", { text: user.name }),
           element("td", { text: user.group }),
+          element("td", { text: user.access === "proxy" ? t("允许 OpenClash", "Allow OpenClash") : t("主路由直连", "Direct via main router") }),
           element("td", {
             className: user.needs_password
               ? "easy-bad"
@@ -778,14 +781,15 @@
     statusRead.cancel();
     onlineRead.cancel();
     return loadRead.run(function (data) {
-      if (data.api_version !== 5 || !data.permissions) throw { code: "interface_mismatch" };
+      if (data.api_version !== 6 || !data.permissions) throw { code: "interface_mismatch" };
       backgroundRefresh = false;
       state = data;
-      onlineLoadedVersion = data.online_version;
+      onlineLoadedVersion = null;
       if (preserveDialog && readerOpen) {
         renderStatus();
         renderTab();
       } else render();
+      refreshOnline();
       return true;
     });
   }

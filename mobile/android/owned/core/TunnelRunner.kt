@@ -282,7 +282,7 @@ class TunnelRunner(
 
     private fun selectDns(ip: LibOpenConnect.IPInfo, ipv6: Boolean): List<String> {
         require(ip.splitDNS.isNullOrEmpty()) { "Android requires a server without split DNS; use full VPN DNS instead." }
-        val dns = profile.customDnsServers.ifEmpty { ip.DNS.orEmpty() }.distinct()
+        val dns = ip.DNS.orEmpty().ifEmpty { profile.customDnsServers }.distinct()
         require(dns.size <= 3 && dns.all { Net.isValidIp(it) }) { "Invalid DNS servers" }
         return dns.filter { ipv6 || ':' !in it }.also {
             require(it.isNotEmpty()) { "The connection has no reachable DNS server" }

@@ -18,6 +18,7 @@ class ConfigTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = LuaRuntime(unpack_returned_tuples=True)
+        install_modules(cls.lua)
         cls.logic = cls.lua.execute((ROOT / "server/openwrt/ocserv/files/lua/logic.lua").read_text(encoding="utf-8"))
         cls.template = (PACKAGE / "ocserv.conf.template").read_text(encoding="utf-8")
         install_modules(cls.lua)

@@ -43,6 +43,7 @@ function M.start()
     if not fs.stat("/var/etc") then logic.require(fs.mkdir("/var/etc", "755"), "write_failed") end
     storage.directory("/var/etc/ocserv-stage")
     M.check(config, passwd, "/var/etc/ocserv-stage/check")
+    require("ocserv.access_runtime").prepare()
     logic.require(source == storage.read("/etc/config/ocserv"), "stale_revision")
     local files = {{path = "/var/etc/ocpasswd", value = passwd}, {path = "/var/etc/ocserv.conf", value = config}}
     for _, file in ipairs(files) do file.before = storage.read(file.path) end

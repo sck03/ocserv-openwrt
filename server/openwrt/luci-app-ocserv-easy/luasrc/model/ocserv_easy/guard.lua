@@ -117,8 +117,18 @@ local function detect(c,admin)
     c:foreach("dropbear","dropbear",function(s) local p=tonumber(s.Port); if p and p>0 and p<=65535 then ports[p]=true end end)
     local management={}; for p in pairs(ports) do management[#management+1]=p end; table.sort(management)
     logic.require(not ports[port],"guard_port_conflict")
+    local account_policy=c:get("ocserv","config","account_policy")=="1"
+    local proxy_pool
+    if account_policy then
+        logic.require(selected=="openclash","access_requires_openclash")
+        local settings=require("ocserv.access_runtime").settings()
+        local pools=require("ocserv.access").validate(settings,"all")
+        require("ocserv.access_runtime").topology(settings)
+        proxy_pool=pools.proxy.cidr
+    end
     return {lan=value.address,device=device,admin=admin,lan_network=address(network),lan_mask=logic.mask(prefix),
-        pool=pool,prefix=bits,dns=address(poolnum+1),port=port,udp_port=udp,management=management,proxy=selected}
+        pool=pool,prefix=bits,dns=address(poolnum+1),port=port,udp_port=udp,management=management,proxy=selected,
+        udp_enabled=c:get("ocserv","config","udp")~="0",account_policy=account_policy,proxy_pool=proxy_pool}
 end
 local function running()
     local pid=(read("/var/run/ocserv.pid") or ""):match("^%s*(%d+)%s*$")
@@ -168,23 +178,29 @@ local function plan(c,info)
     else
         for key,value in pairs({device={"vpns+"},input="ACCEPT",output="ACCEPT",forward="REJECT",mtu_fix="1"}) do option("firewall",zone,key,value) end
     end
-    for name,values in pairs({
+    local entries={
         lansyra_vpn_to_lan={[".type"]="forwarding",src="ocvpn",dest="lan"},
-        lansyra_ocserv_entry={[".type"]="rule",name="Allow-ocserv-from-LAN",src="lan",dest_ip=info.lan,proto="tcp udp",dest_port=tostring(info.port).." "..tostring(info.udp_port),family="ipv4",target="ACCEPT"},
-        lansyra_ocserv_entry6={[".type"]="rule",name="Allow-ocserv-over-IPv6",src="lan",proto="tcp udp",dest_port=tostring(info.port).." "..tostring(info.udp_port),family="ipv6",target="ACCEPT"},
+        lansyra_ocserv_entry={[".type"]="rule",name="Allow-ocserv-from-LAN",src="lan",dest_ip=info.lan,proto="tcp",dest_port=tostring(info.port),family="ipv4",target="ACCEPT"},
+        lansyra_ocserv_entry6={[".type"]="rule",name="Allow-ocserv-over-IPv6",src="lan",proto="tcp",dest_port=tostring(info.port),family="ipv6",target="ACCEPT"},
         lansyra_guard={[".type"]="include",type="nftables",path=rulefile,position="ruleset-prepend",enabled="1"}
-    }) do
+    }
+    if info.udp_enabled then
+        entries.lansyra_ocserv_udp={[".type"]="rule",name="Allow-ocserv-UDP",src="lan",proto="udp",dest_port=tostring(info.udp_port),target="ACCEPT"}
+    end
+    for name,values in pairs(entries) do
         logic.require(not c:get("firewall",name),"guard_section_conflict")
         whole("firewall",name,values)
     end
     option("ocserv","config","zone","ocvpn")
     option("ocserv","config","ipaddr",info.pool)
     option("ocserv","config","netmask",logic.mask(info.prefix))
-    option("ocserv","config","ip6addr",false)
-    c:foreach("ocserv","dns",function(s) whole("ocserv",s[".name"],false) end)
-    c:foreach("ocserv","routes",function(s) whole("ocserv",s[".name"],false) end)
-    logic.require(not c:get("ocserv","lansyra_guard_dns"),"guard_section_conflict")
-    whole("ocserv","lansyra_guard_dns",{[".type"]="dns",ip=info.dns})
+    if not info.account_policy then
+        option("ocserv","config","ip6addr",false)
+        c:foreach("ocserv","dns",function(s) whole("ocserv",s[".name"],false) end)
+        c:foreach("ocserv","routes",function(s) whole("ocserv",s[".name"],false) end)
+        logic.require(not c:get("ocserv","lansyra_guard_dns"),"guard_section_conflict")
+        whole("ocserv","lansyra_guard_dns",{[".type"]="dns",ip=info.dns})
+    end
     -- The proxy intercepts VPN DNS before dnsmasq; retain its listeners/upstreams.
     logic.require(c:get_first("dhcp","dnsmasq"),"guard_requires_dnsmasq")
     local extra=read("/etc/ocserv/ocserv.conf.local")
@@ -197,15 +213,21 @@ local function plan(c,info)
     lines[#lines+1]="# Managed by the VPN-only switch; restored when disabled."
     -- Leave the listener dual-stack. The input rules restrict access to VPN
     -- ports, including when an upstream router routes public IPv6 to the N1.
-    lines[#lines+1]="no-route = "..info.lan_network.."/"..info.lan_mask
+    if not info.account_policy then
+        lines[#lines+1]="route = default"
+        lines[#lines+1]="route = "..info.lan_network.."/"..info.lan_mask
+    end
     state.files[1]={path="/etc/ocserv/ocserv.conf.local",before=extra or false,after=table.concat(lines,"\n").."\n"}
     local template=read("/usr/share/ocserv-easy/guard.nft.in")
     logic.require(template and not fs.stat(rulefile),"guard_section_conflict")
-    local substitutions={LAN_DEVICE=info.device,LAN_ADDRESS=info.lan,ADMIN_ADDRESS=info.admin,VPN_POOL=info.pool.."/"..info.prefix,VPN_DNS=info.dns,
-        VPN_TCP_PORT=tostring(info.port),VPN_UDP_PORT=tostring(info.udp_port),ADMIN_PORTS=table.concat(info.management,", ")}
+    local pools=info.pool.."/"..info.prefix
+    if info.proxy_pool then pools="{ "..pools..", "..info.proxy_pool.." }" end
+    local substitutions={LAN_DEVICE=info.device,LAN_ADDRESS=info.lan,ADMIN_ADDRESS=info.admin,VPN_POOL=pools,VPN_DNS=info.dns,
+        VPN_TCP_PORT=tostring(info.port),VPN_UDP_PORT=tostring(info.udp_port),ADMIN_PORTS=table.concat(info.management,", "),
+        UDP_PREFIX=info.udp_enabled and "" or "# ",VPN_LOCAL_PREFIX=info.account_policy and "# " or ""}
     local rules=template:gsub("@([A-Z_]+)@",function(key) return logic.require(substitutions[key],"guard_state_invalid") end)
     state.files[2]={path=rulefile,before=false,after=rules}
-    state.files[3]=proxy.plan(c,info,option,whole,read)
+    if not info.account_policy then state.files[3]=proxy.plan(c,info,option,whole,read) end
     return state
 end
 function M.status(admin,probe)

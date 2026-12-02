@@ -1,17 +1,19 @@
 """Exercise actual controller ACL decisions before privileged backend actions."""
 import json
 from pathlib import Path
+from lua_modules import install_modules
 from lupa.lua51 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
 lua = LuaRuntime(unpack_returned_tuples=True)
+install_modules(lua)
 model = ROOT / "server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy"
 lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
             "ocserv.logic", (ROOT / "server/openwrt/ocserv/files/lua/logic.lua").read_text(encoding="utf-8"))
 lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
             "luci.model.ocserv_easy.proxy_registry", (model / "proxy_registry.lua").read_text(encoding="utf-8"))
 lua.execute('''
-permissions={ocserv=true}; payload={action="settings",api_version=5}; raw="fixture"; calls=0
+permissions={ocserv=true}; payload={action="settings",api_version=6}; raw="fixture"; calls=0
 package.loaded["luci.dispatcher"]={context={authsession="fixture"}}
 package.loaded["luci.util"]={ubus=function(_,_,request)return {access=permissions[request.object]==true}end}
 package.loaded["luci.http"]={
@@ -27,7 +29,8 @@ lua.execute(controller.read_text(encoding="utf-8"))
 lua.execute('''
 local action=package.loaded["luci.controller.ocserv_easy"].action
 action();assert(response_code==403 and reply.error=="forbidden" and calls==0)
-permissions.firewall=true;action();assert(reply.ok and calls==1)
+permissions.firewall=true;action();assert(reply.error=="forbidden" and calls==0)
+permissions.openclash=true;action();assert(reply.ok and calls==1)
 payload.action="guard";action();assert(reply.error=="forbidden" and calls==1)
 permissions.dhcp=true;action();assert(reply.error=="forbidden" and calls==1)
 permissions.openclash=true;action();assert(reply.error=="forbidden" and calls==1)

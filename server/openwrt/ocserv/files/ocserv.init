@@ -95,3 +95,7 @@ boot() {
 	[ ! -e /etc/ocserv/easy-transaction/state.json ] || return 1
 	start
 }
+
+stop_service() {
+	/usr/libexec/ocserv-access stop
+}

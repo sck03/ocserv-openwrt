@@ -22,7 +22,7 @@ table inet lansyra_guard {
     chain before_proxy {
         type filter hook prerouting priority -190; policy accept;
         iifname $LAN_DEVICE jump lan_services
-        iifname $VPN_DEVICE fib daddr type local jump vpn_services
+        @VPN_LOCAL_PREFIX@iifname $VPN_DEVICE fib daddr type local jump vpn_services
     }
     chain lan_services {
         ct state invalid counter drop
@@ -30,9 +30,9 @@ table inet lansyra_guard {
         meta l4proto ipv6-icmp icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 counter return
         meta l4proto ipv6-icmp icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } counter return
         ip daddr $LAN_ADDRESS tcp dport $VPN_TCP_PORT counter return
-        ip daddr $LAN_ADDRESS udp dport $VPN_UDP_PORT counter return
+        @UDP_PREFIX@ip daddr $LAN_ADDRESS udp dport $VPN_UDP_PORT counter return
         meta nfproto ipv6 fib daddr type local tcp dport $VPN_TCP_PORT counter return
-        meta nfproto ipv6 fib daddr type local udp dport $VPN_UDP_PORT counter return
+        @UDP_PREFIX@meta nfproto ipv6 fib daddr type local udp dport $VPN_UDP_PORT counter return
         ip daddr $LAN_ADDRESS ip saddr $ADMIN_ADDRESS tcp dport $ADMIN_PORTS counter return
         ip daddr $LAN_ADDRESS ip saddr $ADMIN_ADDRESS icmp type echo-request counter return
         counter drop comment "LAN service denied"

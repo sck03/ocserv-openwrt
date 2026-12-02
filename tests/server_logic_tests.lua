@@ -642,7 +642,7 @@ test("a malformed hash can be reset without treating the old record as valid",fu
     check(backend.data().users[1].enabled and not backend.data().users[1].needs_password)
 end)
 test("backend default plain auth and no hash disclosure",function()
-    reset();local data=backend.data();check(data.api_version==5 and data.settings_supported and data.supported and data.running and data.users[1].password==nil)
+    reset();local data=backend.data();check(data.api_version==6 and data.settings_supported and data.supported and data.running and data.users[1].password==nil)
 end)
 test("configuration snapshots reject files changed after UCI loading or final field reads",function()
     local uci=package.loaded["luci.model.uci"]
@@ -806,7 +806,8 @@ test("network settings keep the managed firewall NAT and entry ports in sync",fu
     local result=request({action="settings",settings=settings,allow_restart=true})
     check(result.effect=="restarted")
     check(S.files["/etc/config/firewall"]:find("src_ip=10.88.0.0/23",1,true))
-    check(S.files["/etc/config/firewall"]:find("dest_port=5443 5444",1,true))
+    check(S.firewall.ocserv_vpn_entry.proto=="tcp" and S.firewall.ocserv_vpn_entry.dest_port=="5443")
+    check(S.firewall.ocserv_vpn_entry_udp.proto=="udp" and S.firewall.ocserv_vpn_entry_udp.dest_port=="5444")
 end)
 test("unchanged service settings repair a drifted managed firewall",function()
     reset();S.firewall.ocserv_vpn_nat.src_ip="10.77.0.0/16";S.files["/etc/config/firewall"]=serialize(S.firewall)

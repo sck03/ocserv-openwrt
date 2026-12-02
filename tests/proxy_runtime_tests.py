@@ -83,6 +83,8 @@ class ProxyRuntimeTests(unittest.TestCase):
             io.open=open_fixture
             cursor={get=get_fixture}
         ''')
+        self.lua.execute('package.loaded["ocserv.access"]=assert(loadstring(...))()',
+                         (SERVICE / "access.lua").read_text(encoding="utf-8"))
         self.lua.execute('package.loaded["ocserv.logic"]=assert(loadstring(...))()',
                          (SERVICE / "logic.lua").read_text(encoding="utf-8"))
         self.storage = self.lua.execute('local m=assert(loadstring(...))(); package.loaded["ocserv.storage"]=m; return m',

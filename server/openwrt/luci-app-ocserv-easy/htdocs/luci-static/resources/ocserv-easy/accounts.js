@@ -30,6 +30,11 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
       type: "checkbox",
       checked: !user || user.enabled || user.needs_password,
     });
+    var access = element("select", {}, [
+      element("option", { value: "direct", text: t("主路由直连", "Direct via main router") }),
+      element("option", { value: "proxy", text: t("允许 OpenClash", "Allow OpenClash") }),
+    ]);
+    access.value = user ? user.access : "direct";
     var reveal = element("input", {
       type: "checkbox",
       onChange: function () {
@@ -57,6 +62,9 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
           : t("留空保留原密码。", "Leave blank to keep the current password."),
       ),
       field(t("再次输入密码", "Confirm password"), repeat),
+      field(t("上网方式", "Internet access"), access,
+        t("在服务设置开启按账号控制后生效。两种方式都能访问家庭局域网；直连账号使用主路由和指定 DNS。",
+          "Applies when account access control is enabled in service settings. Both modes reach the home LAN; direct accounts use the main router and its specified DNS.")),
       element("div", { className: "easy-field wide" }, [
         element("label", { className: "easy-check" }, [
           enabled,
@@ -84,8 +92,8 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
         element("p", {
           className: "easy-muted",
           text: t(
-            "修改密码、账号名称、用户组或停用账号时，会使该账号的旧登录失效。",
-            "Changing the password, username, group or disabling an account revokes its previous sessions.",
+            "修改密码、账号名称、用户组、上网方式或停用账号时，会使该账号的旧登录失效。",
+            "Changing the password, username, group, internet access or disabling an account revokes its previous sessions.",
           ),
         }),
       ],
@@ -99,6 +107,7 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
           group: group.value || "*",
           password: password.value,
           enabled: enabled.checked,
+          access: access.value,
         });
         password.value = repeat.value = "";
       },

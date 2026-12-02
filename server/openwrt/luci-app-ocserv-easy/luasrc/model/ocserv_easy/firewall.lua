@@ -8,22 +8,13 @@ M.names = {
     forwarding = "ocserv_vpn_to_lan",
     nat = "ocserv_vpn_nat",
     entry = "ocserv_vpn_entry",
+    entry_udp = "ocserv_vpn_entry_udp",
+    access = "ocserv_account_policy",
 }
-
-local function unique_ports(settings)
-    local ports, seen = {}, {}
-    for _, value in ipairs({settings.port, settings.udp_port ~= "" and settings.udp_port or settings.port}) do
-        if not seen[value] then
-            seen[value] = true
-            ports[#ports + 1] = value
-        end
-    end
-    return table.concat(ports, " ")
-end
 
 function M.sections(settings)
     local logic = require "ocserv.logic"
-    return {
+    local sections = {
         [M.names.zone] = {
             [".type"] = "zone",
             name = "ocvpn",
@@ -51,11 +42,20 @@ function M.sections(settings)
             [".type"] = "rule",
             name = "Allow ocserv from LAN",
             src = "lan",
-            proto = "tcp udp",
-            dest_port = unique_ports(settings),
+            proto = "tcp",
+            dest_port = settings.port,
             target = "ACCEPT",
         },
     }
+    if settings.udp == "1" then
+        sections[M.names.entry_udp] = { [".type"]="rule", name="Allow ocserv UDP from LAN",
+            src="lan", proto="udp", dest_port=settings.udp_port ~= "" and settings.udp_port or settings.port, target="ACCEPT" }
+    end
+    if settings.account_policy=="1" then
+        sections[M.names.access]={[".type"]="include",type="nftables",path=require("ocserv.access").rules,
+            position="ruleset-prepend",enabled="1"}
+    end
+    return sections
 end
 
 local function compatible(actual, expected)
@@ -79,6 +79,15 @@ function M.matches(cursor, settings)
             if key:sub(1, 1) ~= "." and expected[key] == nil then return false end
         end
     end
+    if settings.udp ~= "1" and cursor:get_all("firewall", M.names.entry_udp) then return false end
+    if settings.account_policy~="1" and cursor:get_all("firewall",M.names.access) then return false end
+    if settings.account_policy=="1" then
+        local aligned=true
+        cursor:foreach("firewall","defaults",function(row)
+            if row.flow_offloading~="0" or row.flow_offloading_hw~="0" then aligned=false end
+        end)
+        if not aligned then return false end
+    end
     return true
 end
 
@@ -90,6 +99,22 @@ function M.apply(cursor, settings)
         if actual and not compatible(actual, expected) then
             return nil, "firewall_section_conflict"
         end
+    end
+    for _,id in ipairs({M.names.entry_udp,M.names.access}) do
+        local actual=cursor:get_all("firewall",id)
+        if not sections[id] and actual then
+            local owned=id==M.names.entry_udp and actual[".type"]=="rule" and actual.name=="Allow ocserv UDP from LAN" or
+                id==M.names.access and actual[".type"]=="include" and actual.path==require("ocserv.access").rules
+            if not owned then return nil,"firewall_section_conflict" end
+            if not cursor:delete("firewall",id) then return nil,"write_failed" end
+        end
+    end
+    if settings.account_policy=="1" then
+        cursor:foreach("firewall","defaults",function(row)
+            for _,key in ipairs({"flow_offloading","flow_offloading_hw"}) do
+                if not cursor:set("firewall",row[".name"],key,"0") then require("ocserv.logic").fail("write_failed") end
+            end
+        end)
     end
     for id, expected in pairs(sections) do
         local actual = cursor:get_all("firewall", id)

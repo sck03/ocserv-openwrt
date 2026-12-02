@@ -357,7 +357,7 @@ object Strings {
     fun allowLegacyCiphers(lang: AppLanguage): String = if (isChinese(lang)) "允许旧加密算法" else if (isRtl(lang)) "اجازه الگوریتم‌های قدیمی" else "Allow legacy ciphers"
     fun legacyCiphersHint(lang: AppLanguage): String = if (isChinese(lang)) "仅用于必须使用旧加密算法的网关" else if (isRtl(lang)) "فقط برای دروازه‌های بسیار قدیمی" else "Only for very old gateways with outdated crypto"
     fun customDns(lang: AppLanguage): String = if (isChinese(lang)) "自定义 DNS" else if (isRtl(lang)) "DNS سفارشی" else "Custom DNS"
-    fun customDnsHint(lang: AppLanguage): String = if (isChinese(lang)) "每行一个 IP，最多三个；留空使用服务器设置。" else if (isRtl(lang)) "حداکثر سه IP، هر کدام در یک خط؛ خالی برای استفاده از تنظیمات سرور." else "Up to three IP addresses, one per line; blank uses the gateway."
+    fun customDnsHint(lang: AppLanguage): String = if (isChinese(lang)) "仅在服务器未下发 DNS 时使用；每行一个 IP，最多三个。" else if (isRtl(lang)) "فقط وقتی سرور DNS ارائه نمی‌کند؛ حداکثر سه IP، هر کدام در یک خط." else "Fallback when the gateway supplies no DNS; up to three IP addresses, one per line."
     fun userAgentOverride(lang: AppLanguage): String = if (isChinese(lang)) "自定义 User-Agent（可选）" else if (isRtl(lang)) "User-Agent سفارشی (اختیاری)" else "User agent override (optional)"
     fun serverPin(lang: AppLanguage): String = if (isChinese(lang)) "服务器公钥指纹" else if (isRtl(lang)) "اثر انگشت کلید عمومی سرور" else "Server public-key pin"
     fun serverPinHint(lang: AppLanguage): String = if (isChinese(lang)) "填写管理员核实的指纹；指定 CA 或指纹校验失败会拒绝连接。" else if (isRtl(lang)) "اثر انگشت را با مدیر بررسی کنید؛ شکست بررسی CA یا اثر انگشت اتصال را رد می‌کند." else "Verify the pin with your administrator. A failed CA or pin check rejects the connection."

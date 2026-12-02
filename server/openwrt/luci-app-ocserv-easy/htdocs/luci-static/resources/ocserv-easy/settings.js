@@ -178,6 +178,33 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         ),
       ]),
     ]);
+    var accountFields = element("div", { className: "easy-fields" }, [
+      textInput("home_network", t("家庭局域网网段", "Home LAN network"),
+        t("例如 192.168.19.0/24。VPN 用户始终可以访问此网段。", "For example 192.168.19.0/24. VPN accounts can access this network.")),
+      textInput("direct_gateway", t("主路由 IPv4 地址", "Main router IPv4 address"),
+        t("填写家庭主路由，不能填写本旁路由。", "Use the home main router, not this side router.")),
+      textInput("direct_dns", t("直连账号 DNS", "DNS for direct accounts"),
+        t("填写家庭网段内的 DNS，确认其上游不回指 OpenClash。", "Use a DNS server on the home LAN whose upstream does not return to OpenClash.")),
+      textInput("proxy_ipaddr", t("代理账号 IPv4 网段", "Proxy account IPv4 network"),
+        t("例如 10.78.0.0，不能与家庭网段或上方直连地址池重叠。", "For example 10.78.0.0. Must not overlap the home LAN or direct pool above.")),
+      textInput("proxy_netmask", t("代理地址池掩码", "Proxy pool mask"),
+        t("例如 255.255.255.0。", "For example 255.255.255.0.")),
+    ]);
+    var accountPolicy = element("section", {}, [
+      element("h4", { text: t("按账号控制上网", "Account internet access") }),
+      flag("account_policy", t("启用按账号控制 OpenClash 权限", "Control OpenClash access per account"),
+        t("用于单网口旁路由，要求 OpenClash 已启用、全量 IPv4 隧道且关闭 VPN IPv6。上方 IPv4 池用于直连账号，DNS 用于代理账号。物理 LAN 隔离单独设置。",
+          "For a single-interface side router with OpenClash enabled and a full IPv4 tunnel without VPN IPv6. The IPv4 pool above serves direct accounts; the DNS above serves proxy accounts. Physical LAN isolation is separate.")),
+      accountFields,
+    ]);
+    function accessVisibility() {
+      accountFields.hidden = !inputs.account_policy.checked;
+      ["home_network", "direct_gateway", "direct_dns", "proxy_ipaddr", "proxy_netmask"].forEach(function (key) {
+        inputs[key].required = inputs.account_policy.checked;
+      });
+    }
+    inputs.account_policy.addEventListener("change", accessVisibility);
+    accessVisibility();
     var save = element("button", {
       type: "submit",
       className: "cbi-button cbi-button-apply",
@@ -191,6 +218,7 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
     });
     var form = element("form", {}, [
       general,
+      accountPolicy,
       advanced,
       element("div", { className: "easy-save-bar" }, [
         element("span", {
