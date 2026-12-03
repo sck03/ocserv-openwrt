@@ -14,7 +14,11 @@ local function key(row,fields)
     return table.concat(values,"|")
 end
 local function rule_key(row)
-    return key({priority=row.priority,src=row.src or "all",dst=row.dst or "all",table=row.table},
+    local function prefix(address,bits)
+        if not address then return "all" end
+        return bits and address.."/"..bits or address
+    end
+    return key({priority=row.priority,src=prefix(row.src,row.srclen),dst=prefix(row.dst,row.dstlen),table=row.table},
         {"priority","src","dst","table"})
 end
 local function route_key(row)
@@ -41,7 +45,7 @@ local function entries(s)
     return rules,routes
 end
 local function read(kind)
-    local args={ip,"-j","-4",kind,"show"}
+    local args={ip,"-N","-j","-4",kind,"show"}
     if kind=="route" then args[#args+1]="table";args[#args+1]=access.route_table end
     local code,out=run(args,3)
     if kind=="route" and code~=0 and out:find("FIB table does not exist",1,true) then return {} end
@@ -63,8 +67,9 @@ local function owned()
             if kind=="route" or tonumber(row.priority)==1100 or tonumber(row.priority)==1101 or tonumber(row.table)==177 then
                 local k=kind=="rule" and rule_key(row) or route_key(row)
                 logic.require(expected[kind][k] and not found[kind][k],"access_route_conflict")
-                local allowed=kind=="rule" and {priority=true,src=true,dst=true,table=true,protocol=true} or
-                    {type=true,dst=true,gateway=true,dev=true,prefsrc=true,metric=true,protocol=true,scope=true,flags=true}
+                local allowed=kind=="rule" and {priority=true,src=true,srclen=true,dst=true,dstlen=true,table=true,protocol=true} or
+                    {type=true,dst=true,gateway=true,dev=true,prefsrc=true,metric=true,protocol=true,scope=true,flags=true,table=true}
+                logic.require(not row.table or tonumber(row.table)==tonumber(access.route_table),"access_route_conflict")
                 for field in pairs(row) do logic.require(allowed[field],"access_route_conflict") end
                 logic.require(not row.flags or #row.flags==0,"access_route_conflict")
                 found[kind][k]=true

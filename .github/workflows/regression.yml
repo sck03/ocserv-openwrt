@@ -40,6 +40,7 @@ jobs:
           python tests/proxy_runtime_tests.py
           python tests/account_access_tests.py
           python tests/account_backend_tests.py
+          python tests/account_cli_tests.py
           python tests/server_config_tests.py
           python tests/server_controller_tests.py
           python tests/certificate_material_tests.py

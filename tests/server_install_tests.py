@@ -102,34 +102,6 @@ elif name=='apk':
         (root/'installed').write_text(json.dumps([p for p in packages if p not in args[1:]]))
 elif name=='uci':
     args=[arg for arg in args if arg!='-q']
-    if os.environ.get('INSTALL_ACCOUNT'):
-        while args and args[0]=='-t':args=args[2:]
-        configuration=root/'etc/config/ocserv'
-        staging=root/'account-staging'
-        accounts=json.loads(configuration.read_text())
-        if args[0] in ('add','set','commit'):
-            with (root/'var/run/ocserv-easy/lock').open('w') as descriptor:
-                try: fcntl.lockf(descriptor,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                except BlockingIOError: pass
-                else: raise AssertionError('UCI mutation escaped the maintenance lease')
-            if staging.exists(): accounts=json.loads(staging.read_text())
-        if args[0]=='changes':
-            if os.environ.get('INSTALL_ACCOUNT_PENDING'):print('ocserv.employee.name=pending')
-        elif args[0]=='get':
-            package,section,key=args[1].split('.',2)
-            value=accounts.get(section,{}).get(key)
-            if value is None:sys.exit(1)
-            print(value)
-        elif args[0]=='show':
-            for section in accounts:print('ocserv.'+section+'=ocservusers')
-        elif args[0]=='add':
-            section='added'+str(len(accounts)+1);accounts[section]={};print(section)
-            staging.write_text(json.dumps(accounts))
-        elif args[0]=='set':
-            key,value=args[1].split('=',1);package,section,key=key.split('.',2)
-            accounts[section][key]=value;staging.write_text(json.dumps(accounts))
-        elif args[0]=='commit':configuration.write_text(json.dumps(accounts));staging.unlink(missing_ok=True)
-        sys.exit(0)
     configuration=root/'etc/config'
     staging=root/'uci-staging'
     while args and args[0] in ('-c','-t'):
@@ -174,12 +146,6 @@ elif name=='sync':
         import signal
         os.kill(os.getppid(),signal.SIGKILL)
         sys.exit(1)
-elif name=='ocpasswd':
-    assert args[0]=='-c' and len(args)==3
-    lock=root/'var/run/ocserv-easy/lock';lock.parent.mkdir(exist_ok=True)
-    with lock.open('w') as descriptor:fcntl.lockf(descriptor,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    if fail('fail_password'):sys.exit(1)
-    pathlib.Path(args[1]).write_text(args[2]+':*:$6$fixture$'+'x'*86+'\n')
 elif name=='ocserv' and args==['initcerts']:
     if fail('fail_cert'): sys.exit(1)
 elif name=='ocserv-render':
@@ -497,84 +463,6 @@ with tempfile.TemporaryDirectory(prefix='lansyra-install-test-') as temporary:
     (root / 'bundle/ocserv-1.6.0-r3.apk').write_bytes(b'corrupted')
     assert run(root).returncode != 0 and not (root / 'installed').exists()
     checks.append('a corrupted bundle is rejected before installing packages')
-
-    def account_fixture(name, duplicate=False):
-        root=fixture(name,existing=True)
-        (root/'lib').mkdir()
-        (root/'lib/functions.sh').write_text('''config_load() { :; }
-config_get() {
-    local value
-    value=$(uci -q get "ocserv.$2.$3" 2>/dev/null || true)
-    export "$1=$value"
-}
-config_foreach() {
-    local section
-    for section in $(uci -q show ocserv | sed 's/^ocserv[.]//;s/=.*//'); do "$1" "$section"; done
-}
-''')
-        accounts={'employee':{'name':'employee01','group':'*','password':'unchanged hash'}}
-        if duplicate:accounts['duplicate']=dict(accounts['employee'])
-        (root/'etc/config/ocserv').write_text(json.dumps(accounts))
-        source=(ROOT/'server/tools/add-user.sh').read_text(encoding='utf-8')
-        source=re.sub(r'/(etc|root|tmp|usr|var|lib)/',lambda match:str(root/match[1])+'/',source)
-        (root/'bundle/add-user.sh').write_text(source,encoding='utf-8')
-        return root
-
-    def add_user(root,name='employee01',**options):
-        env=dict(os.environ,INSTALL_TEST_ROOT=str(root),INSTALL_ACCOUNT='1',
-                 PATH=str(root/'bin')+os.pathsep+os.environ['PATH'],**options)
-        result=subprocess.run(['sh',str(root/'bundle/add-user.sh'),name],env=env,capture_output=True,text=True,timeout=15)
-        assert not list((root/'tmp').glob('lansyra-ocpasswd.*'))
-        return result
-
-    root=account_fixture('account_update')
-    result=add_user(root)
-    assert result.returncode==0,result.stdout+result.stderr
-    accounts=json.loads((root/'etc/config/ocserv').read_text())
-    assert len(accounts)==1 and accounts['employee']['password']=='$6$fixture$'+'x'*86
-    checks.append('interactive account updates prompt outside the lease and hold it throughout UCI mutations')
-
-    root=account_fixture('account_create')
-    result=add_user(root,'second-user')
-    assert result.returncode==0,result.stdout+result.stderr
-    accounts=json.loads((root/'etc/config/ocserv').read_text())
-    assert len(accounts)==2 and accounts['employee']['password']=='unchanged hash'
-    checks.append('command-line account creation preserves all other account hashes')
-
-    root=account_fixture('account_busy')
-    (root/'var/run/ocserv-easy').mkdir(mode=0o700)
-    # Password input is outside the lock, so simulate contention only after
-    # ocpasswd has finished, just before launching the actual shared lease.
-    source=(root/'bin/lua').read_text()
-    source=source.replace("from lupa.lua51 import LuaRuntime", """descriptor=os.open(root/'var/run/ocserv-easy/lock',os.O_WRONLY|os.O_CREAT,0o600)
-    if os.fork()==0:
-        fcntl.lockf(descriptor,fcntl.LOCK_EX)
-        (root/'held-account-lease').touch()
-        import time
-        time.sleep(2)
-        os._exit(0)
-    import time
-    while not (root/'held-account-lease').exists():time.sleep(0.01)
-    from lupa.lua51 import LuaRuntime""")
-    (root/'bin/lua').write_text(source)
-    before=(root/'etc/config/ocserv').read_bytes()
-    result=add_user(root)
-    assert result.returncode!=0 and (root/'etc/config/ocserv').read_bytes()==before
-    checks.append('an account save racing another maintenance operation fails without committing any changes')
-
-    for name,options in (('account_pending',{'INSTALL_ACCOUNT_PENDING':'1'}),('account_duplicate',{}),('account_recovery',{})):
-        root=account_fixture(name,duplicate=name=='account_duplicate')
-        if name=='account_recovery':
-            (root/'etc/ocserv/easy-transaction').mkdir()
-            (root/'etc/ocserv/easy-transaction/state.json').touch()
-        before=(root/'etc/config/ocserv').read_bytes()
-        assert add_user(root,**options).returncode!=0
-        assert (root/'etc/config/ocserv').read_bytes()==before
-        checks.append(name+': existing edits and recovery records remain intact')
-
-    root=account_fixture('account_option')
-    assert add_user(root,'-option').returncode!=0 and 'ocpasswd ' not in (root/'commands').read_text()
-    checks.append('option-like account names are rejected before invoking ocpasswd')
 
 report = {'passed': len(checks), 'checks': checks,
           'boundary': 'Real install.sh and Linux file operations; simulated APK/UCI/services, no N1 changed.'}

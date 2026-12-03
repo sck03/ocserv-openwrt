@@ -142,7 +142,11 @@ def main():
             nft('flush set inet lansyra_access direct\nflush set inet lansyra_access proxy\n')
 
         lua.globals().GATE = gate
-        apply = lambda: lua.execute('routing.apply(s,"br-lan","192.168.19.2",function()GATE()end)')
+        def apply():
+            ok, error = lua.eval('function() local ok,err=pcall(routing.apply,s,"br-lan","192.168.19.2",function()GATE()end);return ok,err end')()
+            if not ok:
+                raise AssertionError((error['code'], run('router', ['ip', '-j', 'rule', 'show']).stdout,
+                                      run('router', ['ip', '-j', 'route', 'show', 'table', '177']).stdout))
         apply()
         assert mutations[0] == ['gate']
         count = len(mutations); apply(); assert len(mutations) == count
