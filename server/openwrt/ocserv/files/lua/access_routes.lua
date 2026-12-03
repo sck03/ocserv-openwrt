@@ -45,7 +45,7 @@ local function entries(s)
     return rules,routes
 end
 local function read(kind)
-    local args={ip,"-N","-j","-4",kind,"show"}
+    local args={ip,"-j","-4",kind,"show"}
     if kind=="route" then args[#args+1]="table";args[#args+1]=access.route_table end
     local code,out=run(args,3)
     if kind=="route" and code~=0 and out:find("FIB table does not exist",1,true) then return {} end

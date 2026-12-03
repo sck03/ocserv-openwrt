@@ -131,7 +131,7 @@ def main():
         lua.execute('''
             package.loaded["ocserv.process"]={run=function(...)return RUN(...)end}
             logic=require "ocserv.logic"; access=require "ocserv.access"; routing=require "ocserv.access_routes"
-            s=logic.settings({},{{ip="10.78.0.1"}},{});s.account_policy="1"
+            s=logic.settings({},{{ip="10.78.0.1"}},{});s.account_policy="1";s.ipaddr="10.77.0.0"
             s.home_network="192.168.19.0/24";s.direct_gateway="192.168.19.1";s.direct_dns="192.168.19.1"
         ''')
         rules = lua.eval('access.nft(s,"br-lan")')
