@@ -64,7 +64,10 @@ def main():
     created, processes, checks, mutations = [], [], [], []
 
     def command(argv, check=True, text=None):
-        return subprocess.run(argv, input=text, text=True, capture_output=True, check=check, timeout=10)
+        result = subprocess.run(argv, input=text, text=True, capture_output=True, timeout=10)
+        if check and result.returncode:
+            raise AssertionError((argv, result.returncode, result.stderr))
+        return result
 
     def run(name, argv, **kwargs):
         return command(['ip', 'netns', 'exec', names[name], *argv], **kwargs)
@@ -160,11 +163,11 @@ def main():
 
         # Representative REDIRECT, DNS interception and TUN policy routing.
         nft('''table inet proxy_fixture {
-          chain redirect { type nat hook prerouting priority -100; policy accept;
+          chain proxy_redirect { type nat hook prerouting priority -100; policy accept;
             iifname "vpns*" ip saddr != 10.77.0.0/24 ip daddr != 192.168.19.0/24 tcp dport 18080 redirect to :18081
             iifname "vpns*" ip saddr != 10.77.0.0/24 meta l4proto {tcp,udp} th dport 53 redirect to :1053
           }
-          chain mark { type filter hook prerouting priority -150; policy accept;
+          chain proxy_mark { type filter hook prerouting priority -150; policy accept;
             iifname "vpns*" tcp dport 18082 meta mark set 0x162
           }
         }''')
@@ -217,7 +220,8 @@ def main():
         assert '203.0.113.0/24' in run('router', ['ip', 'route', 'show', 'table', '177']).stdout
         run('router', ['ip', 'route', 'del', '203.0.113.0/24', 'dev', 'br-lan', 'table', '177'])
         checks.append('missing source rules require rebinding; externally added routes are preserved and reported as conflicts')
-        nft(f'delete element inet lansyra_access proxy {{ {indices["proxy"]} . 10.78.0.5 }}\n')
+        for _ in range(2):
+            nft(f'destroy element inet lansyra_access proxy {{ {indices["proxy"]} . 10.78.0.5 }}\n')
         probe('proxy', '198.51.100.10', blocked=True)
         nft('delete table inet proxy_fixture')
         assert json.loads(probe('direct', '198.51.100.10'))['server'] == 'lan'

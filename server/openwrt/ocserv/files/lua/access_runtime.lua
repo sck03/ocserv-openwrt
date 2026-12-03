@@ -85,8 +85,10 @@ local function remove_record(record,all)
     for _,other in ipairs(all) do
         if other.id~=record.id and other.index==record.index and other.address==record.address and other.mode==record.mode then shared=true end
     end
-    if not shared and run({nft,"get","element","inet",access.table,record.mode,"{ "..element(record).." }"},3)==0 then
-        batch("delete element inet "..access.table.." "..record.mode.." { "..element(record).." }\n")
+    if not shared then
+        -- Idempotent removal must still report command/kernel errors. A failed
+        -- lookup is not evidence that permission is already absent.
+        batch("destroy element inet "..access.table.." "..record.mode.." { "..element(record).." }\n")
     end
     storage.remove(M.root.."/"..record.id..".session")
 end

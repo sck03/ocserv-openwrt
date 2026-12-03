@@ -190,6 +190,16 @@ class AccountAccessTests(unittest.TestCase):
             assert(files[runtime.root.."/1.session"]==nil)
         ''')
 
+    def test_failed_revocation_retains_ownership_for_retry(self):
+        self.events()
+        self.lua.execute('''
+            event("1","vpns1","10.77.0.5");fail_nft=true
+            fails("access_apply_failed",function()runtime.revoke("staff")end)
+            assert(sets.direct["10 . 10.77.0.5"] and files[runtime.root.."/1.session"])
+            fail_nft=false;runtime.revoke("staff")
+            assert(next(sets.direct)==nil and not files[runtime.root.."/1.session"])
+        ''')
+
 
 if __name__ == '__main__':
     unittest.main()

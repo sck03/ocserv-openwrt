@@ -28,12 +28,19 @@ with sync_playwright() as pw:
         requests.append(route.request.url)
         route.fulfill(json=online_payload(status))
 
-    page.route('**/easy/data', lambda route: route.fulfill(json=online_payload(snapshot)))
+    def configuration(route):
+        payload = online_payload(snapshot)
+        payload['data'].pop('online', None)
+        route.fulfill(json=payload)
+    page.route('**/easy/data', configuration)
     page.route('**/easy/status', lambda route: route.fulfill(json=summary_payload(status)))
     page.route('**/easy/online', online)
     page.clock.install()
     page.goto(args.url, wait_until='networkidle')
     expect(page.get_by_role('cell', name='192.0.2.1', exact=True)).to_be_visible()
+    assert len(requests) == 1
+    requests.clear()
+    checks.append('initial configuration contains only a summary and the visible account page fetches its first list')
     for _ in range(5):
         with page.expect_response('**/easy/status'):
             page.clock.run_for(3000)
