@@ -319,20 +319,300 @@
         187
       ],
       "obsolete_router_cache_bytes_removed": 16342938,
-      "backup": "artifacts/backups/n1-20261203"
+      "backup": "artifacts/backups/n1-20261203",
+      "stage": "Source-overlay acceptance restoration; predates the requested permanent APK deployment."
+    },
+    "deployment": {
+      "artifact": {
+        "workflow_run": 47069615961,
+        "commit": "b42853fd523cdbaab6f03e92fcfa3ac66c2d36fa",
+        "artifact_id": 15703610477,
+        "artifact_sha256": "sha256:273a064f01c70c998436fb3804f8b0d19b4a7d0ccd89876ecfa381d2fb243c9d",
+        "bundle_name": "Lansyra-server-ocserv-1.6.0-r9-openwrt-25.12.6-aarch64_generic-ui-0.13.0-r1-2026.12.03-refactor.zip",
+        "bundle_sha256": "89c61b62d61f361bdad0358c46e8252becae5d4f31605e8c0b36508f6f9510f7",
+        "architecture": "aarch64_generic",
+        "sdk_version": "25.12.6",
+        "packages": [
+          "luci-app-ocserv-easy-0.13.0-r1.apk",
+          "ocserv-1.6.0-r9.apk"
+        ],
+        "checksums_verified": true
+      },
+      "status": "installed_and_verified",
+      "old_packages_removed": [
+        "ocserv-1.6.0-r7",
+        "luci-app-ocserv-easy-0.11.0-r1"
+      ],
+      "api": {
+        "passed": 16,
+        "checks": [
+          "installed versions, certificate readiness and API contract",
+          "API version, stale revision and CSRF rejection",
+          "settings impact plan and background operation receipt, completion and duplicate suppression",
+          "create account without exposing password or hash",
+          "unchanged account is a no-op; duplicate account is rejected",
+          "disable, enable, rename, group and password changes",
+          "stop, start, restart and boot enable/disable",
+          "unchanged settings avoid writes; invalid port and JSON null are rejected",
+          "listener, UDP and client limits apply and restore with service restart",
+          "DNS, split routing and route deduplication",
+          "missing certificate rejects candidate and preserves running service",
+          "all five client targets, trust modes, public CA and idempotent certificate initialization",
+          "saved export settings and removed split-DNS field rejection",
+          "unconfigured proxy blocks isolation without changing network state",
+          "20 consecutive status requests return a running service",
+          "owned test accounts removed; original settings and service state restored"
+        ],
+        "errors": [],
+        "boundary": "Real LuCI HTTP API and installed router services; no browser automation or VPN client traffic.",
+        "status_latency_ms": {
+          "median": 177.825,
+          "max": 194.98,
+          "samples": [
+            175.09,
+            168.95,
+            187.94,
+            179.03,
+            177.61,
+            177.21,
+            177.96,
+            176.8,
+            180.25,
+            179.06,
+            176.6,
+            168.11,
+            182.69,
+            176.3,
+            178.02,
+            178.17,
+            179.18,
+            177.69,
+            194.98,
+            169.72
+          ]
+        }
+      },
+      "gateway": {
+        "proxy": "gateway",
+        "checks": [
+          "account policy committed with generic gateway routes",
+          "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+          "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+          "kernel counters and source route prove generic gateway egress",
+          "direct account cannot use a local explicit proxy listener",
+          "both live account bindings survive firewall reload with their own permissions",
+          "changing a live account permission terminates its old session",
+          "revoked proxy account reconnects only in direct pool",
+          "direct account retains home and internet access after revocation",
+          "test accounts, namespaces and audit rules removed; VPN settings restored"
+        ],
+        "failures": [],
+        "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+      },
+      "vpn": {
+        "passed": 9,
+        "checks": [
+          "temporary client namespace and restricted transport are ready",
+          "real OpenConnect authentication and TLS tunnel appear in online sessions",
+          "ICMP packets cross the encrypted tunnel to the VPN gateway",
+          "DNS and public HTTPS traffic cross VPN forwarding and NAT",
+          "disabling the account revokes its active tunnel",
+          "re-enabled account reconnects with DTLS and exchanges packets",
+          "disconnect-by-session removes the live VPN connection",
+          "5 reconnect cycles complete without accumulating server file descriptors",
+          "test account, client, namespace, firewall rule and temporary files removed"
+        ],
+        "errors": [],
+        "reconnect_cycles": 5,
+        "server_resource_samples": [
+          {
+            "fds": 13,
+            "rss_kib": 3648
+          },
+          {
+            "fds": 13,
+            "rss_kib": 3648
+          }
+        ],
+        "boundary": "Real OpenWrt services and VPN packets; client runs in a separate router network namespace."
+      },
+      "browser": {
+        "passed": 3,
+        "checks": [
+          "packaged API7 page loads with five tabs, version 0.13.0 and aligned gateway fields",
+          "gateway form inspection did not save or enable account policy",
+          "fresh 390px mobile viewport displays the generic gateway form without horizontal overflow"
+        ],
+        "errors": [],
+        "settings_saved": false
+      },
+      "final_state": {
+        "api_version": 7,
+        "ui_version": "0.13.0-r1",
+        "ocserv_package": "1.6.0-r9",
+        "running": true,
+        "autostart": true,
+        "accounts": 0,
+        "online": 0,
+        "installation_pending": false,
+        "recovery_pending": false,
+        "guard_phase": "disabled",
+        "settings": {
+          "port": "4443",
+          "udp_port": "",
+          "ipaddr": "10.77.0.0",
+          "netmask": "255.255.255.0",
+          "dns": [
+            "192.168.18.18"
+          ],
+          "account_policy": "0",
+          "proxy_mode": "auto",
+          "easy_public_url": "https://192.168.19.253:4443"
+        },
+        "unrelated_configuration_hashes_match": {
+          "/etc/config/network": true,
+          "/etc/config/dhcp": true,
+          "/etc/config/openclash": true,
+          "/etc/config/nikki": true,
+          "/etc/config/momo": true,
+          "/etc/nikki/ucode/hijack.ut": true,
+          "/etc/momo/ucode/hijack.ut": true
+        },
+        "package_regular_file_bytes": 1135819,
+        "services": {
+          "ocserv": {
+            "running": true,
+            "autostart": true
+          },
+          "ocserv-easy-guard": {
+            "running": true,
+            "autostart": true
+          },
+          "openclash": {
+            "running": false,
+            "autostart": true
+          },
+          "nikki": {
+            "running": false,
+            "autostart": true
+          },
+          "momo": {
+            "running": false,
+            "autostart": true
+          }
+        },
+        "unrelated_namespace_preserved": "passgo-test",
+        "owned_route_tables_removed": [
+          177,
+          187
+        ],
+        "firewall_check_passed": true
+      },
+      "router_cleanup": {
+        "temporary_client_removed": true,
+        "deployment_cache_bytes_removed": 16399670
+      },
+      "install_new_exit": 0,
+      "install_new_backup_paths": [
+        "/root/lansyra-before-install-20261203-172635-25200"
+      ],
+      "uninstall_old_exit": 0,
+      "uninstall_old_backup_paths": [
+        "/root/lansyra-before-uninstall-Gcoccc"
+      ],
+      "new_certificate_generated": true,
+      "dependency_updates": {
+        "luci_packages": [
+          "luci-base",
+          "luci-lib-ip",
+          "luci-lib-jsonc",
+          "luci-lib-nixio",
+          "luci-lib-base",
+          "luci-lua-runtime",
+          "luci-compat"
+        ],
+        "before": "26.320.60423~5331286",
+        "after": "26.336.75555~3a0161e",
+        "kernel_modules_changed": false
+      }
     }
   },
   "limits": [
-    "N1 tests use a source overlay, not newly built six-architecture APKs.",
+    "All six server architectures built; aarch64_generic installed and tested on N1. Other architectures were not hardware-tested.",
     "VPN clients run in router network namespaces; no external WAN or mobile roaming test.",
     "Generic routing was tested through the existing main gateway, not every third-party proxy product.",
-    "Android history allocation optimization has no device power, frame-rate or throughput benchmark.",
-    "Installer, uninstaller, CLI terminal and Linux namespace checks require Linux CI."
+    "Android history allocation optimization has no device power, frame-rate or throughput benchmark."
   ],
   "cleanup": {
     "git_bytes_before": 8567349,
     "git_bytes_after_compaction": 2094741,
     "git_bytes_reclaimed": 6472608,
-    "router_cache_bytes_reclaimed": 16342938
+    "router_cache_bytes_reclaimed": 16342938,
+    "generated_files_bytes_removed": 5884816,
+    "generated_directories_removed": [
+      "build",
+      "test-results"
+    ],
+    "private_cache_cleanup": "Automatic approval rejected deletion; private files retained.",
+    "database_files_found": 0,
+    "router_deployment_cache_bytes_removed": 16399670,
+    "private_cache_files_retained_bytes": 6372153,
+    "deployment_outputs_bytes_removed": 49476210,
+    "regenerated_python_cache_bytes_removed": 36987
+  },
+  "ci": {
+    "initial_regression": {
+      "run_id": 47068312888,
+      "commit": "2cc4fb056e7f620ab7a9531760588e4da551a7af",
+      "conclusion": "success",
+      "jobs": [
+        "portable",
+        "linux",
+        "account-network",
+        "apple-storage"
+      ]
+    },
+    "build_validation_fixture_fix": {
+      "failed_run_id": 47068369284,
+      "reason": "Kernel guard fixture left UDP_PREFIX and VPN_LOCAL_PREFIX placeholders unresolved.",
+      "fix_commit": "b42853fd523cdbaab6f03e92fcfa3ac66c2d36fa",
+      "automatic_network_coverage_added": true
+    },
+    "regression": {
+      "run_id": 47069541373,
+      "commit": "b42853fd523cdbaab6f03e92fcfa3ac66c2d36fa",
+      "conclusion": "success",
+      "jobs": [
+        "portable",
+        "linux",
+        "account-network",
+        "apple-storage"
+      ]
+    },
+    "server_validation": {
+      "run_id": 47069615961,
+      "job_id": 144125374571,
+      "conclusion": "success",
+      "installer_checks": 45,
+      "uninstaller_checks": 19,
+      "kernel_guard_checks": 22,
+      "account_cli_checks": 4,
+      "userfile_checks": 2,
+      "certificate_checks": 14
+    },
+    "server_build": {
+      "run_id": 47069615961,
+      "commit": "b42853fd523cdbaab6f03e92fcfa3ac66c2d36fa",
+      "conclusion": "success",
+      "architectures": [
+        "aarch64_generic",
+        "aarch64_cortex-a53",
+        "x86_64",
+        "arm_cortex-a15_neon-vfpv4",
+        "mipsel_24kc",
+        "mips_24kc"
+      ],
+      "publish_release": false
+    }
   }
 }
