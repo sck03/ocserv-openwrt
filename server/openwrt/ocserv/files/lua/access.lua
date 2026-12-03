@@ -75,7 +75,9 @@ function M.nft(s,device)
         'iifname "vpns*" drop'}, "filter","prerouting","-310")
     chain("dns", {direct..'meta l4proto { tcp, udp } th dport 53 dnat ip to '..s.direct_dns}, "nat","prerouting","-110")
     chain("local_services", {direct..'fib daddr type local drop'}, "filter","prerouting","-190")
-    chain("after_proxy", {direct..'meta mark set 0', direct..'fib daddr type local drop'}, "filter","prerouting","-90")
+    chain("after_proxy", {direct..'meta mark set 0',
+        'iifname "vpns*" meta iif . ip saddr @proxy ip daddr '..pools.home.cidr..' meta mark set 0',
+        direct..'fib daddr type local drop'}, "filter","prerouting","-90")
     chain("forward", {
         direct..'oifname != "'..device..'" drop',
         direct..'ct status dnat meta l4proto { tcp, udp } th dport != 53 drop',

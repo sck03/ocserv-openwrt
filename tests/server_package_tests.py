@@ -147,9 +147,9 @@ class ServerPackageTests(unittest.TestCase):
         with zipfile.ZipFile(archive) as contents:
             with tarfile.open(fileobj=io.BytesIO(contents.read(archive.stem + "/source/openwrt-recipes.tar.gz"))) as recipes:
                 self.assertIn("openwrt/ocserv/Makefile", recipes.getnames())
-                for module in ("configuration.lua", "query_cache.lua", "lease.lua", "proxy.lua", "proxy_registry.lua", "guard_state.lua", "occtl.lua", "json_array.lua"):
+                for module in ("configuration.lua", "query_cache.lua", "lease.lua", "proxy.lua", "guard_state.lua", "occtl.lua", "json_array.lua"):
                     self.assertIn("openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/" + module, recipes.getnames())
-                for module in ("logic.lua", "storage.lua", "process.lua", "runtime.lua"):
+                for module in ("logic.lua", "storage.lua", "process.lua", "runtime.lua", "proxy_registry.lua", "proxy_template.lua", "access.lua", "access_proxy.lua", "access_openclash.lua", "access_ucode.lua", "access_routes.lua", "access_runtime.lua"):
                     self.assertIn("openwrt/ocserv/files/lua/" + module, recipes.getnames())
                 self.assertNotIn("openwrt/ocserv/private.key", recipes.getnames())
 

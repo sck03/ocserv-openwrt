@@ -209,9 +209,9 @@ for package in firewall nikki momo; do
     done
     uci -c "$journal/after" -t "$journal/delta" commit "$package"
 done
-if [ -f "$journal/after/openclash" ] && [ -x /usr/libexec/ocserv-access ]; then
+if [ -x /usr/libexec/ocserv-access ]; then
     bounded 30 /usr/libexec/ocserv-access restore-proxy "$journal/after" "$journal/delta"
-    if ! cmp -s "$journal/before/openclash" "$journal/after/openclash" && service_running openclash; then
+    if [ -f "$journal/before/openclash" ] && ! cmp -s "$journal/before/openclash" "$journal/after/openclash" && service_running openclash; then
         : > "$journal/restart-openclash"
     fi
 fi

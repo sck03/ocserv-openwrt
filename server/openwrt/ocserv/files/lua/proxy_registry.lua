@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Keep service identity and capabilities in one place. A shared core binary
+-- Shared service identity and capabilities. A shared core binary
 -- does not imply shared configuration, ingress rules or rollback semantics.
 local entries={
     {name="openclash",label="OpenClash",option="enable",adapter="openclash",dns_table="fw4",dns_chain="openclash_dns_redirect"},

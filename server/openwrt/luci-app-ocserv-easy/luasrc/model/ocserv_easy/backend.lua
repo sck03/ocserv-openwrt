@@ -189,7 +189,9 @@ local function recover_locked(boot)
     end
     if not boot and state.proxy then
         logic.require(run({"/etc/init.d/"..state.proxy,"restart"},90)==0,"rollback_failed")
-        wait_proxy(state.proxy,false,"rollback_failed")
+        if uci.cursor():get(state.proxy,"config",require("ocserv.proxy_registry").get(state.proxy).option)=="1" then
+            wait_proxy(state.proxy,false,"rollback_failed")
+        end
     end
     if not boot and state.service then
         logic.require(run({"/etc/init.d/ocserv",state.was_running and "restart" or "stop"},15)==0,"rollback_failed")
@@ -290,18 +292,25 @@ local function apply_settings(s,request)
     local previous=logic.settings(s.config,s.dns,s.routes)
     local proposed=logic.settings(values,dns,routes)
     -- Plan from the same bytes that the durable transaction will compare.
-    -- OpenClash's own editor does not share the VPN management lease.
-    s.proxy_raw=read("/etc/config/openclash")
-    s.cursor:unload("openclash")
-    if s.proxy_raw then logic.require(s.cursor:load("openclash"),"access_requires_openclash") end
-    local proxy_plan=access_proxy.plan(s.cursor,values)
-    logic.require(s.proxy_raw==read("/etc/config/openclash"),"stale_revision")
+    -- Proxy editors do not share the VPN management lease. Include selection in
+    -- the snapshot so switching engines cannot race an account-policy write.
+    local proxy_files={}
+    for _,name in ipairs(require("ocserv.proxy_registry").names(true)) do
+        proxy_files[name]=read("/etc/config/"..name) or false
+        s.cursor:unload(name)
+        if proxy_files[name] then logic.require(s.cursor:load(name),"access_requires_proxy") end
+    end
+    local proxy_plan=access_proxy.plan(s.cursor,values,read)
+    for name,raw in pairs(proxy_files) do logic.require(raw==(read("/etc/config/"..name) or false),"stale_revision") end
+    local proxy_name=proxy_plan and proxy_plan.name
+    s.proxy_raw=proxy_name and proxy_files[proxy_name] or nil
     local proxy_changed=not access_proxy.matches(s.cursor,proxy_plan)
     if values.account_policy=="1" then
-        logic.require(proxy.select(s.cursor)=="openclash","access_requires_openclash")
+        logic.require(proxy.select(s.cursor)==proxy_name,"access_requires_proxy")
         require("ocserv.access_runtime").topology(proposed)
     end
-    if proxy_plan then logic.require(s.proxy_raw,"access_requires_openclash") end
+    if proxy_plan then logic.require(s.proxy_raw,"access_requires_proxy") end
+    local proxy_enabled=proxy_name and s.cursor:get(proxy_name,"config",require("ocserv.proxy_registry").get(proxy_name).option)=="1"
     proposed.easy_public_url=previous.easy_public_url
     local firewall_aligned=s.firewall_loaded and s.firewall_raw~=nil and firewall.matches(s.cursor,previous)
     -- The published address is export metadata, independent of the live listener.
@@ -354,10 +363,14 @@ local function apply_settings(s,request)
             logic.require(id and s.cursor:set("ocserv",id,"ip",row.ip) and s.cursor:set("ocserv",id,"netmask",row.netmask),"write_failed")
         end
         commit(s)
-        if proxy_plan then
+        if proxy_changed then
+            configuration.mark_proxy(s.journal,proxy_name)
             access_proxy.apply(s.cursor,proxy_plan)
-            logic.require(s.cursor:commit("openclash"),"write_failed")
-            configuration.replace(s.journal,"openclash",s.proxy_raw,read(s.stage.."/openclash"))
+            logic.require(s.cursor:commit(proxy_name),"write_failed")
+            configuration.replace(s.journal,proxy_name,s.proxy_raw,read(s.stage.."/"..proxy_name))
+            if proxy_plan.file then
+                configuration.replace(s.journal,proxy_name.."_template",proxy_plan.file.before,proxy_plan.file.after)
+            end
         end
         if account_change then
             configuration.mark(s.journal,"access")
@@ -367,13 +380,12 @@ local function apply_settings(s,request)
         commit_firewall(s)
         reload_firewall(mark_firewall)
         if proxy_changed then
-            configuration.mark_proxy(s.journal,"openclash")
-            logic.require(run({"/etc/init.d/openclash","restart"},90)==0,"guard_proxy_failed")
-            wait_proxy("openclash",false,"guard_proxy_failed")
+            logic.require(run({"/etc/init.d/"..proxy_name,"restart"},90)==0,"guard_proxy_failed")
+            if proxy_enabled then wait_proxy(proxy_name,values.account_policy=="1","guard_proxy_failed") end
         end
         if was_running then restart(mark) end
         return {effect=was_running and "restarted" or "saved"}
-    end,true,proxy_plan and "openclash" or nil)
+    end,true,proxy_name)
 end
 local function connect_proxy(s,name)
     logic.require(not guard.active(),"guard_settings_locked")
@@ -424,6 +436,13 @@ function M.sync_proxy()
         local s=snapshot()
         if (s.config.auth or "plain")~="plain" or s.config.proxy_arp=="1" then return {effect="unchanged"} end
         local selected=proxy.select(s.cursor)
+        if s.config.account_policy=="1" then
+            local settings=logic.settings(s.config,s.dns,s.routes)
+            local plan=access_proxy.plan(s.cursor,settings,read)
+            logic.require(plan and selected==plan.name,"access_requires_proxy")
+            logic.require(access_proxy.matches(s.cursor,plan),"access_proxy_acl_conflict")
+            return proxy.ready(selected,true) and {effect="unchanged",proxy=selected} or false
+        end
         if not selected or selected=="openclash" then return {effect="unchanged"} end
         logic.require(proxy.supports(selected),"guard_proxy_unsupported")
         local detected,name=pcall(proxy.detect,s.cursor)
@@ -464,7 +483,7 @@ function M.action(request,admin)
         logic.require(current_version~="unknown","version_unavailable")
         logic.require(logic.supported_version(current_version),"upgrade_required")
         -- Pending UCI deltas from another editor must be reviewed there first.
-        for _,package in ipairs(request.action=="settings" and {"ocserv","firewall","openclash"} or {"ocserv"}) do
+        for _,package in ipairs(request.action=="settings" and {"ocserv","firewall","openclash","nikki","momo"} or {"ocserv"}) do
             local changes=s.cursor:changes(package)
             logic.require(not changes or not next(changes[package] or changes),"pending_changes")
         end

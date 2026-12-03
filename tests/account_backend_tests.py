@@ -122,6 +122,74 @@ class AccountBackendTests(unittest.TestCase):
             assert(proxy>0 and vpn>proxy)
         ''')
 
+    def ucode_settings(self, name):
+        self.managed_settings()
+        self.lua.globals().engine = name
+        self.lua.execute('''
+            s.openclash=nil;s.files["/etc/config/openclash"]=nil
+            s[engine]={config={[".name"]="config",[".type"]="config",enabled="1"},
+                proxy={[".name"]="proxy",[".type"]="proxy",enabled="0",lan_proxy="1",ipv4_proxy="1",ipv4_dns_hijack="0",
+                    tcp_mode="redirect",udp_mode="tun",reserved_ip={"192.168.0.0/16"}},
+                catchall={[".name"]="catchall",[".type"]="lan_access_control",enabled="1",dns="1",proxy="1"},
+                lansyra_vpn={[".name"]="lansyra_vpn",[".type"]="lan_access_control",enabled="1",ip={"192.168.100.0/24"},dns="1",proxy="1"}}
+            s.files["/etc/config/"..engine]=f.serialize(s[engine])
+            s.history[s.files["/etc/config/"..engine]]=f.clone(s[engine])
+            template_path="/etc/"..engine.."/ucode/hijack.ut"
+            s.files[template_path]="const lan_inbound_device = [];"
+        ''')
+
+    def test_ucode_policy_orders_pools_and_preserves_existing_lan_and_legacy_rules(self):
+        for name in ('nikki', 'momo'):
+            with self.subTest(name=name):
+                self.setUp()
+                self.ucode_settings(name)
+                self.lua.execute('''
+                    local original=f.clone(s[engine]);local template=s.files[template_path]
+                    f.request({action="settings",settings=settings,allow_restart=true})
+                    local db=s[engine]
+                    assert(db.lansyra_accounts_direct.proxy=="0" and db.lansyra_accounts_direct.dns=="0")
+                    assert(db.lansyra_accounts_proxy.proxy=="1" and db.lansyra_accounts_proxy.dns=="1")
+                    assert(db.lansyra_accounts_direct[".index"]<db.lansyra_accounts_proxy[".index"])
+                    assert(db.lansyra_accounts_proxy[".index"]<db.catchall[".index"])
+                    assert(db.catchall.proxy=="1" and db.lansyra_vpn.proxy=="1")
+                    local a=require "ocserv.access_proxy"
+                    assert(a.matches(f.cursor(),a.plan(f.cursor(),settings)))
+                    assert(b.sync_proxy().effect=="unchanged")
+                    assert(f.request({action="settings",settings=settings,allow_restart=true}).effect=="unchanged")
+                    settings=b.data().settings;settings.account_policy="0"
+                    f.request({action="settings",settings=settings,allow_restart=true})
+                    assert(not s[engine].lansyra_accounts and not s[engine].lansyra_accounts_direct)
+                    assert(s[engine].proxy.enabled=="0" and s[engine].proxy.ipv4_dns_hijack=="0")
+                    assert(#s[engine].proxy.reserved_ip==1 and s.files[template_path]==template)
+                ''')
+
+    def test_ucode_restart_failure_restores_template_acl_and_service(self):
+        self.ucode_settings('momo')
+        self.lua.execute('''
+            local before=s.files["/etc/config/momo"];local template=s.files[template_path]
+            s.fail_command="/etc/init.d/momo restart"
+            fails("guard_proxy_failed",function()f.request({action="settings",settings=settings,allow_restart=true})end)
+            assert(s.running and s.db[1].account_policy=="0" and s.files[template_path]==template)
+            assert(s.files["/etc/config/momo"]==before and not s.files["/etc/ocserv/easy-transaction/state.json"])
+        ''')
+
+    def test_ucode_conflicts_and_engine_switch_leave_live_state_untouched(self):
+        self.ucode_settings('nikki')
+        self.lua.execute('''
+            f.request({action="settings",settings=settings,allow_restart=true})
+            s.nikki.lansyra_accounts_direct.mac={"aa:bb:cc:dd:ee:ff"}
+            s.files["/etc/config/nikki"]=f.serialize(s.nikki)
+            s.history[s.files["/etc/config/nikki"]]=f.clone(s.nikki)
+            fails("access_proxy_acl_conflict",function()f.request({action="settings",settings=settings,allow_restart=true})end)
+            s.nikki.lansyra_accounts_direct.mac=nil;s.nikki.config.enabled="0"
+            s.momo={config={[".name"]="config",[".type"]="config",enabled="1"}}
+            for _,name in ipairs({"nikki","momo"}) do
+                s.files["/etc/config/"..name]=f.serialize(s[name]);s.history[s.files["/etc/config/"..name]]=f.clone(s[name])
+            end
+            fails("access_proxy_changed",function()f.request({action="settings",settings=settings,allow_restart=true})end)
+            assert(not s.files["/etc/ocserv/easy-transaction/state.json"])
+        ''')
+
 
 if __name__ == '__main__':
     unittest.main()

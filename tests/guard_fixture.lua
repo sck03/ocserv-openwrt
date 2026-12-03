@@ -80,7 +80,10 @@ local function cursor(directory,savedir)
         if directory=="/etc/config" then S.cfg[package]=clone(db(package)) end
         S.files[directory.."/"..package]=encode(db(package)); return true
     end
-    function c:reorder(package,id) db(package)[id][".index"]=0; return true end
+    function c:reorder(package,id)
+        for _,r in pairs(db(package)) do r[".index"]=(r[".index"] or 1)+1 end
+        db(package)[id][".index"]=0; return true
+    end
     function c:unload(package) cache[package]=nil end
     function c:revert(package) S.pending=nil; cache[package]=nil end
     return c

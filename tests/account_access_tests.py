@@ -78,7 +78,7 @@ class AccountAccessTests(unittest.TestCase):
             db={config={[".type"]="openclash",enable="1",lan_ac_mode=acl_mode,enable_redirect_dns="1",
                 lan_ac_black_ips={"192.168.19.10"},lan_ac_white_ips={"192.168.19.20"},wan_ac_black_ips={"192.168.88.0/24"}}}
             c={get=function(_,_,id,key) return db[id] and (key and db[id][key] or db[id][".type"]) end,
-                get_all=function(_,_,id) return db[id] end,
+                get_all=function(_,package,id) return package=="openclash" and db[id] or nil end,
                 set=function(_,_,id,key,value) if value==nil then db[id]={[".type"]=key} else db[id][key]=value end return true end,
                 delete=function(_,_,id,key) if key then db[id][key]=nil else db[id]=nil end return true end}
             adapter=require "ocserv.access_proxy"

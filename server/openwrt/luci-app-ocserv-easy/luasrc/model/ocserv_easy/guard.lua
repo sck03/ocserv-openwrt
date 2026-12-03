@@ -120,8 +120,10 @@ local function detect(c,admin)
     local account_policy=c:get("ocserv","config","account_policy")=="1"
     local proxy_pool
     if account_policy then
-        logic.require(selected=="openclash","access_requires_openclash")
         local settings=require("ocserv.access_runtime").settings()
+        local adapter=require "ocserv.access_proxy"
+        local account_plan=adapter.plan(c,settings,read)
+        logic.require(account_plan and account_plan.name==selected and adapter.matches(c,account_plan),"access_proxy_acl_conflict")
         local pools=require("ocserv.access").validate(settings,"all")
         require("ocserv.access_runtime").topology(settings)
         proxy_pool=pools.proxy.cidr

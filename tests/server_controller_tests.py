@@ -11,7 +11,7 @@ model = ROOT / "server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy"
 lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
             "ocserv.logic", (ROOT / "server/openwrt/ocserv/files/lua/logic.lua").read_text(encoding="utf-8"))
 lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
-            "luci.model.ocserv_easy.proxy_registry", (model / "proxy_registry.lua").read_text(encoding="utf-8"))
+            "ocserv.proxy_registry", (ROOT / "server/openwrt/ocserv/files/lua/proxy_registry.lua").read_text(encoding="utf-8"))
 lua.execute('''
 permissions={ocserv=true}; payload={action="settings",api_version=6}; raw="fixture"; calls=0
 package.loaded["luci.dispatcher"]={context={authsession="fixture"}}
@@ -30,7 +30,10 @@ lua.execute('''
 local action=package.loaded["luci.controller.ocserv_easy"].action
 action();assert(response_code==403 and reply.error=="forbidden" and calls==0)
 permissions.firewall=true;action();assert(reply.error=="forbidden" and calls==0)
-permissions.openclash=true;action();assert(reply.ok and calls==1)
+permissions.openclash=true;action();assert(reply.error=="forbidden" and calls==0)
+permissions.nikki=true;action();assert(reply.error=="forbidden" and calls==0)
+permissions.momo=true;action();assert(reply.ok and calls==1)
+permissions.nikki=false;permissions.momo=false
 payload.action="guard";action();assert(reply.error=="forbidden" and calls==1)
 permissions.dhcp=true;action();assert(reply.error=="forbidden" and calls==1)
 permissions.openclash=true;action();assert(reply.error=="forbidden" and calls==1)
@@ -59,4 +62,4 @@ backend.export=function()error("sensitive raw failure")end
 package.loaded["luci.controller.ocserv_easy"].download()
 assert(reply.error=="internal_error")
 """)
-print(json.dumps({"passed": 18, "boundary": "Actual LuCI controller; simulated session ACL and backend"}))
+print(json.dumps({"passed": 20, "boundary": "Actual LuCI controller; simulated session ACL and backend"}))

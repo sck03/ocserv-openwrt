@@ -409,7 +409,7 @@
         return element("tr", {}, [
           element("td", { text: user.name }),
           element("td", { text: user.group }),
-          element("td", { text: user.access === "proxy" ? t("允许 OpenClash", "Allow OpenClash") : t("主路由直连", "Direct via main router") }),
+          element("td", { text: user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router") }),
           element("td", {
             className: user.needs_password
               ? "easy-bad"
@@ -883,7 +883,9 @@
       if (previous !== (state.guard && state.guard.phase))
         backgroundRefresh = true;
       renderStatus();
-      await refreshOnline();
+      // A slow details request must not hold the summary polling slot. Newer
+      // summaries invalidate its result while the per-resource slot deduplicates.
+      refreshOnline();
       if (
         !formEdited &&
         state.guard &&

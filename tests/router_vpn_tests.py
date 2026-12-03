@@ -75,7 +75,7 @@ LUA""")
         resources.append(json.loads(output))
 
     def online():
-        return [row for row in api.data()['online'] or [] if row['name'] == account]
+        return [row for row in api.api('online')['online'] or [] if row['name'] == account]
 
     def stop_client():
         if work:

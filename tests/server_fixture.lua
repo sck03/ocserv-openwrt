@@ -85,7 +85,9 @@ local fs={
         if S.history[S.files[to]] then
             if to=="/etc/config/ocserv" then S.db=clone(S.history[S.files[to]]) end
             if to=="/etc/config/firewall" then S.firewall=clone(S.history[S.files[to]]) end
-            if to=="/etc/config/openclash" then S.openclash=clone(S.history[S.files[to]]) end
+            for _,name in ipairs({"openclash","nikki","momo"}) do
+                if to=="/etc/config/"..name then S[name]=clone(S.history[S.files[to]]) end
+            end
         end
         return true
     end
@@ -116,12 +118,15 @@ local function cursor(directory,savedir)
     directory=directory or "/etc/config"
     local db=clone(directory=="/etc/config" and S.db or S.history[S.files[directory.."/ocserv"]] or S.db)
     local fw=clone(directory=="/etc/config" and S.firewall or S.history[S.files[directory.."/firewall"]] or S.firewall)
-    local oc=clone(directory=="/etc/config" and S.openclash or S.history[S.files[directory.."/openclash"]] or S.openclash or {})
+    local proxies={}
+    for _,name in ipairs({"openclash","nikki","momo"}) do
+        proxies[name]=clone(directory=="/etc/config" and S[name] or S.history[S.files[directory.."/"..name]] or S[name] or {})
+    end
     local function find(id)for _,row in ipairs(db)do if row[".name"]==id then return row end end end
     local function find_fw(id) return fw[id] end
     local function package_row(package,id)
         if package=="firewall" then return find_fw(id) end
-        if package=="openclash" then return oc[id] end
+        if proxies[package] then return proxies[package][id] end
         if package=="ocserv" then return find(id) end
     end
     return {
@@ -130,25 +135,36 @@ local function cursor(directory,savedir)
         get=function(_,package,id,key)local row=package_row(package,id);return row and row[key or ".type"]end,
         get_all=function(_,package,id)return clone(package_row(package,id))end,
         get_first=function()return "lan"end,
-        foreach=function(_,package,kind,fn)if package=="ocserv"then for _,row in ipairs(db)do if row[".type"]==kind then fn(clone(row))end end end end,
+        foreach=function(_,package,kind,fn)
+            local rows={}
+            for _,row in pairs(proxies[package] or package=="ocserv" and db or {}) do
+                if row[".type"]==kind then rows[#rows+1]=row end
+            end
+            table.sort(rows,function(a,b)return (a[".index"] or 100)<(b[".index"] or 100)end)
+            for _,row in ipairs(rows) do fn(clone(row)) end
+        end,
+        reorder=function(_,package,id,index)
+            for _,row in pairs(proxies[package]) do row[".index"]=(row[".index"] or 100)+1 end
+            proxies[package][id][".index"]=index;return true
+        end,
         changes=function(_,package)return (S.pending==true or S.pending==package) and {[package]={"pending"}} or {}end,
         add=function(_,package,kind)local id="added"..tostring(#db+1);if package=="firewall" then id="added-fw"..tostring(#db+1);fw[id]={[".name"]=id,[".type"]=kind};return id end;db[#db+1]={[".name"]=id,[".type"]=kind};return id end,
         set=function(_,package,id,key,value)
             if package=="firewall" and value==nil then fw[id]={[".name"]=id,[".type"]=key};return true end
-            if package=="openclash" and value==nil then oc[id]={[".name"]=id,[".type"]=key};return true end
+            if proxies[package] and value==nil then proxies[package][id]={[".name"]=id,[".type"]=key};return true end
             local row=package_row(package,id);if not row then return nil end;row[key]=value;return true
         end,
         delete=function(_,package,id,key)
             local row=package_row(package,id)
             if key then if not row or row[key]==nil then return false end;row[key]=nil;return true end
             if package=="firewall" then fw[id]=nil;return true end
-            if package=="openclash" then oc[id]=nil;return true end
+            if proxies[package] then proxies[package][id]=nil;return true end
             for i,item in ipairs(db)do if item[".name"]==id then table.remove(db,i);return true end end
         end,
         revert=function()db=clone(S.db);fw=clone(S.firewall);return true end,
         commit=function(_,package)
             if S.fail_commit then return nil end
-            if package=="openclash" then local raw=serialize(oc);S.history[raw]=clone(oc);S.files[directory.."/openclash"]=raw;if directory=="/etc/config" then S.openclash=clone(oc) end;return true end
+            if proxies[package] then local raw=serialize(proxies[package]);S.history[raw]=clone(proxies[package]);S.files[directory.."/"..package]=raw;if directory=="/etc/config" then S[package]=clone(proxies[package]) end;return true end
             if package=="firewall" then local raw=serialize(fw);S.history[raw]=clone(fw);S.files[directory.."/firewall"]=raw;if directory=="/etc/config" then S.firewall=clone(fw) end;return true end
             local raw=serialize(db);S.history[raw]=clone(db);S.files[directory.."/ocserv"]=raw;if directory=="/etc/config" then S.db=clone(db) end;return true
         end

@@ -48,10 +48,41 @@ local function read(kind)
     local args={ip,"-j","-4",kind,"show"}
     if kind=="route" then args[#args+1]="table";args[#args+1]=access.route_table end
     local code,out=run(args,3)
-    if kind=="route" and code~=0 and out:find("FIB table does not exist",1,true) then return {} end
+    if kind=="route" and code~=0 then
+        -- iproute2 6.18 on OpenWrt omits the extended error and prints only
+        -- "Dump terminated" for an absent table. Verify absence numerically;
+        -- never mistake an arbitrary command failure for an empty table.
+        local all_code,all_out=run({ip,"-N","-j","-4","route","show","table","all"},3)
+        local all=all_code==0 and json.parse(all_out)
+        logic.require(type(all)=="table","access_route_conflict")
+        for _,row in ipairs(all) do logic.require(tonumber(row.table)~=tonumber(access.route_table),"access_route_conflict") end
+        return {}
+    end
     local rows=code==0 and json.parse(out)
     logic.require(type(rows)=="table","access_route_conflict")
     return rows
+end
+local function preemptions()
+    for _,row in ipairs(read("rule")) do
+        local priority=tonumber(row.priority)
+        if priority and priority<tonumber(access.priorities.home) then
+            local local_rule=priority==0 and (row.table=="local" or tonumber(row.table)==255) and row.src=="all" and not row.dst
+            local mark,mask=tonumber(row.fwmark),tonumber(row.fwmask) or 4294967295
+            local nonzero=false
+            if mark and mark>0 and mark<=4294967295 then
+                for _=1,32 do
+                    if mark%2==1 and mask%2==1 then nonzero=true;break end
+                    mark=math.floor(mark/2);mask=math.floor(mask/2)
+                end
+            end
+            -- Direct and home-LAN packets have mark 0 before routing. Keep
+            -- proxy mark rules, but reject any earlier rule that can capture 0.
+            logic.require(local_rule or nonzero,"access_route_conflict")
+            local allowed={priority=true,src=true,srclen=true,dst=true,dstlen=true,table=true,protocol=true,fwmark=true,fwmask=true}
+            for field in pairs(row) do logic.require(allowed[field],"access_route_conflict") end
+            logic.require(not local_rule or not row.fwmark,"access_route_conflict")
+        end
+    end
 end
 local function owned()
     local raw=storage.read(M.path,4096)
@@ -104,6 +135,7 @@ function M.clear()
     storage.remove(M.path)
 end
 function M.apply(s,device,address,gate)
+    preemptions()
     local pools=access.validate(s,"all")
     local spec={version=1,direct=pools.direct.cidr,proxy=pools.proxy.cidr,home=pools.home.cidr,
         gateway=s.direct_gateway,device=device,address=address}

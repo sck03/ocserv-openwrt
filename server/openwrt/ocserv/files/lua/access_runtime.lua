@@ -177,8 +177,15 @@ function M.restore_proxy(directory,delta)
     local c=require("uci").cursor(directory,delta)
     logic.require(c:get_confdir()==directory and c:get_savedir()==delta,"write_failed")
     local adapter=require "ocserv.access_proxy"
-    local plan=adapter.plan(c,{account_policy="0"})
+    -- Uninstaller stages templates beside the UCI files before publishing them.
+    local plan=adapter.plan(c,{account_policy="0"},function(path)
+        local name=path:match("^/etc/(%w+)/ucode/hijack%.ut$")
+        return storage.read(directory.."/"..name.."-template")
+    end)
     adapter.apply(c,plan)
-    if plan then logic.require(c:commit("openclash"),"write_failed") end
+    if plan then
+        logic.require(c:commit(plan.name),"write_failed")
+        if plan.file then storage.atomic(directory.."/"..plan.name.."-template",plan.file.after) end
+    end
 end
 return M

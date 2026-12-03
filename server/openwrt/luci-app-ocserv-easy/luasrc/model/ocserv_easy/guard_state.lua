@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Pure recovery schema. Validate the whole journal before any runtime action.
 local logic=require "ocserv.logic"
-local registry=require "luci.model.ocserv_easy.proxy_registry"
-local M={version=4,root="/etc/ocserv/easy-guard",configs={"firewall","dhcp"}}
+local registry=require "ocserv.proxy_registry"
+local M={version=5,root="/etc/ocserv/easy-guard",configs={"firewall","dhcp"}}
 for _,name in ipairs(registry.names(true)) do M.configs[#M.configs+1]=name end
 M.configs[#M.configs+1]="ocserv"
 local phases={queued=true,applying=true,pending=true,enabled=true,restoring=true,recovery_failed=true}
@@ -34,6 +34,12 @@ function M.validate(state)
     local adapter=registry.get(info.proxy)
     valid(adapter and adapter.adapter and logic.ipv4(info.lan) and logic.ipv4(info.admin) and
         logic.ipv4(info.pool) and type(info.prefix)=="number" and info.prefix%1==0 and info.prefix>=8 and info.prefix<=30)
+    valid(type(info.account_policy)=="boolean" and type(info.udp_enabled)=="boolean")
+    if info.account_policy then
+        local address,bits
+        if type(info.proxy_pool)=="string" then address,bits=info.proxy_pool:match("^([%d.]+)/(%d+)$") end
+        valid(address and logic.ipv4(address) and tonumber(bits)>=8 and tonumber(bits)<=30)
+    else valid(info.proxy_pool==nil) end
     if state.phase=="applying" or state.phase=="pending" or state.phase=="enabled" then valid(state.started) end
     if state.phase=="queued" then valid(not state.started) end
     if state.phase=="queued" or state.phase=="applying" or state.phase=="pending" then valid(identifier(state.token)) end
@@ -53,7 +59,7 @@ function M.validate(state)
         valid(value(op.before) and value(op.after))
     end
     local files={["/etc/ocserv/ocserv.conf.local"]=true,[M.root.."/guard.nft"]=true}
-    if adapter.adapter=="ucode" then files["/etc/"..info.proxy.."/ucode/hijack.ut"]=true end
+    if adapter.adapter=="ucode" and not info.account_policy then files["/etc/"..info.proxy.."/ucode/hijack.ut"]=true end
     for _,file in ipairs(state.files) do
         valid(type(file)=="table" and files[file.path] and
             (file.before==false or type(file.before)=="string") and type(file.after)=="string")

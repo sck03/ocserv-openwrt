@@ -89,8 +89,8 @@ class ProxyRuntimeTests(unittest.TestCase):
                          (SERVICE / "logic.lua").read_text(encoding="utf-8"))
         self.storage = self.lua.execute('local m=assert(loadstring(...))(); package.loaded["ocserv.storage"]=m; return m',
                                         (SERVICE / "storage.lua").read_text(encoding="utf-8"))
-        self.lua.execute('package.loaded["luci.model.ocserv_easy.proxy_registry"]=assert(loadstring(...))()',
-                         (MODEL / "proxy_registry.lua").read_text(encoding="utf-8"))
+        self.lua.execute('package.loaded["ocserv.proxy_registry"]=assert(loadstring(...))()',
+                         (ROOT / "server/openwrt/ocserv/files/lua/proxy_registry.lua").read_text(encoding="utf-8"))
         self.proxy = self.lua.execute((MODEL / "proxy.lua").read_text(encoding="utf-8"))
 
     def target(self, name, table, port, kind="redirect"):

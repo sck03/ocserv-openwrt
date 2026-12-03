@@ -12,6 +12,33 @@ local function test(name,fn)
     results[#results+1]=name
 end
 local function expect(code,fn) local ok,err=pcall(fn); check(not ok and type(err)=="table" and err.code==code,"expected "..code) end
+for _,name in ipairs({"openclash","nikki","momo"}) do
+    test("account policy and physical LAN guard preserve independent rules: "..name,function()
+        reset()
+        if name~="openclash" then use_proxy(name) end
+        local logic=require "ocserv.logic"
+        local cfg=S.cfg.ocserv.config
+        cfg.account_policy="1";cfg.home_network="192.168.19.0/24"
+        cfg.direct_gateway="192.168.19.1";cfg.direct_dns="192.168.19.1"
+        cfg.proxy_ipaddr="10.78.0.0";cfg.proxy_netmask="255.255.255.0";cfg.ip6addr=""
+        local settings=logic.settings(cfg,{{ip="10.78.0.1"}}, {})
+        local original_runtime=package.loaded["ocserv.access_runtime"]
+        package.loaded["ocserv.access_runtime"]={settings=function()return settings end,topology=function()end}
+        local adapter=require "ocserv.access_proxy"
+        local c=cursor();local plan=adapter.plan(c,settings,function(path)return S.files[path]end)
+        adapter.apply(c,plan);c:commit(name)
+        if plan.file then S.files[plan.file.path]=plan.file.after end
+        S.files["/etc/config/ocserv"]=encode(S.cfg.ocserv)
+        local before=clone(S.cfg[name]);local dns=clone(S.cfg.ocserv)
+        enable()
+        check(equal(before,S.cfg[name]),"guard changed account ACLs")
+        check(S.cfg.ocserv.config.account_policy=="1" and not S.cfg.ocserv.lansyra_guard_dns)
+        check(S.files[root.."guard.nft"]:find("10.78.0.0/24",1,true))
+        check(not S.files["/etc/ocserv/ocserv.conf.local"]:find("no-route",1,true))
+        disable();check(equal(before,S.cfg[name]) and equal(dns,S.cfg.ocserv))
+        package.loaded["ocserv.access_runtime"]=original_runtime
+    end)
+end
 test("frequent disabled status spawns no detection commands",function()
     reset()
     local count=#S.commands
@@ -568,7 +595,8 @@ for _,name in ipairs({"nikki","momo"}) do
         normal_proxy(name);local before=clone(S.cfg)
         check(connect().effect=="proxy_connected" and not guard.active())
         check(equal(S.cfg[name].proxy.lan_inbound_interface,before[name].proxy.lan_inbound_interface))
-        check(equal(S.cfg[name].first,before[name].first) and equal(S.cfg[name].last,before[name].last))
+        local function content(value) local copy=clone(value);copy[".index"]=nil;return copy end
+        check(equal(content(S.cfg[name].first),content(before[name].first)) and equal(content(S.cfg[name].last),content(before[name].last)))
         check(S.cfg[name].lansyra_vpn[".index"]==0 and equal(S.cfg[name].lansyra_vpn.ip,{"10.77.0.0/24"}))
         check(S.cfg[name].proxy.ipv4_dns_hijack=="1" and equal(S.cfg.ocserv,before.ocserv) and equal(S.cfg.firewall,before.firewall))
         for _,cmd in ipairs(S.commands) do check(cmd~="/etc/init.d/ocserv restart") end

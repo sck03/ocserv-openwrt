@@ -4,7 +4,7 @@ local fs=require "nixio.fs"
 local json=require "luci.jsonc"
 local logic=require "ocserv.logic"
 local run=require("ocserv.process").run
-local registry=require "luci.model.ocserv_easy.proxy_registry"
+local registry=require "ocserv.proxy_registry"
 local storage=require "ocserv.storage"
 local M={}
 M.names=registry.names
@@ -175,14 +175,7 @@ function M.diagnostics(c,name)
     return result
 end
 function M.ingress(before)
-    logic.require(type(before)=="string","guard_proxy_template")
-    local _,anchors=before:gsub("const lan_inbound_device = ","")
-    logic.require(anchors==1,"guard_proxy_template")
-    local seed='const lan_inbound_device = ["vpns*"]; /* Lansyra VPN ingress */'
-    if before:find(seed,1,true) then return before end
-    local after,count=before:gsub("const lan_inbound_device = %[%];",seed)
-    logic.require(count==1,"guard_proxy_template")
-    return after
+    return require("ocserv.proxy_template").ingress(before)
 end
 function M.connect(c,name,pool,ipv6,dry_run)
     -- Put the VPN rule first, so a LAN-wide catch-all ACL cannot bypass it.

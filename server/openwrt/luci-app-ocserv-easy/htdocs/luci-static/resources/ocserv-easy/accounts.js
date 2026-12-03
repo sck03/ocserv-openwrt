@@ -32,7 +32,7 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
     });
     var access = element("select", {}, [
       element("option", { value: "direct", text: t("主路由直连", "Direct via main router") }),
-      element("option", { value: "proxy", text: t("允许 OpenClash", "Allow OpenClash") }),
+      element("option", { value: "proxy", text: t("允许代理", "Allow proxy") }),
     ]);
     access.value = user ? user.access : "direct";
     var reveal = element("input", {

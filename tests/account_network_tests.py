@@ -153,6 +153,11 @@ def main():
         apply()
         assert mutations[0] == ['gate']
         count = len(mutations); apply(); assert len(mutations) == count
+        run('router', ['ip', 'rule', 'add', 'priority', '1000', 'table', 'main'])
+        ok, error = lua.eval('function()return pcall(routing.apply,s,"br-lan","192.168.19.2",GATE)end')()
+        assert not ok and error['code'] == 'access_route_conflict'
+        run('router', ['ip', 'rule', 'del', 'priority', '1000', 'table', 'main'])
+        checks.append('earlier unmarked routing rules are rejected instead of silently overriding the selected gateway')
         checks.append('real source rules are idempotent and route changes gate traffic first')
         indices = {name: json.loads(run('router', ['ip', '-j', 'link', 'show', dev]).stdout)[0]['ifindex']
                    for name, dev in (('direct', 'vpns1'), ('proxy', 'vpns2'))}
