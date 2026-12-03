@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-03",
+  "timezone": "Asia/Shanghai",
+  "device": "Phicomm N1 / OPL_FW4 v0.0.8 / OpenWrt 25.12-SNAPSHOT",
+  "architecture": "aarch64_generic",
+  "kernel": "6.12.66-flippy-94+",
+  "build": {
+    "commit": "bc08fbc2d184f9022accc5119bd2e0d205d143d1",
+    "run": 47128509701,
+    "result": "success",
+    "six_architectures_built": true,
+    "sdk": "25.12.6",
+    "release_published": false,
+    "artifact_id": 15735401022,
+    "artifact_digest": "sha256:8a9528e179c6b7a9fcd5dca4b7c3f9f2419716d003ac78b0fd83639232e6cdf6",
+    "bundle_sha256": "bc3ebfee92ed3445f08b4ea3e9c15d98a92a34a1cb215146df47d31b70d6cd5f"
+  },
+  "removed_versions": {
+    "ocserv": "1.6.0-r9",
+    "management_ui": "0.13.0-r1"
+  },
+  "installed_versions": {
+    "ocserv": "1.6.0-r10",
+    "management_ui": "0.14.0-r1",
+    "api": 7,
+    "settings_contract": 5
+  },
+  "uninstall_exit_code": 0,
+  "install_exit_code": 0,
+  "old_packages_configuration_certificates_removed": true,
+  "runtime": {
+    "running": true,
+    "autostart": true,
+    "tcp_port": 4443,
+    "udp_port": 4443,
+    "pool": "10.77.0.0/24",
+    "dns": [
+      "192.168.18.18"
+    ],
+    "accounts": 0,
+    "active_sessions": 0,
+    "account_policy": false,
+    "vpn_only_isolation": false,
+    "tls": "TLSv1.3",
+    "certificate_recreated": true
+  },
+  "checks": [
+    "selected VPN settings applied through the new settings preview and background operation",
+    "VPN service running, boot enabled and intended network settings preserved",
+    "completed background operations remain queryable after later operations",
+    "account creation and listing work without exposing the password",
+    "temporary account removed; account list returned to its original empty state",
+    "live TLS certificate chains to exported CA and matches the exported public-key pin",
+    "native UCI renderer, ocserv configuration, process deadlines and atomic storage checks passed",
+    "installed package versions and settings contract match the release",
+    "three consecutive status requests returned a running service"
+  ],
+  "browser": {
+    "pages": [
+      "accounts",
+      "settings",
+      "client_export"
+    ],
+    "script_errors": 0
+  },
+  "preservation": {
+    "unrelated_firewall_sections": 25,
+    "matching_protected_file_hashes": 9,
+    "unchanged_routing_rules": true,
+    "unchanged_kernel": true,
+    "unchanged_proxy_and_tailscale_service_states": true,
+    "apk_world_only_application_package_content_hashes_changed": true
+  },
+  "matching_installed_source_files": 53,
+  "status_latency_ms": [
+    173.2,
+    178.9,
+    178.1
+  ],
+  "ocserv_sample": {
+    "fds": 13,
+    "rss_kib": 3700
+  },
+  "cleanup": {
+    "router_temporary_kib_removed": 32000,
+    "test_accounts_removed": true,
+    "unfinished_recovery_records": false,
+    "local_backups": "artifacts/backups/n1-20261203-bc08fbc2",
+    "local_temporary_build_material_removed": false,
+    "local_temporary_bytes_retained": 49125731,
+    "local_cleanup_reason": "Automatic approval review rejected recursive deletion: blocked by policy"
+  },
+  "limitations": [
+    "No end-to-end external VPN client or DTLS data-path test in this deployment",
+    "No long-duration, throughput, battery or mobile roaming benchmark",
+    "Resource measurements are short samples, not evidence of a performance improvement",
+    "Existing unrelated firmware fw4 include warnings remain; fw4 check passes"
+  ]
+}
