@@ -1,0 +1,279 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mutationButton, confirm, editUser }) {
+  var state, content, accountList = null, onlineList = null, onlineError = null;
+  var listViews = { users: { query: "", page: 0 }, online: { query: "", page: 0 } };
+  var onlineCounts = Object.create(null);
+  function createList(view, headers, searchLabel, searchText, renderRow) {
+    return window.LansyraTable({
+      view: view,
+      headers: headers,
+      key: function (item) {
+        return item.id;
+      },
+      searchText: searchText,
+      renderRow: renderRow,
+      labels: {
+        search: searchLabel,
+        previous: t("上一页", "Previous"),
+        next: t("下一页", "Next"),
+        empty: t("暂无记录", "No records"),
+        noMatches: t(
+          "没有匹配的记录，请调整搜索条件。",
+          "No matching records. Try another search.",
+        ),
+        count: function (first, last, count, total) {
+          return (
+            t(
+              first + "–" + last + " / " + count + " 条",
+              first + "–" + last + " of " + count,
+            ) +
+            (count === total
+              ? ""
+              : t("（全部 " + total + " 条）", " (" + total + " total)"))
+          );
+        },
+        page: function (page, total) {
+          return t(
+            "第 " + page + " / " + total + " 页",
+            "Page " + page + " of " + total,
+          );
+        },
+      },
+    });
+  }
+  var presenceRows = null, presenceError = null;
+  function updateOnlinePresence() {
+    if (presenceRows !== state.online || presenceError !== state.online_error) {
+      presenceRows = state.online;
+      presenceError = state.online_error;
+      onlineCounts = Object.create(null);
+      if (!state.online_error)
+        array(state.online).forEach(function (row) {
+          if (typeof row.name !== "string" || !row.name) return;
+          onlineCounts[row.name] = (onlineCounts[row.name] || 0) + 1;
+        });
+    }
+    // Update only visible badges; account actions keep their DOM and focus.
+    if (accountList)
+      accountList.element
+        .querySelectorAll(".easy-presence")
+        .forEach(renderPresence);
+  }
+  function renderPresence(badge) {
+    var count = onlineCounts[badge.dataset.account] || 0;
+    var text = state.online_error || state.online === undefined
+      ? t("未知", "Unknown")
+      : count
+        ? t("在线", "Online") + (count > 1 ? " (" + count + ")" : "")
+        : t("离线", "Offline");
+    var className =
+      "easy-presence " +
+      (!state.online_error && count ? "easy-good" : "easy-muted");
+    if (badge.textContent !== text) badge.textContent = text;
+    if (badge.className !== className) badge.className = className;
+  }
+  function renderUsers() {
+    updateOnlinePresence();
+    accountList = createList(
+      listViews.users,
+      [
+        t("登录账号", "Username"),
+        t("用户组", "Group"),
+        t("上网方式", "Internet access"),
+        t("账号状态", "Account status"),
+        t("在线状态", "Online"),
+        t("操作", "Actions"),
+      ],
+      t("搜索账号", "Search accounts"),
+      function (user) {
+        return user.name;
+      },
+      function (user) {
+        var toggle = accountButton(
+          user.enabled ? t("停用", "Disable") : t("恢复", "Enable"),
+          function () {
+            confirm(
+              user.enabled
+                ? t("停用账号", "Disable account")
+                : t("恢复账号", "Enable account"),
+              user.name +
+                " — " +
+                (user.enabled
+                  ? t(
+                      "此账号将无法登录，现有登录也会失效。",
+                      "This account will be blocked and existing sessions revoked.",
+                    )
+                  : t(
+                      "恢复后可使用原密码登录。",
+                      "The existing password will work again.",
+                    )),
+              {
+                action: "save_user",
+                id: user.id,
+                name: user.name,
+                group: user.group,
+                access: user.access,
+                password: "",
+                enabled: !user.enabled,
+              },
+            );
+          },
+        );
+        if (user.needs_password) toggle.disabled = true;
+        var presence = element("span", { "data-account": user.name });
+        renderPresence(presence);
+        return element("tr", {}, [
+          element("td", { text: user.name }),
+          element("td", { text: user.group }),
+          element("td", { text: user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router") }),
+          element("td", {
+            className: user.needs_password
+              ? "easy-bad"
+              : user.enabled
+                ? "easy-good"
+                : "easy-muted",
+            text: user.needs_password
+              ? t("需重设密码", "Reset password")
+              : user.enabled
+                ? t("已启用", "Enabled")
+                : t("已停用", "Disabled"),
+          }),
+          element("td", {}, [presence]),
+          element("td", {}, [
+            element("div", { className: "easy-buttons" }, [
+              accountButton(
+                user.needs_password
+                  ? t("重设密码", "Reset password")
+                  : t("修改", "Edit"),
+                function () {
+                  editUser(user);
+                },
+              ),
+              toggle,
+              accountButton(
+                t("删除", "Delete"),
+                function () {
+                  confirm(
+                    t("删除账号", "Delete account"),
+                    t("删除账号“", 'Delete account "') +
+                      user.name +
+                      t(
+                        "”？该账号的旧登录将失效。",
+                        '"? Previous sessions will be revoked.',
+                      ),
+                    { action: "delete_user", id: user.id },
+                  );
+                },
+                "cbi-button-remove",
+              ),
+            ]),
+          ]),
+        ]);
+      },
+    );
+    accountList.update(array(state.users));
+    if (
+      array(state.users).some(function (user) {
+        return user.needs_password;
+      })
+    )
+      content.appendChild(
+        element("div", { className: "easy-notice error" }, [
+          element("p", {
+            text: t(
+              "部分账号的密码记录无效，请点击“重设密码”后重新登录。",
+              "Some accounts have invalid password records. Reset their passwords before signing in.",
+            ),
+          }),
+        ]),
+      );
+    content.appendChild(
+      element("section", { className: "easy-card", id: "easy-accounts" }, [
+        element("div", { className: "easy-heading" }, [
+          element("h3", { text: t("登录账号", "Accounts") }),
+          mutationButton(
+            t("＋ 添加账号", "＋ Add account"),
+            function () {
+              editUser(null);
+            },
+            "cbi-button-add",
+          ),
+        ]),
+        accountList.element,
+      ]),
+    );
+    onlineList = createList(
+      listViews.online,
+      [
+        t("账号", "Username"),
+        t("来源 IP", "Remote IP"),
+        t("VPN IP", "VPN IP"),
+        t("连接时间", "Connected"),
+        t("操作", "Actions"),
+      ],
+      t("搜索在线账号或 IP", "Search connections by account or IP"),
+      function (row) {
+        return row.name + " " + row.ip + " " + row.vpn_ip;
+      },
+      function (row) {
+        return element("tr", {}, [
+          element("td", { text: row.name }),
+          element("td", { text: row.ip }),
+          element("td", { text: row.vpn_ip }),
+          element("td", { text: row.since || row.state }),
+          element("td", {}, [
+            mutationButton(t("断开", "Disconnect"), function () {
+              confirm(
+                t("断开连接", "Disconnect"),
+                row.name +
+                  " — " +
+                  t(
+                    "仅断开此连接；如需禁止登录，请停用账号。",
+                    "Disconnect this connection. Disable the account to prevent sign-in.",
+                  ),
+                { action: "disconnect", id: row.id },
+              );
+            }),
+          ]),
+        ]);
+      },
+    );
+    onlineError = element("p", {
+      className: "easy-online-error easy-bad",
+      role: "status",
+      hidden: true,
+      text: t(
+        "在线状态暂不可用，账号显示为“未知”。请检查网络连接或 occtl，页面会自动重试。",
+        "Online status is unavailable; accounts show Unknown. Check the connection or occtl. The page will retry automatically.",
+      ),
+    });
+    content.appendChild(
+      element("section", { className: "easy-card", id: "easy-online" }, [
+        element("h3", { text: t("在线连接", "Online connections") }),
+        onlineError,
+        onlineList.element,
+      ]),
+    );
+    renderOnline();
+  }
+  function renderOnline() {
+    if (!onlineList) return;
+    onlineList.update(state.online_error ? [] : array(state.online));
+    onlineError.hidden = !state.online_error;
+  }
+  function clear() {
+    state = content = accountList = onlineList = onlineError = null;
+    presenceRows = presenceError = null;
+    onlineCounts = Object.create(null);
+  }
+  return {
+    clear: clear,
+    render: function (snapshot, target) { state = snapshot; content = target; renderUsers(); },
+    update: function (snapshot) {
+      if (!accountList) return;
+      state = snapshot;
+      updateOnlinePresence();
+      renderOnline();
+    },
+  };
+};

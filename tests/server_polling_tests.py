@@ -528,6 +528,41 @@ with sync_playwright() as pw:
     expect(page.locator('#easy-panel .easy-notice.error')).to_contain_text('配置已被其他页面修改')
     expect(page.get_by_role('button', name='下载 .vpn 连接配置', exact=True)).to_have_count(0)
     checks.append('capability results from another configuration revision cannot enable exports')
+    page.unroute('**/easy/client-status')
+    page.reload(wait_until='networkidle')
+    page.get_by_role('tab', name='服务设置', exact=True).click()
+    port = page.get_by_label('服务端口（TCP）', exact=True)
+    port.fill('4444')
+    page.evaluate('''() => {
+        const original = window.fetch;
+        window.settingsWrites = [];
+        window.fetch = async (url, options) => {
+            const payload = options && options.body && new URLSearchParams(options.body).get('payload');
+            const action = payload && JSON.parse(payload);
+            if (action && action.action === 'settings') window.settingsWrites.push(action);
+            const result = await original(url, options);
+            if (action && action.action === 'settings_plan') {
+                await new Promise(resolve => { window.releasePlan = resolve; });
+            }
+            return result;
+        };
+        window.restoreFetch = () => { window.fetch = original; };
+    }''')
+    port.press('Enter')
+    page.wait_for_function('typeof window.releasePlan === "function"')
+    port.fill('4445')
+    page.evaluate('window.releasePlan()')
+    expect(page.locator('#ocserv-easy > .easy-notice.error')).to_contain_text('预览期间设置已修改')
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    assert page.evaluate('window.settingsWrites.length') == 0
+    expect(port).to_have_value('4445')
+    page.evaluate('window.restoreFetch()')
+    port.press('Enter')
+    expect(page.get_by_role('dialog')).to_have_count(1)
+    page.get_by_role('dialog').get_by_role('button', name='确认', exact=True).click()
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(page.get_by_label('服务端口（TCP）', exact=True)).to_have_value('4445')
+    checks.append('editing during settings preview invalidates the old plan and a fresh preview saves the latest draft')
     assert not errors, errors
     browser.close()
 report = {'passed': len(checks), 'checks': checks, 'browser_errors': errors}

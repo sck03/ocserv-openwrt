@@ -7,6 +7,9 @@ dist/
 *.user
 *.log
 test-results/
+mobile/android/policy-tests/.gradle/
+mobile/android/policy-tests/.kotlin/
+mobile/android/policy-tests/build/
 __pycache__/
 .ruff_cache/
 *.py[cod]

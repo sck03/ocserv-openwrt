@@ -1,0 +1,81 @@
+{
+  "date": "2026-12-03",
+  "scope": "Targeted audit fixes; no full platform builds or router deployment",
+  "versions": {
+    "ui": "0.14.0-r1",
+    "server": "1.6.0-r10",
+    "android": "0.4.1",
+    "api": 7,
+    "settings": 5
+  },
+  "python_suites": {
+    "server_integration": 142,
+    "account_access_tests": 13,
+    "account_backend_tests": 15,
+    "server_operation_tests": 11,
+    "server_config_tests": 6,
+    "server_package_tests": 13,
+    "mobile_build_tests": 22,
+    "build_config_tests": 14,
+    "cleanup_tests": 13
+  },
+  "browser_suites": {
+    "polling": 37,
+    "table": 20,
+    "ui_openclash": 30
+  },
+  "browser_script_errors": 0,
+  "android_policy_suites": [
+    {
+      "suite": "SessionControlTest",
+      "passed": 3,
+      "failures": 0
+    },
+    {
+      "suite": "SessionOwnerTest",
+      "passed": 4,
+      "failures": 0
+    },
+    {
+      "suite": "SpeedHistoryTest",
+      "passed": 4,
+      "failures": 0
+    },
+    {
+      "suite": "StatisticsPolicyTest",
+      "passed": 2,
+      "failures": 0
+    },
+    {
+      "suite": "TrafficWindowTest",
+      "passed": 4,
+      "failures": 0
+    }
+  ],
+  "limitations": [
+    "No full APK/Windows/Apple builds",
+    "No router changes",
+    "No device socket-failure injection, battery or sustained load benchmark"
+  ],
+  "cleanup": {
+    "initial_workspace_bytes": 15550687,
+    "database_files_found": 0,
+    "private_configuration_and_backups_retained": true,
+    "workspace_bytes_after_cleanup_before_commit": 12599436,
+    "removed_targets": [
+      "test-results",
+      "mobile/android/policy-tests/build",
+      "mobile/android/policy-tests/.gradle",
+      "mobile/android/policy-tests/.kotlin"
+    ],
+    "removed_generated_mib_approx": 5.2
+  },
+  "branches": {
+    "local": [
+      "main"
+    ],
+    "origin": [
+      "main"
+    ]
+  }
+}

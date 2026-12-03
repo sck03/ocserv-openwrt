@@ -97,6 +97,7 @@ function Add-Candidate([string]$Relative) {
 # Always retain release packages, backups and private configurations.
 foreach ($relative in @(
     'build', '.ruff_cache', 'scripts\__pycache__', 'tests\__pycache__', 'client\tests\__pycache__',
+    'mobile\android\policy-tests\build', 'mobile\android\policy-tests\.gradle', 'mobile\android\policy-tests\.kotlin',
     'dist\validation-x64', 'dist\validation-x86',
     'mobile\ios\Lansyra.xcodeproj', 'mobile\ios\App\Info.plist', 'mobile\ios\Tunnel\Info.plist',
     'desktop\macos\Lansyra.xcodeproj', 'desktop\macos\App\Info.plist',

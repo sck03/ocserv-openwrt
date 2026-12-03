@@ -55,6 +55,15 @@ local function apply_settings(s,request)
         proxy_restart=proxy_changed and proxy_name or false,
         next_start=network_changed and not was_running}
     local identity={s.revision,tostring(was_running),tostring(network_changed),tostring(firewall_aligned)}
+    -- Bind confirmation to normalized values, not only to restart booleans.
+    -- Length prefixes avoid collisions between adjacent scalar/array fields.
+    local keys={};for key in pairs(values) do keys[#keys+1]=key end;table.sort(keys)
+    local function add(value) identity[#identity+1]=#value..":"..value end
+    for _,key in ipairs(keys) do add(key);add(values[key]) end
+    add("dns");add(tostring(#dns))
+    for _,row in ipairs(dns) do add(row.ip) end
+    add("routes");add(tostring(#routes))
+    for _,row in ipairs(routes) do add(row.ip);add(row.netmask) end
     for _,name in ipairs(registry.names(true)) do identity[#identity+1]=proxy_files[name] or "" end
     if proxy_plan and proxy_plan.file then identity[#identity+1]=proxy_plan.file.before or "" end
     local token=logic.revision(unpack(identity))

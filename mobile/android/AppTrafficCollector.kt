@@ -24,13 +24,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-data class UidTrafficBytes(val rxBytes: Long, val txBytes: Long)
-interface TrafficStatsProvider {
-    /** Null means unavailable. Missing UIDs have no new observation, never zero. */
-    fun getAllUidStats(): Map<Int, UidTrafficBytes>?
-    fun getElapsedRealtime(): Long
-    fun hasPermission(): Boolean = true
-}
 data class AppMetadata(val packageName: String, val uid: Int, val label: String, val isSystem: Boolean)
 
 /** Demand controls the timer itself. Counter queries, including reset/load, never run on the caller's UI thread. */

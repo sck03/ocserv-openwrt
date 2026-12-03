@@ -97,7 +97,7 @@ def main():
                 raise RuntimeError("Stale management entry point: " + relative)
         dynamic = subprocess.check_output(["readelf", "-d", str(executables[0])], text=True)
         ui_hashes = {}
-        for filename in ("app.js", "dialogs.js", "operations.js", "accounts.js", "settings.js", "guard.js", "export.js", "table.js", "maintenance.js", "dom.js", "messages.js", "api.js", "resources.js", "style.css"):
+        for filename in ("app.js", "dialogs.js", "operations.js", "accounts.js", "account_views.js", "settings.js", "guard.js", "export.js", "table.js", "maintenance.js", "dom.js", "messages.js", "api.js", "resources.js", "style.css"):
             assets = list((sdk / "build_dir").glob(
                 "target-*/luci-app-ocserv-easy/.pkgdir/luci-app-ocserv-easy/www/luci-static/resources/ocserv-easy/" + filename))
             if len(assets) != 1:

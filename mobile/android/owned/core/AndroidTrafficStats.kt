@@ -31,22 +31,23 @@ fun openUsageAccessSettings(context: Context) {
 
 /** Android queries are confined to this adapter; the collector chooses the IO dispatcher. */
 class AndroidTrafficStatsProvider(private val context: Context) : TrafficStatsProvider {
-    // A fixed window avoids querying years of history and avoids a rolling
-    // start removing counters while this collector is alive.
-    private val windowStart = (System.currentTimeMillis() - 3_600_000L).coerceAtLeast(0L)
+    private val window = TrafficWindow()
     private val unsupported = mutableSetOf<Int>()
     override fun hasPermission() = hasUsageStatsPermission(context)
     override fun getElapsedRealtime() = SystemClock.elapsedRealtime()
     override fun getAllUidStats(): Map<Int, UidTrafficBytes>? {
+        if (!hasPermission()) return null
+        return window.sample(System.currentTimeMillis(), ::query)
+    }
+    private fun query(start: Long, end: Long): Map<Int, UidTrafficBytes>? {
         val results = mutableMapOf<Int, UidTrafficBytes>()
         val manager = context.getSystemService(Context.NETWORK_STATS_SERVICE) as? NetworkStatsManager ?: return null
         if (!hasPermission()) return null
         try {
-            val now = System.currentTimeMillis()
             for (type in listOf(ConnectivityManager.TYPE_WIFI, ConnectivityManager.TYPE_MOBILE, ConnectivityManager.TYPE_ETHERNET)) {
                 if (type in unsupported) continue
                 try {
-                    val stats = manager.querySummary(type, null, windowStart, now)
+                    val stats = manager.querySummary(type, null, start, end)
                     try {
                         val bucket = NetworkStats.Bucket()
                         while (stats.hasNextBucket()) {

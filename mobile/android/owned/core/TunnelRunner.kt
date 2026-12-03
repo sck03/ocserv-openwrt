@@ -113,7 +113,7 @@ class TunnelRunner(
             control.close { runCatching { it.destroy() } }
             runCatching { certificates.close() }
             password = ""
-            host.onTunnelFinished(this, if (disconnectRequested.get()) null else failure)
+            host.onTunnelFinished(this, if (disconnectRequested.get()) null else connectionFailure ?: failure)
         }
     }
 
@@ -144,6 +144,7 @@ class TunnelRunner(
         val cookieResult = lib.obtainCookie()
 
         if (disconnectRequested.get()) return null
+        connectionFailure?.let { return it }
         if (cookieResult != 0) {
             return when {
                 userCancelled.get() -> "Sign-in was cancelled."
@@ -155,7 +156,10 @@ class TunnelRunner(
         VpnBus.remember(lib.getCookie())
         password = ""
         VpnBus.setStage(ConnectionStage.CONNECTING)
-        if (lib.makeCSTPConnection() != 0) {
+        val connectionResult = lib.makeCSTPConnection()
+        connectionFailure?.let { return it }
+        if (disconnectRequested.get()) return null
+        if (connectionResult != 0) {
             return "The gateway accepted the login but refused to establish the tunnel."
         }
 
@@ -166,16 +170,26 @@ class TunnelRunner(
         if (profile.enableDtls) {
             lib.setupDTLS(DTLS_ATTEMPT_SECONDS)
         }
+        connectionFailure?.let { return it }
+        if (disconnectRequested.get()) return null
 
         VpnBus.resetStatsWindow()
         VpnBus.setConnected(SystemClock.elapsedRealtime(), describe(lib, ipInfo))
         VpnBus.info("Tunnel is up")
 
-        while (!disconnectRequested.get()) {
+        while (!disconnectRequested.get() && connectionFailure == null) {
             val result = lib.mainloop(RECONNECT_TIMEOUT_SECONDS, LibOpenConnect.RECONNECT_INTERVAL_MIN)
             if (result < 0) return if (disconnectRequested.get()) null else connectionFailure ?: ConnectionPolicy.mainloopFailure(result)
         }
-        return null
+        return connectionFailure
+    }
+
+    private fun failConnection(message: String) {
+        if (connectionFailure != null || disconnectRequested.get()) return
+        connectionFailure = message
+        VpnBus.error(message)
+        // A core failure must remain visible; user cancellation is a separate state.
+        control.cancel { runCatching { it.cancel() } }
     }
 
     private fun applyPreferences(lib: Session) {
@@ -377,7 +391,7 @@ class TunnelRunner(
         private var authAttempts = 0
         override fun onTokenLock(): Int {
             if (profile.softwareTokenMode != 3) return 0
-            if (disconnectRequested.get() || !sameServer()) return -1
+            if (disconnectRequested.get() || connectionFailure != null || !sameServer()) return -1
             return try {
                 val next = HotpCounter.next(hotp)
                 if (session?.setTokenMode(3, hotp) != 0 || !host.reserveHotp(profile.id, profile.server, hotp, next)) -1
@@ -416,8 +430,8 @@ class TunnelRunner(
         }
 
         override fun onProtectSocket(fd: Int) {
-            if (!host.protectSocket(fd)) {
-                VpnBus.error("VpnService.protect() failed \u2014 the tunnel socket may loop back on itself")
+            if (!runCatching { host.protectSocket(fd) }.getOrDefault(false)) {
+                failConnection("Could not protect the tunnel socket. Reconnect after checking VPN permission.")
             }
         }
 
@@ -438,7 +452,7 @@ class TunnelRunner(
 
         private fun refreshTunnel() {
             val lib = session ?: return
-            if (disconnectRequested.get()) return
+            if (disconnectRequested.get() || connectionFailure != null) return
             try {
                 val ip = installTun(lib)
                 if (disconnectRequested.get()) return
@@ -446,14 +460,12 @@ class TunnelRunner(
                 VpnBus.setConnected(since, describe(lib, ip))
                 VpnBus.info("Tunnel settings refreshed")
             } catch (error: Exception) {
-                connectionFailure = "Could not refresh tunnel settings: ${error.message}"
-                VpnBus.error(connectionFailure!!)
-                lib.cancel()
+                failConnection("Could not refresh tunnel settings: ${error.message}")
             }
         }
 
         override fun onValidatePeerCert(reason: String?): Int {
-            if (disconnectRequested.get()) return -1
+            if (disconnectRequested.get() || connectionFailure != null) return -1
             val lib = session ?: return -1
             if (!CertificatePolicy.validAt(runCatching { lib.getPeerCertDER() }.getOrNull())) {
                 userCancelled.set(true)
@@ -498,7 +510,7 @@ class TunnelRunner(
         }
 
         override fun onProcessAuthForm(form: LibOpenConnect.AuthForm?): Int {
-            if (disconnectRequested.get()) return LibOpenConnect.OC_FORM_RESULT_CANCELLED
+            if (disconnectRequested.get() || connectionFailure != null) return LibOpenConnect.OC_FORM_RESULT_CANCELLED
             form ?: return LibOpenConnect.OC_FORM_RESULT_ERR
             form.opts.orEmpty().forEach { VpnBus.remember(it.value) }
             if (++authAttempts > 64 || form.opts.orEmpty().size > 256 || !sameServer() || !certificateMatches()) {

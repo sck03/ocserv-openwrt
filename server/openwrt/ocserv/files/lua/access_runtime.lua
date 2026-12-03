@@ -60,7 +60,7 @@ function M.topology(s)
 end
 local function batch(text)
     local path=M.root.."/change.nft"
-    storage.atomic(path,text)
+    storage.atomic(path,text,2*1024*1024)
     local code=run({nft,"-f",path},5)
     fs.remove(path)
     logic.require(code==0,"access_apply_failed")
@@ -81,34 +81,42 @@ local function records()
     return result
 end
 local function element(record) return record.index.." . "..record.address end
-local function remove_record(record,all)
-    local shared=false
-    for _,other in ipairs(all) do
-        if other.id~=record.id and other.index==record.index and other.address==record.address and other.mode==record.mode then shared=true end
+local function remove_records(all,selected)
+    local keep,removed,changes={},{},{}
+    for _,record in ipairs(all) do
+        local key=record.mode.." "..element(record)
+        if not selected(record) then keep[key]=true end
     end
-    if not shared then
-        -- Idempotent removal must still report command/kernel errors. A failed
-        -- lookup is not evidence that permission is already absent.
-        batch("destroy element inet "..access.table.." "..record.mode.." { "..element(record).." }\n")
+    for _,record in ipairs(all) do
+        if selected(record) then
+            local key=record.mode.." "..element(record)
+            if not keep[key] and not removed[key] then
+                changes[#changes+1]="destroy element inet "..access.table.." "..record.mode.." { "..element(record).." }\n"
+                removed[key]=true
+            end
+        end
     end
-    storage.remove(M.root.."/"..record.id..".session")
+    -- One atomic nft batch precedes any ownership deletion. Failure retains
+    -- every record for retry; shared bindings belonging to survivors stay live.
+    if #changes>0 then batch(table.concat(changes)) end
+    for _,record in ipairs(all) do
+        if selected(record) then storage.remove(M.root.."/"..record.id..".session") end
+    end
 end
 function M.revoke(username)
     return locked(function()
-        local all=records()
-        for i=#all,1,-1 do
-            local record=all[i]
-            if record.name==username then remove_record(record,all); table.remove(all,i) end
-        end
+        remove_records(records(),function(record)return record.name==username end)
     end)
 end
 function M.event(env)
     return locked(function()
         local id=env.ID
         logic.require(type(id)=="string" and #id<=20 and id:match("^%d+$"),"access_state_invalid")
-        local all=records()
+        local path=M.root.."/"..id..".session"
         if env.REASON=="disconnect" then
-            for _,record in ipairs(all) do if record.id==id then remove_record(record,all); break end end
+            if storage.read(path,512) then
+                remove_records(records(),function(record)return record.id==id end)
+            end
             return
         end
         logic.require(env.REASON=="connect","bad_action")
@@ -123,10 +131,15 @@ function M.event(env)
         logic.require(type(env.DEVICE)=="string" and #env.DEVICE<=15 and env.DEVICE:match("^vpns[%w_.-]+$"),"access_denied")
         local index=(storage.read("/sys/class/net/"..env.DEVICE.."/ifindex",32) or ""):match("^(%d+)%s*$")
         logic.require(index and tonumber(index)>0,"access_denied")
-        for _,record in ipairs(all) do logic.require(record.id~=id,"access_state_invalid") end
+        logic.require(not storage.read(path,512),"access_state_invalid")
+        local count=0
+        for file in fs.dir(M.root) do
+            if file:match("^%d+%.session$") then count=count+1 end
+            logic.require(count<8192,"access_state_invalid")
+        end
         -- Persist ownership first. If nft fails, the connection is refused and
         -- the following disconnect/revoke can clean any partially applied state.
-        storage.atomic(M.root.."/"..id..".session",user.name.." "..index.." "..env.IP_REMOTE.." "..mode.."\n")
+        storage.atomic(path,user.name.." "..index.." "..env.IP_REMOTE.." "..mode.."\n")
         batch("add element inet "..access.table.." "..mode.." { "..index.." . "..env.IP_REMOTE.." }\n")
     end)
 end
@@ -148,10 +161,10 @@ function M.prepare()
         for _,user in ipairs(users) do
             logic.require(logic.username(user.name) and not keep[user.name],"invalid_existing_user")
             keep[user.name]=true
-            storage.atomic(access.directory.."/"..user.name,access.profile(s,user,dns))
+            storage.keep(access.directory.."/"..user.name,access.profile(s,user,dns))
         end
         for file in fs.dir(access.directory) do if logic.username(file) and not keep[file] then storage.remove(access.directory.."/"..file) end end
-        storage.atomic(access.rules,access.nft(s,device))
+        storage.keep(access.rules,access.nft(s,device))
         execute({nft,"-c","-f",access.rules})
         execute({nft,"-f",access.rules})
         local function gate() batch("flush set inet "..access.table.." direct\nflush set inet "..access.table.." proxy\n") end

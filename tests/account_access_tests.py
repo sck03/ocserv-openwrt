@@ -208,6 +208,33 @@ class AccountAccessTests(unittest.TestCase):
             fails("invalid_proxy_mode",function()access.validate(s,"all")end)
         ''')
 
+    def test_batch_revocation_preserves_another_accounts_shared_binding(self):
+        self.events()
+        self.lua.execute('''
+            for n=1,64 do event(tostring(n),"vpns1","10.77.0."..(n+1)) end
+            event("65","vpns1","10.77.0.2")
+            files[runtime.root.."/65.session"]=files[runtime.root.."/65.session"]:gsub("staff","other")
+            local n=#commands
+            runtime.revoke("staff")
+            assert(#commands==n+1,"revocation must use one nft transaction")
+            assert(sets.direct["10 . 10.77.0.2"])
+            local count=0;for _ in pairs(sets.direct)do count=count+1 end;assert(count==1)
+            assert(files[runtime.root.."/65.session"] and not files[runtime.root.."/1.session"])
+        ''')
+
+    def test_connect_and_missing_disconnect_do_not_read_other_session_files(self):
+        self.events()
+        self.lua.execute('''
+            event("1","vpns1","10.77.0.5")
+            local storage=require "ocserv.storage";local read=storage.read
+            storage.read=function(path,...)
+                assert(path~=runtime.root.."/1.session","unrelated session was read")
+                return read(path,...)
+            end
+            event("2","vpns2","10.77.0.6")
+            event("3","vpns2","10.77.0.7","disconnect")
+        ''')
+
     def test_failed_revocation_retains_ownership_for_retry(self):
         self.events()
         self.lua.execute('''

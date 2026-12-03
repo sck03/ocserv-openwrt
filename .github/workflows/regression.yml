@@ -53,6 +53,8 @@ jobs:
           python tests/server_package_tests.py
           g++ -std=c++17 -Wall -Wextra -Werror -Iclient client/route_coverage.cpp client/tests/route_coverage_tests.cpp -o /tmp/route-tests
           /tmp/route-tests
+          cc -std=c11 -Wall -Wextra -Werror tests/mobile_protocol_tests.c -o /tmp/packet-tests
+          /tmp/packet-tests
           for file in server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/*.js; do node --check "$file"; done
       - name: Real browser UI, polling and 4096-session regressions
         run: |
@@ -63,6 +65,21 @@ jobs:
           name: regression-results
           path: test-results/
           retention-days: 7
+  android-policies:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@4c125117fe7c5aed11272ec4213f602f012f89f2 # v5
+        with:
+          gradle-version: '9.9.2'
+      - run: gradle -p mobile/android/policy-tests test --no-daemon
   linux:
     runs-on: ubuntu-26.04
     timeout-minutes: 15

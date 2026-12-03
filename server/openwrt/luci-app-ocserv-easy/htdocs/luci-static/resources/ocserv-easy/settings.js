@@ -250,8 +250,14 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         save,
       ]),
     ]);
+    var draftVersion = 0, planning = false;
+    function edited() { ++draftVersion; }
+    form.addEventListener("input", edited);
+    form.addEventListener("change", edited);
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
+      if (planning) return;
+      var plannedVersion = draftVersion;
       var values = {};
       Object.keys(inputs).forEach(function (key) {
         var input = inputs[key];
@@ -271,10 +277,15 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
           return x.trim();
         })
         .filter(Boolean);
+      planning = true;
       save.disabled = true;
       try {
         var plan = await request("action", { action: "settings_plan", settings: values, revision: state.revision });
         if (!form.isConnected) return;
+        if (plannedVersion !== draftVersion) {
+          notice(errorText({ code: "settings_draft_changed" }), true);
+          return;
+        }
         var impact = plan.impact, changes = [];
         if (impact.vpn_restart) changes.push(t("重启 VPN，中断当前连接", "restart VPN and interrupt current connections"));
         if (impact.firewall_reload) changes.push(t("立即重新加载防火墙", "reload the firewall immediately"));
@@ -283,9 +294,12 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         var description = changes.length ? t("本次操作将：", "This operation will: ") + changes.join(t("；", "; ")) + "。" : t("保存配置，无需重启服务。", "Save configuration without restarting services.");
         if (impact.next_start) description += t("VPN 参数将在下次启动时使用。", "VPN parameters will be used on its next start.");
         confirm(t("应用服务设置", "Apply service settings"), description,
-          { action: "settings", settings: values, allow_restart: true, impact_token: plan.impact_token });
-      } catch (error) { notice(errorText(error), true); }
-      finally { save.disabled = false; }
+          { action: "settings", settings: values, allow_restart: true, impact_token: plan.impact_token },
+          function () {
+            if (!form.isConnected || plannedVersion !== draftVersion) throw { code: "settings_draft_changed" };
+          });
+      } catch (error) { if (form.isConnected) notice(errorText(error), true); }
+      finally { planning = false; save.disabled = false; }
     });
     content.appendChild(
       element("section", { className: "easy-card" }, [

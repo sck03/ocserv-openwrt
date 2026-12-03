@@ -3,6 +3,14 @@
   "use strict";
   window.OcservEasyMessages = function (t) {
     var errors = {
+      settings_draft_changed: t("预览期间设置已修改，请再次点击保存，检查最新变更。", "Settings changed during preview. Save again to review the latest changes."),
+      operation_state_invalid: t("操作记录无法读取，请核实服务状态并重新启动路由器后再试。", "The operation record is invalid. Verify service state and restart the router before retrying."),
+      bad_action: t("当前操作不受支持，请刷新页面后重试。", "This operation is unsupported. Reload the page and retry."),
+      bad_request: t("请求格式无效，请刷新页面后重试。", "The request is invalid. Reload the page and retry."),
+      invalid_route_mode: t("请选择全量路由或网段分流，并检查路由设置。", "Select full or split routing and check the route settings."),
+      invalid_settings: t("服务设置无效，请检查输入内容和自定义配置。", "Service settings are invalid. Check the form and custom configuration."),
+      restart_confirmation_required: t("这项更改需要重启 VPN，请重新预览并确认应用。", "This change requires a VPN restart. Preview and confirm it again."),
+      user_not_found: t("账号已被删除或修改，请刷新账号列表后重试。", "The account was removed or changed. Refresh the account list and retry."),
       interface_mismatch: t("页面与服务接口版本不一致，请刷新页面或重新安装完整套装。", "Page and service versions differ. Reload or reinstall the complete bundle."),
       unsupported_client_profile: t("目标客户端不支持所选证书方式，请重新选择客户端和导出方式。", "The target client does not support this certificate method."),
       invalid_certificate_path: t("请填写有效的证书和私钥绝对路径。", "Enter valid absolute certificate and private key paths."),
