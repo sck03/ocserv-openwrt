@@ -4,6 +4,18 @@
 
 ## 测试入口
 
+按账号代理权限使用 `tests/router_account_tests.py`。先安装当前服务端代码，停止 VPN、关闭账号策略与物理 LAN 隔离，仅运行待测的 OpenClash/Nikki/Momo 中一款。测试需要路由器上的 `openconnect`、`ip-full`、`nftables-json`、`curl`、`nslookup` 与网络命名空间支持。
+
+```sh
+python tests/router_account_tests.py --host 192.168.19.253 --proxy nikki \
+  --home-network 192.168.18.0/23 --gateway 192.168.18.18 --dns 192.168.18.18 \
+  --exercise --output test-results/nikki-accounts.json
+```
+
+将 `--proxy` 替换为 `openclash` 或 `momo`，分别测试；可加 `--guard` 验证与物理 LAN 隔离共存。密码仍从环境变量读取，或用 `--password-stdin` 经标准输入传入。两个 OpenConnect 客户端分别在独立命名空间建立真实隧道，检查地址池、家庭 LAN、DNS、HTTPS、内核代理计数、在线撤权、重连、fw4 重载以及代理关闭后直连可用。OpenClash 重载返回后可能尚未恢复规则，测试等待实际规则和监听就绪。测试恢复 VPN 设置并清除临时账号和网络资源；所选代理恢复为运行状态。原有启停状态和测试部署覆盖的文件应由测试前备份恢复。
+
+测试传输网段使用 `192.0.2.240/29`，避免与 OpenClash 默认 Fake-IP 范围冲突。报告不含 SSH/VPN 密码、订阅、节点或私钥。测试证明路由器上的实际加密与代理转发，不代表外网端口映射、手机 Wi-Fi 同网段、长期性能或跨运营商连接已通过。
+
 1. `tests/router_runtime_tests.lua` 在路由器本机运行：真实 UCI 渲染、ocserv 配置校验、nixio 进程退出/超时、原子文件与目录同步。只读现有配置，临时文件在执行后移除。
 2. `tests/router_api_tests.py` 在管理电脑运行：真实 LuCI 登录、接口版本、CSRF、修订冲突、账号操作、服务控制、设置预检/回滚、五个平台配置导出和状态耗时。使用随机测试账号，结束时删除自己的账号并恢复原设置、导出选项及启停状态。
 3. `tests/router_vpn_tests.py` 在管理电脑运行：通过 SSH 在路由器建立独立客户端网络命名空间，使用真正的 OpenConnect 客户端验证 TLS、DTLS、网关 ICMP、DNS、HTTPS、账号撤销与按连接断开。需要路由器已有 `openconnect`、完整 iproute2、nftables、curl 和 nslookup；管理电脑需要 `paramiko`。只给临时 veth 增加一条入站规则，不改管理电脑的路由。

@@ -23,9 +23,9 @@ sh install.sh
 1. 使用已安装版本的恢复入口，恢复普通配置事务并关闭 VPN 专用上网；恢复失败保留记录和软件包。
 2. 取得与管理页共用的维护锁，拒绝未提交的 UCI 修改，预演 APK 删除计划。
 3. 在 `/root/lansyra-before-uninstall-*` 保存配置、证书和完整的重试入口，备份目录权限为 700。创建 `.lansyra-uninstall-runtime` 临时 APK 依赖，使用已经安装的 Lua/nixio，不联网下载。
-4. 停止并禁用 `ocserv` 和 `ocserv-easy-guard`；删除受管防火墙段 `ocserv_vpn`、`ocserv_vpn_to_lan`、`ocserv_vpn_nat`、`ocserv_vpn_entry`。删除 Nikki/Momo 的 `lansyra_vpn` 段和精确匹配的 `Lansyra VPN ingress` 模板标记，重载受影响的运行中服务。
+4. 停止并禁用 `ocserv` 和 `ocserv-easy-guard`；删除受管防火墙段 `ocserv_vpn`、`ocserv_vpn_to_lan`、`ocserv_vpn_nat`、`ocserv_vpn_entry`、`ocserv_vpn_entry_udp`、`ocserv_account_policy`。按所有权记录恢复 OpenClash/Nikki/Momo 的账号访问控制、DNS 选项及模板，删除 Nikki/Momo 普通接入的 `lansyra_vpn` 段和精确匹配的 `Lansyra VPN ingress` 标记。重载受影响的运行中服务，并移除自有 nft 表与表 177 的准确路由/规则；检测到外部改动时停止并保留恢复记录。
 5. 删除 `ocserv`、`luci-app-ocserv-easy` 及存在的原版页面、中文翻译包。恢复所需运行库继续保留；其余不再需要的依赖由 APK 自动清理，不使用强制或反向依赖递归删除。
-6. 确认软件包已移除后，删除 VPN 账号、证书、临时密码和页面缓存，完成网络事务，再释放临时运行库依赖。共享锁 inode 保留到重启，避免等待者使用不同锁。
+6. 确认软件包已移除后，删除 VPN 账号、证书、临时密码、按账号派生配置、会话授权记录和页面缓存，完成网络事务，再释放临时运行库依赖。共享锁 inode 保留到重启，避免等待者使用不同锁。
 
 代理软件、订阅、其他管理员规则、外部证书和所有安装/卸载备份保留。普通 VPN 接入曾启用的代理全局开关也保留，避免覆盖后续设置。自行添加的 WAN 规则、主路由转发和 DDNS 按实际用途处理。
 

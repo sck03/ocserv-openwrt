@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-03",
+  "implementation_commit": "54591c1dbc4e751ce4568ae64e802421d772a68d",
+  "ci_run": 47029516362,
+  "device": {
+    "model": "Phicomm N1",
+    "firmware": "OPL_FW4 For N1 v0.0.8 / OpenWrt 25.12-SNAPSHOT",
+    "kernel": "6.12.66-flippy-94+",
+    "lan": "192.168.19.253/23",
+    "home": "192.168.18.0/23",
+    "main_router_dns": "192.168.18.18",
+    "proxy_versions": {
+      "OpenClash": "0.48.002",
+      "Nikki": "2026.10.10 / LuCI 1.26.2",
+      "Momo": "2026.10.14 / LuCI 1.2.2"
+    },
+    "mode": "TCP REDIRECT; UDP TUN"
+  },
+  "runs": [
+    {
+      "proxy": "nikki",
+      "checks": [
+        "account policy committed with real proxy ACL, ingress and DNS listeners",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access while proxy is stopped",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    },
+    {
+      "proxy": "momo",
+      "checks": [
+        "account policy committed with real proxy ACL, ingress and DNS listeners",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "changing a live account permission terminates its old session",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access while proxy is stopped",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    },
+    {
+      "proxy": "openclash",
+      "checks": [
+        "account policy committed with real proxy ACL, ingress and DNS listeners",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "changing a live account permission terminates its old session",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access while proxy is stopped",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    },
+    {
+      "proxy": "nikki",
+      "checks": [
+        "account policy committed with real proxy ACL, ingress and DNS listeners",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "physical LAN isolation coexists with both account pools and their DNS/egress policies",
+        "disabling physical LAN isolation retains account authorization",
+        "changing a live account permission terminates its old session",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access while proxy is stopped",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    }
+  ],
+  "restoration": {
+    "verified_files": 293,
+    "extra_test_files_removed": 25,
+    "state": {
+      "momo": "0",
+      "running": false,
+      "users": 0,
+      "api": 5,
+      "recovery": false,
+      "nikki": "0",
+      "guard": "disabled",
+      "openclash": "0"
+    }
+  },
+  "limitations": [
+    "Source overlay on the installed ocserv 1.6.0 binary; no new multi-architecture release packages built.",
+    "Clients were real OpenConnect clients in separate on-router namespaces; no external WAN or phone test.",
+    "Proxy counters prove entry into the configured proxy; upstream node selection follows existing subscription rules.",
+    "No throughput, arbitrary UDP payload, long-running roaming, or full mobile build validation."
+  ]
+}
