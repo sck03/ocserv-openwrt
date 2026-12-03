@@ -8,6 +8,7 @@ Uses veth devices to simulate vpns interfaces, not real ocserv authentication.
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -23,8 +24,12 @@ GUARD = None
 
 
 def run(*args, input=None, check=True):
-    return subprocess.run(args, input=input, text=True, capture_output=True,
-                          check=check, timeout=20)
+    try:
+        return subprocess.run(args, input=input, text=True, capture_output=True,
+                              check=check, timeout=20)
+    except subprocess.CalledProcessError as error:
+        print(error.stderr, file=sys.stderr)
+        raise
 
 
 def nsrun(namespace, *args, **kwargs):
@@ -138,10 +143,13 @@ class GuardTests(unittest.TestCase):
                 raise RuntimeError(f"Missing {command}")
         cls.rules_directory = tempfile.TemporaryDirectory(prefix="lansyra-guard-test-")
         cls.addClassCleanup(cls.rules_directory.cleanup)
-        rules = GUARD_TEMPLATE.read_text(encoding="utf-8")
-        for key, value in {"LAN_DEVICE":"br-lan", "LAN_ADDRESS":"192.168.19.254", "ADMIN_ADDRESS":"192.168.19.2",
-                           "VPN_POOL":"10.77.0.0/24", "VPN_DNS":"10.77.0.1", "VPN_TCP_PORT":"4443", "VPN_UDP_PORT":"4443", "ADMIN_PORTS":"22, 80, 443"}.items():
-            rules = rules.replace("@" + key + "@", value)
+        substitutions = {"LAN_DEVICE":"br-lan", "LAN_ADDRESS":"192.168.19.254", "ADMIN_ADDRESS":"192.168.19.2",
+                         "VPN_POOL":"10.77.0.0/24", "VPN_DNS":"10.77.0.1", "VPN_TCP_PORT":"4443", "VPN_UDP_PORT":"4443",
+                         "ADMIN_PORTS":"22, 80, 443", "UDP_PREFIX":"", "VPN_LOCAL_PREFIX":""}
+        # Reject newly introduced placeholders here instead of loading an
+        # incomplete template and failing every unrelated network assertion.
+        rules = re.sub(r"@([A-Z_]+)@", lambda match: substitutions[match[1]],
+                       GUARD_TEMPLATE.read_text(encoding="utf-8"))
         GUARD = Path(cls.rules_directory.name) / "guard.nft"
         GUARD.write_text(rules, encoding="utf-8")
         cls.namespaces = []

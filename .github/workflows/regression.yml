@@ -74,7 +74,7 @@ jobs:
       - run: cmake -S desktop/linux -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build/linux && ctest --test-dir build/linux --output-on-failure
   account-network:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -85,6 +85,7 @@ jobs:
       - run: python -m pip install lupa
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends iproute2 nftables
       - run: sudo "$(command -v python)" tests/account_network_tests.py
+      - run: sudo "$(command -v python)" tests/vpn_guard_tests.py
   apple-storage:
     runs-on: macos-15
     timeout-minutes: 10
