@@ -13,7 +13,7 @@ lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
 lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
             "ocserv.proxy_registry", (ROOT / "server/openwrt/ocserv/files/lua/proxy_registry.lua").read_text(encoding="utf-8"))
 lua.execute('''
-permissions={ocserv=true}; payload={action="settings",api_version=6}; raw="fixture"; calls=0
+permissions={ocserv=true}; payload={action="settings",api_version=7}; raw="fixture"; calls=0
 package.loaded["luci.dispatcher"]={context={authsession="fixture"}}
 package.loaded["luci.util"]={ubus=function(_,_,request)return {access=permissions[request.object]==true}end}
 package.loaded["luci.http"]={

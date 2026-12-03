@@ -5,11 +5,12 @@ local nixio = require "nixio"
 local fs = require "nixio.fs"
 local M = { path = "/var/run/ocserv-easy/lock" }
 
-function M.acquire(attempts, delay)
-    local root = M.path:match("^(.*)/[^/]+$")
+function M.acquire(attempts, delay, path)
+    path = path or M.path
+    local root = path:match("^(.*)/[^/]+$")
     if not fs.stat(root) and not fs.mkdir(root, "700") then return nil, "write_failed" end
     if not fs.chmod(root, "700") then return nil, "write_failed" end
-    local file = nixio.open(M.path, nixio.open_flags("wronly", "creat"), "600")
+    local file = nixio.open(path, nixio.open_flags("wronly", "creat"), "600")
     if not file then return nil, "write_failed" end
     for attempt = 1, attempts or 1 do
         if file:lock("tlock") then return file end

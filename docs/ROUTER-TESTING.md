@@ -33,6 +33,10 @@ python tests/router_guard_tests.py --url http://192.168.1.1 --exercise --unconfi
 
 ## 结果与边界
 
+通用网关验证使用 `--proxy gateway --proxy-gateway <家庭网关地址> --proxy-dns <家庭DNS地址>`，其他参数不变，不传 `--guard`。先停用本机透明代理或确保其排除 VPN 流量。测试验证授权池的策略路由、DNS、HTTPS 与双账号权限；网关上具体软件的节点选择仍需单独验收。
+
+后台操作验收应检查提交回执、操作最终状态、同 ID 去重和页面刷新后的继续查询。收到网络超时不能自动重发；测试脚本只对确定发生在写入前的配置锁 `busy` 响应有界重试。
+
 Python 报告默认写入 `test-results/router-api.json` 和 `test-results/router-vpn.json`，不保存登录密码、Cookie 或 VPN 凭据。正式记录前保存精简报告，再清理临时输出。安装/卸载还应单独确认 APK 状态、恢复目录消失、账号证书清理及重复运行结果；APK 的 `--simulate` 输出不能代替实际卸载。
 
 原生实机检查不能被提供额外方法的 UCI 替身或自动搜索 PATH 的执行器替身代替。Linux 安装/卸载回归分别在 `server_install_tests.py`、`server_uninstall_tests.py`；其执行器替身遵守 execv 路径约束。配置渲染回归的原生游标不提供 LuCI 的 `get_first`。

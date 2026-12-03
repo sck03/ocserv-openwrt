@@ -53,7 +53,24 @@ class RouterAPI:
         return self.api('data')
 
     def action(self, **payload):
-        return self.api('action', dict(api_version=6, revision=self.data()['revision'], **payload))
+        request = dict(api_version=7, revision=self.data()['revision'], **payload)
+        if payload['action'] not in ('settings', 'initcerts', 'service'):
+            return self.api('action', request)
+        request.update(background=True, operation_id=secrets.token_hex(16))
+        return self.wait_operation(self.api('action', request))
+
+    def wait_operation(self, receipt):
+        operation_id = receipt['id']
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            assert receipt['id'] == operation_id
+            if receipt['phase'] == 'succeeded':
+                return receipt['result']
+            if receipt['phase'] == 'failed':
+                raise APIError(receipt['error'])
+            time.sleep(.2)
+            receipt = self.api('operation?id=' + operation_id)
+        raise APIError('operation_timeout')  # Never replay an uncertain write.
 
     def settings(self, values):
         values = copy.deepcopy(values)
@@ -106,18 +123,29 @@ def main():
         return next(user for user in (api.data()['users'] or []) if user['name'] in owned)
 
     try:
-        assert baseline['api_version'] == 6 and baseline['supported']
+        assert baseline['api_version'] == 7 and baseline['supported']
         trust = api.api('client-status')
-        assert trust['api_version'] == 6 and trust['revision'] == baseline['revision']
+        assert trust['api_version'] == 7 and trust['revision'] == baseline['revision']
         assert trust['certificates_ready'] and not baseline['installation_pending']
         passed('installed versions, certificate readiness and API contract')
         reject('interface_mismatch', lambda: api.api('action', {'api_version': 1, 'action': 'service'}))
         reject('stale_revision', lambda: api.api('action', {
-            'api_version': 6, 'action': 'service', 'command': 'start', 'revision': 'stale'}))
+            'api_version': 7, 'action': 'service', 'command': 'start', 'revision': 'stale'}))
         status, _ = api.request(api.options['base'] + '/action', {
-            'token': 'invalid', 'payload': json.dumps({'api_version': 6, 'action': 'service'})})
+            'token': 'invalid', 'payload': json.dumps({'api_version': 7, 'action': 'service'})})
         assert status == 403, status
         passed('API version, stale revision and CSRF rejection')
+
+        plan = api.action(action='settings_plan', settings=settings)
+        assert plan['effect'] == 'settings_plan' and plan['impact_token']
+        payload = dict(api_version=7, revision=api.data()['revision'], action='service',
+                       command='enable' if baseline['autostart'] else 'disable',
+                       background=True, operation_id=secrets.token_hex(16))
+        receipt = api.api('action', payload)
+        api.wait_operation(receipt)
+        duplicate = api.api('action', payload)
+        assert duplicate['id'] == receipt['id'] and duplicate['phase'] == 'succeeded'
+        passed('settings impact plan and background operation receipt, completion and duplicate suppression')
 
         api.action(action='save_user', name=name, group='*', password=secret, enabled=True)
         user = find_user()
@@ -139,7 +167,8 @@ def main():
             assert api.api('status')['running'] == expected
         for command, expected in (('disable', False), ('enable', True)):
             api.action(action='service', command=command)
-            assert api.data()['autostart'] == expected
+            actual = api.data()['autostart']
+            assert actual == expected, (command, actual, expected)
         passed('stop, start, restart and boot enable/disable')
 
         result = api.settings(settings)
@@ -147,7 +176,7 @@ def main():
         invalid = dict(settings, port='0')
         reject('invalid_port', lambda: api.settings(invalid))
         reject('bad_request', lambda: api.api('action', {
-            'api_version': 6, 'action': 'settings', 'revision': api.data()['revision'],
+            'api_version': 7, 'action': 'settings', 'revision': api.data()['revision'],
             'settings': dict(settings, dns=['1.1.1.1', None])}))
         passed('unchanged settings avoid writes; invalid port and JSON null are rejected')
         changed = dict(settings, port='4444' if settings['port'] != '4444' else '4445',
@@ -194,7 +223,8 @@ def main():
         api.settings(settings)
         passed('saved export settings and removed split-DNS field rejection')
 
-        if not baseline['guard']['available'] and baseline['guard'].get('reason') == 'guard_requires_proxy':
+        guard_status = api.api('guard-status')
+        if not guard_status.get('available') and guard_status.get('reason') == 'guard_requires_proxy':
             reject('guard_requires_proxy', lambda: api.action(action='guard', command='enable'))
             reject('guard_requires_proxy', lambda: api.api('proxy-status'))
             assert api.data()['guard']['phase'] == 'disabled'

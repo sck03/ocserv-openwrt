@@ -8,7 +8,7 @@ function index()
     local page=entry(base,call("page"),"岚序 Lansyra",50)
     page.dependent=false
     page.acl_depends={"luci-app-ocserv-easy"}
-    for _,item in ipairs({{"data",call("data")},{"status",call("status")},{"online",call("online")},{"client-status",call("client_status")},{"guard-status",call("guard_status")},{"guard-log",call("guard_log")},{"proxy-status",call("proxy_status")},{"action",post("action")},{"download",post("download")}}) do
+    for _,item in ipairs({{"data",call("data")},{"status",call("status")},{"online",call("online")},{"client-status",call("client_status")},{"guard-status",call("guard_status")},{"guard-log",call("guard_log")},{"proxy-status",call("proxy_status")},{"operation",call("operation")},{"action",post("action")},{"download",post("download")}}) do
         local child=entry({"admin","vpn","ocserv",item[1]},item[2])
         child.leaf=true
         child.acl_depends={"luci-app-ocserv-easy"}
@@ -69,17 +69,26 @@ function action()
         logic.require(type(raw)=="string" and #raw<=65536,"bad_request")
         logic.require(not logic.json_has_null(raw),"bad_request")
         local request=require("luci.jsonc").parse(raw)
-        logic.require(type(request)=="table" and request.api_version==6,"interface_mismatch")
-        local packages=request.action=="guard" and {"firewall","dhcp"} or request.action=="settings" and {"firewall"} or {}
-        if request.action=="guard" or request.action=="settings" then
+        logic.require(type(request)=="table" and request.api_version==7,"interface_mismatch")
+        local settings=request.action=="settings" or request.action=="settings_plan"
+        local packages=request.action=="guard" and {"firewall","dhcp"} or settings and {"firewall"} or {}
+        if request.action=="guard" or settings then
             for _,name in ipairs(require("ocserv.proxy_registry").names(true)) do packages[#packages+1]=name end
         end
         for _,package in ipairs(packages) do
             logic.require(can_write(package),"forbidden")
         end
-        return require("luci.model.ocserv_easy.backend").action(request,require("luci.http").getenv("REMOTE_ADDR"))
+        local admin=require("luci.http").getenv("REMOTE_ADDR")
+        if request.background==true then
+            return require("luci.model.ocserv_easy.operation").submit(request,admin,require("luci.dispatcher").context.authsession)
+        end
+        return require("luci.model.ocserv_easy.backend").action(request,admin)
     end)
 end
+function operation() response(function()
+    require("ocserv.logic").require(can_write(),"forbidden")
+    return require("luci.model.ocserv_easy.operation").status(require("luci.http").formvalue("id"),require("luci.dispatcher").context.authsession)
+end) end
 function download()
     local http=require "luci.http"
     local ok,content,filename=pcall(function()

@@ -24,13 +24,12 @@
     onlineError = null;
   var onlineCounts = Object.create(null);
   var onlineLoadedVersion = null;
-  var statusKey = null,
-    modalCleanup = null,
-    modalTrigger = null;
+  var statusKey = null;
   var element = window.OcservEasyDOM.element;
   var api = window.OcservEasyAPI(options),
     request = api.request,
     readSlot = api.readSlot;
+  var operations = window.OcservEasyOperations(request, options);
   var messages = window.OcservEasyMessages(t),
     errors = messages.errors,
     effects = messages.effects;
@@ -102,7 +101,7 @@
     });
     try {
       payload.revision = state.revision;
-      var result = await request("action", payload);
+      var result = payload.action === "resume_operation" ? await operations.resume() : await operations.mutate(payload);
       try {
         if (!(await load(preserveDialog))) return;
       } catch (_) {
@@ -132,14 +131,11 @@
       });
     }
   }
+  var dialogs = window.OcservEasyDialogs({ root, element, button, t, errorText, isBusy: function () { return busy; }, close: closeModal });
   function removeModal() {
-    if (modalCleanup) modalCleanup();
-    modalCleanup = null;
-    if (modal) modal.remove();
+    dialogs.remove();
     modal = null;
     readerOpen = false;
-    if (modalTrigger && modalTrigger.isConnected) modalTrigger.focus();
-    modalTrigger = null;
   }
   function closeModal() {
     if (modal && !busy) {
@@ -150,91 +146,8 @@
   }
   function showModal(title, children, submit, label, cleanup) {
     closeModal();
-    modalTrigger = document.activeElement;
-    modalCleanup = cleanup;
-    loadRead.cancel();
-    statusRead.cancel();
-    onlineRead.cancel();
-    var errorBox = element("div", {
-      className: "easy-notice error",
-      hidden: true,
-    });
-    var submitButton = element("button", {
-      type: "submit",
-      className: "cbi-button cbi-button-apply",
-      text: label || t("保存", "Save"),
-    });
-    var form = element(
-      "form",
-      {},
-      [element("h3", { id: "easy-modal-title", text: title })].concat(
-        children,
-        [
-          errorBox,
-          element("div", { className: "easy-buttons" }, [
-            button(t("取消", "Cancel"), closeModal),
-            submitButton,
-          ]),
-        ],
-      ),
-    );
-    form.addEventListener("input", function () {
-      errorBox.hidden = true;
-    });
-    form.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      if (busy) return;
-      errorBox.hidden = true;
-      try {
-        await submit();
-        closeModal();
-      } catch (error) {
-        errorBox.textContent = errorText(error);
-        errorBox.hidden = false;
-      }
-    });
-    modal = element("div", { className: "easy-modal-backdrop" }, [
-      element(
-        "div",
-        {
-          className: "easy-modal",
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-labelledby": "easy-modal-title",
-        },
-        [form],
-      ),
-    ]);
-    modal.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closeModal();
-      }
-      if (event.key === "Tab") {
-        var fields = Array.from(
-          modal.querySelectorAll(
-            'input,button,select,textarea,summary,[tabindex="0"]',
-          ),
-        ).filter(function (n) {
-          return !n.disabled && n.getClientRects().length;
-        });
-        var first = fields[0],
-          last = fields[fields.length - 1];
-        if (!first) event.preventDefault();
-        else if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    });
-    root.appendChild(modal);
-    var first = form.querySelector(
-      'input:not([type="checkbox"]),select,button',
-    );
-    if (first) first.focus();
+    loadRead.cancel(); statusRead.cancel(); onlineRead.cancel();
+    modal = dialogs.show(title, children, submit, label, cleanup);
   }
   function showReader(title, children, refreshLabel, path, format) {
     var output = element("pre", { className: "easy-guard-log", tabindex: "0" }),
@@ -545,7 +458,7 @@
     onlineList.update(state.online_error ? [] : array(state.online));
     onlineError.hidden = !state.online_error;
   }
-  var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, errors, confirm });
+  var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, errors, confirm, request, notice, errorText });
   var renderGuard = window.OcservEasyGuard({ t, element, array, errors, showReader, button, mutationButton, complete, notice, errorText, confirm, writable });
   var renderExport = window.OcservEasyExport({ t, element, field, options, mutationButton, button, complete, notice, errorText });
   function renderStatus() {
@@ -781,7 +694,7 @@
     statusRead.cancel();
     onlineRead.cancel();
     return loadRead.run(function (data) {
-      if (data.api_version !== 6 || !data.permissions) throw { code: "interface_mismatch" };
+      if (data.api_version !== 7 || !data.permissions) throw { code: "interface_mismatch" };
       backgroundRefresh = false;
       state = data;
       onlineLoadedVersion = null;
@@ -921,7 +834,12 @@
     }
   }, 3000);
   root.textContent = t("正在读取服务配置…", "Loading service settings…");
-  load().catch(function (error) {
+  load().then(async function () {
+    if (operations.pending()) {
+      try { await complete({ action: "resume_operation" }); }
+      catch (error) { notice(errorText(error), true); }
+    }
+  }).catch(function (error) {
     root.replaceChildren(
       element("div", {
         className: "easy-notice error",

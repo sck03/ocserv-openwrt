@@ -12,7 +12,6 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
     var password = element("input", {
       type: "password",
       autocomplete: "new-password",
-      minlength: 8,
       maxlength: 128,
       required: needsPassword,
     });
@@ -56,8 +55,8 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
         password,
         needsPassword
           ? t(
-              "至少 8 个字符，保存后即可用于登录。",
-              "At least 8 characters. Ready for login after saving.",
+              "UTF-8 长度为 8–128 字节，不含控制字符。中文通常每字 3 字节。",
+              "8–128 UTF-8 bytes, without control characters. Most Chinese characters use 3 bytes.",
             )
           : t("留空保留原密码。", "Leave blank to keep the current password."),
       ),
@@ -98,6 +97,10 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
         }),
       ],
       async function () {
+        var length = new TextEncoder().encode(password.value).length;
+        if ((needsPassword || length > 0) &&
+            (length < 8 || length > 128 || /[\x00-\x1f\x7f]/.test(password.value)))
+          throw { code: "invalid_password" };
         if (password.value !== repeat.value)
           throw { code: "password_mismatch" };
         await complete({

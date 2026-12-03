@@ -62,10 +62,12 @@ print(j.stringify(res))'''.replace('OPERATION',
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--host', required=True)
-    ap.add_argument('--proxy', choices=('openclash', 'nikki', 'momo'), required=True)
+    ap.add_argument('--proxy', choices=('openclash', 'nikki', 'momo', 'gateway'), required=True)
     ap.add_argument('--home-network', required=True)
     ap.add_argument('--gateway', required=True)
     ap.add_argument('--dns', required=True)
+    ap.add_argument('--proxy-gateway', help='Routing-capable LAN gateway for generic mode')
+    ap.add_argument('--proxy-dns', help='LAN DNS for generic mode')
     ap.add_argument('--exercise', action='store_true')
     ap.add_argument('--password-stdin', action='store_true')
     ap.add_argument('--guard', action='store_true', help='Also verify coexistence with physical LAN isolation')
@@ -78,7 +80,12 @@ def main():
     baseline = r.backend()
     if baseline['running'] or baseline['settings'].get('account_policy') == '1' or baseline['guard']['phase'] != 'disabled':
         raise RuntimeError('Begin with VPN stopped, account policy off, physical LAN isolation off')
-    engine = r.lua('local p=require "luci.model.ocserv_easy.proxy";local c=require("uci").cursor();print(require("luci.jsonc").stringify({name=p.detect(c)}))')
+    if args.proxy == 'gateway':
+        if not args.proxy_gateway or not args.proxy_dns or args.guard:
+            ap.error('Gateway mode requires --proxy-gateway/--proxy-dns and does not support --guard')
+        engine = {'name': 'gateway'}
+    else:
+        engine = r.lua('local p=require "luci.model.ocserv_easy.proxy";local c=require("uci").cursor();print(require("luci.jsonc").stringify({name=p.detect(c)}))')
     if engine['name'] != args.proxy:
         raise RuntimeError('Requested proxy must be the sole enabled and running service')
     token = secrets.token_hex(3)
@@ -92,7 +99,16 @@ def main():
         print('PASS ' + label, flush=True)
 
     def action(**request):
-        return r.backend(request)
+        # The guard worker can briefly own the configuration lease after a
+        # firewall reload. Only this explicit pre-mutation rejection is safe
+        # to retry; network/SSH timeouts must never replay a write.
+        for attempt in range(50):
+            try:
+                return r.backend(request)
+            except RuntimeError as error:
+                if str(error) != 'busy' or attempt == 49:
+                    raise
+                time.sleep(.1)
 
     def stop_client(client):
         pid = client['base'] + '.pid'
@@ -128,7 +144,7 @@ def main():
 
     def https(client):
         # Resolve explicitly; never accidentally use the namespace host resolver.
-        _, answer = in_client(client, ['nslookup', 'example.com', args.dns if client['mode'] == 'direct' else '10.78.0.1'])
+        _, answer = in_client(client, ['nslookup', 'example.com', args.dns if client['mode'] == 'direct' else args.proxy_dns if args.proxy == 'gateway' else '10.78.0.1'])
         assert 'Name:' in answer or 'name =' in answer, answer
         _, code = in_client(client, ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}',
             '--connect-timeout', '8', '--max-time', '15', 'https://example.com/'])
@@ -154,6 +170,7 @@ def main():
         raise RuntimeError('Physical LAN isolation did not reach ' + ','.join(wanted))
 
     def proxy_ready():
+        if args.proxy == 'gateway': return
         for _ in range(90):
             value = r.lua('print(require("luci.jsonc").stringify({ready=require("luci.model.ocserv_easy.proxy").ready(' + json.dumps(args.proxy) + ',true)}))')
             if value.get('ready'):
@@ -169,16 +186,22 @@ def main():
         settings = dict(baseline['settings'], account_policy='1', home_network=args.home_network,
                         direct_gateway=args.gateway, direct_dns=args.dns, ipaddr='10.77.0.0', netmask='255.255.255.0',
                         proxy_ipaddr='10.78.0.0', proxy_netmask='255.255.255.0', ip6addr='', route_mode='all', routes=[], dns=['10.78.0.1'])
+        if args.proxy == 'gateway':
+            settings.update(proxy_mode='gateway', proxy_gateway=args.proxy_gateway, proxy_dns=args.proxy_dns)
+        else:
+            settings['proxy_mode'] = 'auto'
         changed = True
         action(action='settings', settings=settings, allow_restart=True)
-        passed('account policy committed with real proxy ACL, ingress and DNS listeners')
+        passed('account policy committed with generic gateway routes' if args.proxy == 'gateway' else 'account policy committed with real proxy ACL, ingress and DNS listeners')
         action(action='service', command='start')
         pin = r.lua('local b=require "luci.model.ocserv_easy.backend";local p=b.export("pin",' + json.dumps('https://' + args.host + ':' + settings['port']) + ',"windows");print(require("luci.jsonc").stringify({pin=p:match("ServerPin=([^%s]+)")}))')['pin']
-        diag = r.lua('print(require("luci.jsonc").stringify(require("luci.model.ocserv_easy.proxy").diagnostics(require("uci").cursor(),' + json.dumps(args.proxy) + ')))')
-        tcp_ports = [p['port'] for p in diag['targets'].get('lan_redirect', {}).get('ports', [])]
-        if args.proxy == 'openclash':
-            tcp_ports = [int(r.run('uci -q get openclash.config.proxy_port')[1].strip())]
-        assert tcp_ports
+        tcp_ports = [9]
+        if args.proxy != 'gateway':
+            diag = r.lua('print(require("luci.jsonc").stringify(require("luci.model.ocserv_easy.proxy").diagnostics(require("uci").cursor(),' + json.dumps(args.proxy) + ')))')
+            tcp_ports = [p['port'] for p in diag['targets'].get('lan_redirect', {}).get('ports', [])]
+            if args.proxy == 'openclash':
+                tcp_ports = [int(r.run('uci -q get openclash.config.proxy_port')[1].strip())]
+            assert tcp_ports
         audit = f'''table inet {table} {{
 chain observe_input {{ type filter hook input priority -5; policy accept;
  ip saddr 10.78.0.0/24 tcp dport {{ {', '.join(map(str,tcp_ports))} }} counter comment "proxy_tcp"
@@ -186,6 +209,7 @@ chain observe_input {{ type filter hook input priority -5; policy accept;
 }}
 chain observe_forward {{ type filter hook forward priority -5; policy accept;
  ip saddr 10.77.0.0/24 oifname "br-lan" counter comment "direct_forward"
+ ip saddr 10.78.0.0/24 oifname "br-lan" counter comment "proxy_forward"
 }}
 chain observe_dns {{ type filter hook prerouting priority -89; policy accept;
  ip saddr 10.77.0.0/24 ip daddr {args.dns} meta l4proto {{tcp,udp}} th dport 53 counter comment "direct_dns"
@@ -227,15 +251,23 @@ case "$reason" in connect|reconnect)
                     r.run(shlex.join(argv))
                 r.run('mkdir -p /etc/netns/' + client['ns'])
                 with sftp.file('/etc/netns/' + client['ns'] + '/resolv.conf', 'w') as f:
-                    f.write('nameserver ' + (args.dns if mode == 'direct' else '10.78.0.1') + '\n')
+                    f.write('nameserver ' + (args.dns if mode == 'direct' else args.proxy_dns if args.proxy == 'gateway' else '10.78.0.1') + '\n')
                 r.run('nft insert rule inet fw4 input iifname "' + client['host_if'] + '" accept comment "' + table + '"')
                 connect(client)
                 assert ipaddress.ip_address(client['ip']) in ipaddress.ip_network('10.77.0.0/24' if mode == 'direct' else '10.78.0.0/24')
                 lan(client); https(client)
                 passed(mode + ' account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS')
         stats = counters()
-        assert stats['proxy_tcp'] > 0 and stats['direct_forward'] > 0 and stats['direct_dns'] > 0 and stats['direct_proxy'] == 0, stats
-        passed('kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS')
+        if args.proxy == 'gateway':
+            # Query forwarded traffic using the actual ocserv-assigned interface.
+            _, tunnel = r.run('ip -j -4 route get ' + clients['proxy']['ip'])
+            device = json.loads(tunnel)[0]['dev']
+            _, route = r.run(shlex.join(['ip', '-j', '-4', 'route', 'get', '1.1.1.1', 'from', clients['proxy']['ip'], 'iif', device]))
+            assert json.loads(route)[0]['gateway'] == args.proxy_gateway, route
+            assert stats['proxy_forward'] > 0 and stats['direct_forward'] > 0 and stats['direct_dns'] > 0
+        else:
+            assert stats['proxy_tcp'] > 0 and stats['direct_forward'] > 0 and stats['direct_dns'] > 0 and stats['direct_proxy'] == 0, stats
+        passed('kernel counters and source route prove generic gateway egress' if args.proxy == 'gateway' else 'kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS')
         c = clients['direct']
         code, _ = in_client(c, ['curl', '-sS', '--max-time', '3', '--proxy', f'http://{args.host}:7890', 'http://example.com/'], check=False)
         assert code != 0
@@ -282,9 +314,9 @@ case "$reason" in connect|reconnect)
         assert ipaddress.ip_address(c['ip']) in ipaddress.ip_network('10.77.0.0/24')
         lan(c)
         passed('revoked proxy account reconnects only in direct pool')
-        r.run('/etc/init.d/' + args.proxy + ' stop', timeout=100)
+        if args.proxy != 'gateway': r.run('/etc/init.d/' + args.proxy + ' stop', timeout=100)
         https(clients['direct']); lan(clients['direct'])
-        passed('direct account retains home and internet access while proxy is stopped')
+        passed('direct account retains home and internet access after revocation' if args.proxy == 'gateway' else 'direct account retains home and internet access while proxy is stopped')
     except Exception as exc:
         failures.append(type(exc).__name__ + ': ' + str(exc))
         print('FAIL ' + failures[-1], flush=True)
@@ -311,7 +343,7 @@ case "$reason" in connect|reconnect)
             r.run('nft delete table inet ' + table, check=False)
             # Restore reload removes owned transport rules after clients have stopped.
             r.run('/etc/init.d/firewall reload', timeout=35)
-            r.run('/etc/init.d/' + args.proxy + ' restart', timeout=100)
+            if args.proxy != 'gateway': r.run('/etc/init.d/' + args.proxy + ' restart', timeout=100)
             r.run('rm -rf -- ' + shlex.quote(work))
             passed('test accounts, namespaces and audit rules removed; VPN settings restored')
         except Exception as exc:

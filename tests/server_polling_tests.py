@@ -337,8 +337,19 @@ with sync_playwright() as pw:
     page.unroute('**/easy/action')
     checks.append('mutation timeout reports uncertain outcome and never automatically retries')
 
-    # Background guard transitions must not erase a form edited before the poll.
+    # A reload reads the retained receipt instead of replaying an uncertain write.
+    resumed_reads, replayed_writes = [], []
+    page.on('request', lambda req: resumed_reads.append(req) if '/easy/operation?' in req.url else None)
+    page.route('**/easy/action', lambda route: replayed_writes.append(route))
     page.reload(wait_until='networkidle')
+    page.clock.run_for(1600)
+    expect(page.get_by_role('tab', name='服务设置', exact=True)).to_be_enabled()
+    assert len(resumed_reads) == 1 and not replayed_writes
+    assert page.evaluate("sessionStorage.getItem('ocserv-easy-operation:/easy')") is None
+    page.unroute('**/easy/action')
+    checks.append('reload checks an uncertain receipt once, releases an unknown receipt and never replays the write')
+
+    # Background guard transitions must not erase a form edited before the poll.
     full = page.request.get(args.url + 'easy/data').json()
     original_revision = full['data']['revision']
     status = page.request.get(args.url + 'easy/status').json()
@@ -348,7 +359,15 @@ with sync_playwright() as pw:
         background_loads.append(route)
         route.fulfill(json=full)
     page.route('**/easy/data', background_data)
-    page.route('**/easy/action', lambda route: confirmations.append(route))
+    def plan_or_confirm(route):
+        payload = json.loads(parse_qs(route.request.post_data)['payload'][0])
+        if payload['action'] == 'settings_plan':
+            assert payload['revision'] == original_revision
+            route.fulfill(json={'ok': True, 'data': {'effect': 'settings_plan',
+                'impact': {'vpn_restart': True}, 'impact_token': 'planned-impact'}})
+        else:
+            confirmations.append(route)
+    page.route('**/easy/action', plan_or_confirm)
     page.get_by_role('tab', name='服务设置', exact=True).click()
     page.get_by_label('每个账号最多在线设备数', exact=True).fill('3')
     for phase in ('restoring', 'disabled'):

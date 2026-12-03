@@ -86,6 +86,12 @@ jobs:
           python tests/server_package_tests.py
           python tests/server_integration.py
           python tests/server_controller_tests.py
+          python tests/server_operation_tests.py
+          node tests/server_operations_tests.js
+          python tests/account_access_tests.py
+          python tests/account_routes_tests.py
+          python tests/account_backend_tests.py
+          python tests/account_cli_tests.py
           python tests/server_config_tests.py
           python tests/server_maintenance_tests.py
           python tests/guard_integration.py

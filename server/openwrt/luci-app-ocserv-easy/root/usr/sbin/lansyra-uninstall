@@ -177,7 +177,7 @@ apk add --no-network --virtual "$runtime_package" lua luci-lib-nixio
 firewall_sections=$(lua "$runtime/network.lua" names)
 
 # A failed stop must not be followed by deletion of credentials or packages.
-for service in ocserv-easy-guard ocserv; do
+for service in ocserv-easy-operation ocserv-easy-guard ocserv; do
     [ -x "/etc/init.d/$service" ] || continue
     bounded 15 /etc/init.d/"$service" disable
     bounded 160 /etc/init.d/"$service" stop

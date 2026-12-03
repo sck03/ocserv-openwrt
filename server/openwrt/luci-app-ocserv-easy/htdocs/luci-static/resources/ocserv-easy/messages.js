@@ -130,9 +130,18 @@
         "两次输入的密码不一致，请重新核对。",
         "The two passwords do not match. Check them and try again.",
       ),
+      operation_pending: t("有一项操作尚未确认结果，请刷新页面继续查询。", "An operation is awaiting confirmation. Refresh to resume checking."),
+      invalid_proxy_mode: t("请选择有效的代理接入方式。", "Choose a valid proxy integration."),
+      access_invalid_proxy_gateway: t("代理网关和 DNS 必须是家庭网段内的有效地址，且不能指向本机。", "Proxy gateway and DNS must be valid home LAN addresses and must not point to this router."),
+      guard_requires_adapter: t("通用网关支持账号分流；物理 LAN 隔离需要已适配的本机代理。", "Generic gateways support account routing. Physical LAN isolation requires a supported local proxy adapter."),
+      operation_unknown: t("操作记录已失效，请刷新并核对配置；不会自动重复操作。", "The operation receipt is unavailable. Refresh and verify the configuration; it will not be replayed."),
+      operation_interrupted: t("后台操作中断，请刷新并检查恢复状态后再操作。", "The background operation was interrupted. Refresh and check recovery before continuing."),
+      unknown_template: t("配置模板与当前版本不匹配，请安装配套服务端和管理页。", "The template is incompatible. Install the matching server and management packages."),
+      unsafe_config_value: t("配置值包含无效内容，请检查自定义配置。", "A configuration value is invalid. Check custom configuration."),
+      random_failed: t("系统随机数不可用，请检查设备资源后重试。", "System randomness is unavailable. Check device resources before retrying."),
       invalid_password: t(
-        "密码至少 8 个字符，不能包含换行，UTF-8 长度最多 128 字节。",
-        "Use a password of at least 8 characters, without control characters, and at most 128 UTF-8 bytes.",
+        "密码 UTF-8 长度须为 8–128 字节，不能包含控制字符。",
+        "Use 8–128 UTF-8 bytes without control characters.",
       ),
       hash_failed: t(
         "无法生成或保留密码，请设置新密码并检查系统的 SHA-512 crypt 支持。",
@@ -319,8 +328,8 @@
     };
     var effects = {
       saved: t(
-        "已保存，下次启动服务时生效。",
-        "Saved for the next service start.",
+        "配置已保存，所需网络规则已应用；VPN 参数将在下次启动时使用。",
+        "Configuration saved and required network rules applied. VPN parameters will be used on its next start.",
       ),
       updated_live: t(
         "账号已生效，其他在线用户保持连接。",

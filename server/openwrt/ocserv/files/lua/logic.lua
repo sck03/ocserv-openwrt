@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Pure policy and rendering shared by service startup and management.
 local M = {}
-M.settings_contract = 4
+M.settings_contract = 5
 local access = require "ocserv.access"
 
 function M.fail(code) error({ code = code }, 0) end

@@ -76,6 +76,7 @@ end
 local function list(value) return type(value)=="table" and value or value and {value} or {} end
 local function detect(c,admin)
     logic.require(fs.access("/sbin/fw4") and fs.access("/usr/sbin/nft"),"guard_requires_fw4")
+    logic.require(c:get("ocserv","config","account_policy")~="1" or c:get("ocserv","config","proxy_mode")~="gateway","guard_requires_adapter")
     local selected=proxy.detect(c)
     logic.require((c:get("ocserv","config","auth") or "plain")=="plain" and c:get("ocserv","config","proxy_arp")~="1","guard_requires_routed_vpn")
     local code,out=run({"/bin/ubus","call","network.interface.lan","status"},4)

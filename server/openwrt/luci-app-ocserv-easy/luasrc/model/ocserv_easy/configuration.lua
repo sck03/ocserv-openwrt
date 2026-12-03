@@ -5,19 +5,16 @@ local fs = require "nixio.fs"
 local json = require "luci.jsonc"
 local logic = require "ocserv.logic"
 local storage = require "ocserv.storage"
+local registry = require "ocserv.proxy_registry"
 local M = {}
 local root = "/etc/ocserv/easy-transaction"
 local statefile = root .. "/state.json"
 local paths = { ocserv = "/etc/config/ocserv", firewall = "/etc/config/firewall", passwd = "/var/etc/ocpasswd" }
-paths.openclash="/etc/config/openclash"
+for name,path in pairs(registry.paths()) do paths[name]=path end
 setmetatable(paths,{__index=function(_,name)
     local user=type(name)=="string" and name:match("^user_(.+)$")
     if user and logic.username(user) then return require("ocserv.access").directory.."/"..user end
 end})
-for _,name in ipairs({"nikki","momo"}) do
-    paths[name]="/etc/config/"..name
-    paths[name.."_template"]="/etc/"..name.."/ucode/hijack.ut"
-end
 
 local function save(state) storage.atomic(statefile, json.stringify(state)) end
 local function file(name, suffix) return root .. "/" .. name .. "." .. suffix end
@@ -26,7 +23,7 @@ local function file(name, suffix) return root .. "/" .. name .. "." .. suffix en
 -- This directory is disposable; durable recovery files above are never removed here.
 function M.with_stage(files, operation)
     local stage = "/var/run/ocserv-easy/config-stage"
-    local packages = {"ocserv", "firewall", "nikki", "momo", "openclash"}
+    local packages = registry.packages()
     local ok, result = pcall(function()
         storage.directory(stage)
         storage.directory(stage .. "/delta")
@@ -56,7 +53,7 @@ function M.pending() return fs.access(statefile) == true end
 function M.begin(was_running)
     logic.require(not M.pending(), "recovery_pending")
     storage.directory(root)
-    local state = { version = 1, files = {}, was_running = was_running, service = false, firewall = false }
+    local state = { version = 2, files = {}, was_running = was_running, service = false, firewall = false }
     save(state)
     return state
 end
@@ -66,21 +63,21 @@ function M.mark(state, key)
     if not state[key] then state[key] = true; save(state) end
 end
 function M.mark_proxy(state,name)
-    logic.require(name=="nikki" or name=="momo" or name=="openclash","rollback_failed")
+    logic.require(registry.get(name) and registry.get(name).adapter,"rollback_failed")
     state.proxy=name; save(state)
 end
 
 function M.replace(state, name, before, after)
     local path = paths[name]
-    logic.require(path and type(after) == "string" and #after <= storage.limit, "file_too_large")
+    logic.require(path and (after==false or type(after)=="string" and #after<=storage.limit), "file_too_large")
     logic.require((storage.read(path) or false) == (before or false), "stale_revision")
     for _, item in ipairs(state.files) do logic.require(item.name ~= name, "write_failed") end
-    if before == after then return end
+    if (before or false) == after then return end
     if before then storage.keep(file(name, "before"), before) end
-    storage.atomic(file(name, "after"), after)
-    state.files[#state.files + 1] = { name = name, existed = before ~= nil and before ~= false }
+    if after~=false then storage.atomic(file(name, "after"), after) end
+    state.files[#state.files + 1] = { name = name, existed = before ~= nil and before ~= false, deleted = after==false }
     save(state) -- Recovery is durable before any live file is changed.
-    storage.atomic(path, after)
+    if after==false then storage.remove(path) else storage.atomic(path, after) end
 end
 
 function M.finish()
@@ -107,20 +104,21 @@ function M.restore(boot)
     if not raw then return nil end
     logic.require(not logic.json_has_null(raw), "rollback_failed")
     local state = json.parse(raw)
-    logic.require(type(state) == "table" and state.version == 1 and logic.array(state.files, 10) and
+    logic.require(type(state) == "table" and state.version == 2 and logic.array(state.files, 10) and
         type(state.was_running) == "boolean" and
-        (state.proxy==nil or state.proxy=="nikki" or state.proxy=="momo" or state.proxy=="openclash") and
+        (state.proxy==nil or registry.get(state.proxy) and registry.get(state.proxy).adapter) and
         (state.access==nil or type(state.access)=="boolean") and
         type(state.service) == "boolean" and type(state.firewall) == "boolean", "rollback_failed")
     local changes, seen = {}, {}
     -- Check every file before restoring any. Never overwrite a later editor.
     for _, item in ipairs(state.files) do
         logic.require(type(item) == "table" and paths[item.name] and not seen[item.name] and
-            type(item.existed) == "boolean", "rollback_failed")
+            type(item.existed) == "boolean" and type(item.deleted)=="boolean", "rollback_failed")
         seen[item.name] = true
         local before = item.existed and storage.read(file(item.name, "before")) or false
-        local after = storage.read(file(item.name, "after"))
-        logic.require((not item.existed or before) and after, "rollback_failed")
+        local after = false
+        if not item.deleted then after=storage.read(file(item.name, "after")) end
+        logic.require((not item.existed or before) and (item.deleted or after), "rollback_failed")
         -- /var is rebuilt on boot. Its password file is derived from the UCI
         -- configuration restored here, then regenerated by the service start.
         -- Live recovery still detects missing or externally edited files.

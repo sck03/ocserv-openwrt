@@ -97,6 +97,9 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
       t("重新检查", "Check again"),
       "proxy-status",
       function (p) {
+        if (p.mode === "gateway") return t("接入方式：通用网关", "Integration: generic gateway") + "\n" +
+          t("网关：", "Gateway: ") + p.gateway + "\nDNS: " + p.dns + "\n" +
+          t("代理软件由网关管理，本机不探测其核心进程。", "Proxy software is managed by the gateway; its process is not probed here.");
         var lines = [
           t("代理：", "Proxy: ") + (p.label || p.proxy),
           t("核心进程：", "Core process: ") + status(p.running),

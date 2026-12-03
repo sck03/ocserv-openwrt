@@ -77,12 +77,12 @@ def main():
         ui_roots = list((sdk / "build_dir").glob("target-*/luci-app-ocserv-easy/.pkgdir/luci-app-ocserv-easy"))
         if len(ui_roots) != 1:
             raise RuntimeError("Cannot locate the staged management package")
-        for relative in ("etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/share/ocserv-easy/guard.nft.in",
+        for relative in ("etc/init.d/ocserv-easy-operation", "usr/libexec/ocserv-easy-operation", "etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/share/ocserv-easy/guard.nft.in",
                          "usr/sbin/lansyra-uninstall", "usr/share/ocserv-easy/with-lock.lua",
                          "usr/share/ocserv-easy/run.lua", "usr/share/ocserv-easy/network.lua"):
             if sha256(ui_roots[0] / relative) != sha256(ROOT / "server/openwrt/luci-app-ocserv-easy/root" / relative):
                 raise RuntimeError("Stale guard runtime file: " + relative)
-        for relative in ("etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/sbin/lansyra-uninstall"):
+        for relative in ("etc/init.d/ocserv-easy-operation", "usr/libexec/ocserv-easy-operation", "etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/sbin/lansyra-uninstall"):
             if not (ui_roots[0] / relative).stat().st_mode & 0o111:
                 raise RuntimeError("Guard runtime is not executable: " + relative)
         module_root = Path("server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy")
@@ -97,7 +97,7 @@ def main():
                 raise RuntimeError("Stale management entry point: " + relative)
         dynamic = subprocess.check_output(["readelf", "-d", str(executables[0])], text=True)
         ui_hashes = {}
-        for filename in ("app.js", "accounts.js", "settings.js", "guard.js", "export.js", "table.js", "maintenance.js", "dom.js", "messages.js", "api.js", "style.css"):
+        for filename in ("app.js", "dialogs.js", "operations.js", "accounts.js", "settings.js", "guard.js", "export.js", "table.js", "maintenance.js", "dom.js", "messages.js", "api.js", "resources.js", "style.css"):
             assets = list((sdk / "build_dir").glob(
                 "target-*/luci-app-ocserv-easy/.pkgdir/luci-app-ocserv-easy/www/luci-static/resources/ocserv-easy/" + filename))
             if len(assets) != 1:

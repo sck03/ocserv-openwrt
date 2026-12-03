@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasySettings = function ({ t, element, field, array, writable, errors, confirm }) {
+window.OcservEasySettings = function ({ t, element, field, array, writable, errors, confirm, request, notice, errorText }) {
   function renderSettings(state, content) {
     var s = state.settings,
       inputs = {};
@@ -178,7 +178,21 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         ),
       ]),
     ]);
+    inputs.proxy_mode = element("select", {}, [
+      element("option", { value: "auto", text: t("本机代理自动联动", "Automatic local proxy integration") }),
+      element("option", { value: "gateway", text: t("通用网关（不限代理软件）", "Generic gateway (any proxy software)") }),
+    ]);
+    inputs.proxy_mode.value = s.proxy_mode;
+    var gatewayFields = element("div", { className: "easy-fields wide" }, [
+      textInput("proxy_gateway", t("代理网关 IPv4 地址", "Proxy gateway IPv4 address"),
+        t("填写家庭网段内另一台能转发流量的网关。不能填写本机，也不能填写 HTTP/SOCKS 端口。", "Use another routing-capable gateway on the home LAN. Do not use this router or an HTTP/SOCKS port.")),
+      textInput("proxy_dns", t("代理网关 DNS", "Proxy gateway DNS"),
+        t("家庭网段内供代理账号使用的 DNS。代理节点和分流由网关自行管理。", "A DNS server on the home LAN for proxy accounts. The gateway manages proxy nodes and routing policy.")),
+    ]);
     var accountFields = element("div", { className: "easy-fields" }, [
+      field(t("代理接入方式", "Proxy integration"), inputs.proxy_mode,
+        t("自动联动已适配 OpenClash、Nikki、Momo；其他软件可使用独立网关。切换方式前先关闭账号策略。", "Automatic integration supports OpenClash, Nikki and Momo. Other software can use an independent gateway. Disable account policy before changing integration."), true),
+      gatewayFields,
       textInput("home_network", t("家庭局域网网段", "Home LAN network"),
         t("例如 192.168.19.0/24。VPN 用户始终可以访问此网段。", "For example 192.168.19.0/24. VPN accounts can access this network.")),
       textInput("direct_gateway", t("主路由 IPv4 地址", "Main router IPv4 address"),
@@ -193,17 +207,22 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
     var accountPolicy = element("section", {}, [
       element("h4", { text: t("按账号控制上网", "Account internet access") }),
       flag("account_policy", t("启用按账号控制代理权限", "Control proxy access per account"),
-        t("支持 OpenClash、Nikki、Momo，自动识别唯一启用的代理。用于单网口旁路由，要求全量 IPv4 隧道且关闭 VPN IPv6。上方 IPv4 池用于直连账号，DNS 用于代理账号。切换代理前先关闭此开关。物理 LAN 隔离单独设置。",
-          "Supports the single enabled OpenClash, Nikki or Momo service on a side router with a full IPv4 tunnel and no VPN IPv6. The pool above serves direct accounts; the DNS above serves proxy accounts. Disable account policy before switching engines. Physical LAN isolation is separate.")),
+        t("两种接入方式共用账号权限、家庭网络访问和独立地址池。要求全量 IPv4 隧道且关闭 VPN IPv6。通用网关模式不修改代理软件配置，请让本机其他透明代理排除 VPN 流量。物理 LAN 隔离需要已适配的本机代理。",
+          "Both integrations share account permissions, home LAN access and separate address pools. Requires a full IPv4 tunnel without VPN IPv6. Gateway mode leaves proxy configuration to its administrator; exclude VPN traffic from other local transparent proxies. Physical LAN isolation requires a supported local adapter.")),
       accountFields,
     ]);
     function accessVisibility() {
       accountFields.hidden = !inputs.account_policy.checked;
+      gatewayFields.hidden = inputs.proxy_mode.value !== "gateway";
+      ["proxy_gateway", "proxy_dns"].forEach(function (key) {
+        inputs[key].required = inputs.account_policy.checked && !gatewayFields.hidden;
+      });
       ["home_network", "direct_gateway", "direct_dns", "proxy_ipaddr", "proxy_netmask"].forEach(function (key) {
         inputs[key].required = inputs.account_policy.checked;
       });
     }
     inputs.account_policy.addEventListener("change", accessVisibility);
+    inputs.proxy_mode.addEventListener("change", accessVisibility);
     accessVisibility();
     var save = element("button", {
       type: "submit",
@@ -231,7 +250,7 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         save,
       ]),
     ]);
-    form.addEventListener("submit", function (event) {
+    form.addEventListener("submit", async function (event) {
       event.preventDefault();
       var values = {};
       Object.keys(inputs).forEach(function (key) {
@@ -252,19 +271,21 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
           return x.trim();
         })
         .filter(Boolean);
-      confirm(
-        t("应用服务设置", "Apply service settings"),
-        state.running
-          ? t(
-              "网络参数变更会短暂重启 VPN。仅修改员工连接地址不会中断当前连接。确认保存？",
-              "Network changes briefly restart VPN. Changing only the employee connection address keeps current connections. Save these settings?",
-            )
-          : t(
-              "保存后在下次启动服务时生效。",
-              "Settings take effect on the next service start.",
-            ),
-        { action: "settings", settings: values, allow_restart: true },
-      );
+      save.disabled = true;
+      try {
+        var plan = await request("action", { action: "settings_plan", settings: values, revision: state.revision });
+        if (!form.isConnected) return;
+        var impact = plan.impact, changes = [];
+        if (impact.vpn_restart) changes.push(t("重启 VPN，中断当前连接", "restart VPN and interrupt current connections"));
+        if (impact.firewall_reload) changes.push(t("立即重新加载防火墙", "reload the firewall immediately"));
+        if (impact.account_rules) changes.push(t("立即更新账号网络规则", "update account network rules immediately"));
+        if (impact.proxy_restart) changes.push(t("重启代理服务 ", "restart proxy service ") + impact.proxy_restart);
+        var description = changes.length ? t("本次操作将：", "This operation will: ") + changes.join(t("；", "; ")) + "。" : t("保存配置，无需重启服务。", "Save configuration without restarting services.");
+        if (impact.next_start) description += t("VPN 参数将在下次启动时使用。", "VPN parameters will be used on its next start.");
+        confirm(t("应用服务设置", "Apply service settings"), description,
+          { action: "settings", settings: values, allow_restart: true, impact_token: plan.impact_token });
+      } catch (error) { notice(errorText(error), true); }
+      finally { save.disabled = false; }
     });
     content.appendChild(
       element("section", { className: "easy-card" }, [

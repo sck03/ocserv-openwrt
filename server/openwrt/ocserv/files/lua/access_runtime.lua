@@ -48,6 +48,7 @@ function M.topology(s)
         if tonumber(row.mask)==pools.home.prefix and access.contains(pools.home,row.address) then address=row.address; break end
     end
     logic.require(address and address~=s.direct_gateway and address~=s.direct_dns,"access_topology_changed")
+    if s.proxy_mode=="gateway" then logic.require(address~=s.proxy_gateway and address~=s.proxy_dns,"access_invalid_proxy_gateway") end
     -- Only the tested side-router topology is managed; never guess a WAN path.
     local rc,wan=run({"/bin/ubus","call","network.interface.wan","status"},3)
     wan=rc==0 and json.parse(wan)

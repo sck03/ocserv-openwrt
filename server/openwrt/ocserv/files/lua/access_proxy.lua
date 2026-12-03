@@ -7,13 +7,17 @@ function M.select(c,s)
     local enabled,owner
     for _,name in ipairs(registry.names(true)) do
         if c:get(name,"config",registry.get(name).option)=="1" then
-            logic.require(s.account_policy~="1" or not enabled,"guard_proxy_conflict"); enabled=name
+            logic.require(s.account_policy~="1" or s.proxy_mode=="gateway" or not enabled,"guard_proxy_conflict"); enabled=name
         end
         if c:get_all(name,M.section) then
             logic.require(not owner,"access_proxy_acl_conflict"); owner=name
         end
     end
     if s.account_policy~="1" then return owner end
+    if s.proxy_mode=="gateway" then
+        logic.require(not owner,"access_proxy_changed")
+        return nil
+    end
     logic.require(enabled,"access_requires_proxy")
     -- Changing engines is explicit: disable account policy before switching.
     logic.require(not owner or owner==enabled,"access_proxy_changed")
@@ -21,7 +25,8 @@ function M.select(c,s)
 end
 local function adapter(name)
     local entry=logic.require(registry.get(name),"access_requires_proxy")
-    return require("ocserv.access_"..(entry.adapter=="ucode" and "ucode" or "openclash"))
+    logic.require(type(entry.adapter)=="string" and entry.adapter:match("^[a-z_]+$"),"access_requires_proxy")
+    return require("ocserv.access_"..entry.adapter)
 end
 function M.plan(c,s,read)
     local name=M.select(c,s)

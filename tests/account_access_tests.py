@@ -190,6 +190,24 @@ class AccountAccessTests(unittest.TestCase):
             assert(files[runtime.root.."/1.session"]==nil)
         ''')
 
+    def test_generic_gateway_profiles_and_rules_are_independent_of_proxy_names(self):
+        self.lua.execute('''
+            local s=settings();s.proxy_mode="gateway";s.proxy_gateway="192.168.19.3";s.proxy_dns="192.168.19.4"
+            assert(access.validate(s,"all"))
+            local profile=access.profile(s,{name="staff",access="proxy"},{{ip="10.78.0.1"}})
+            assert(profile:find("dns = 192.168.19.4",1,true))
+            local rules=access.nft(s,"br-lan")
+            assert(rules:find("@proxy meta mark set 0",1,true))
+            assert(rules:find("@proxy meta l4proto { tcp, udp } th dport 53 dnat ip to 192.168.19.4",1,true))
+            local adapter=require "ocserv.access_proxy"
+            local c={get=function()return nil end,get_all=function()return nil end}
+            assert(adapter.plan(c,s)==nil)
+            s.proxy_gateway="10.78.0.10"
+            fails("access_invalid_proxy_gateway",function()access.validate(s,"all")end)
+            s.proxy_mode="unknown"
+            fails("invalid_proxy_mode",function()access.validate(s,"all")end)
+        ''')
+
     def test_failed_revocation_retains_ownership_for_retry(self):
         self.events()
         self.lua.execute('''

@@ -21,4 +21,19 @@ function M.names(managed)
     end
     return names
 end
+function M.packages()
+    local names={"ocserv","firewall"}
+    for _,name in ipairs(M.names(true)) do names[#names+1]=name end
+    return names
+end
+function M.paths()
+    local paths={}
+    for _,name in ipairs(M.names(true)) do
+        paths[name]="/etc/config/"..name
+        if M.get(name).adapter=="ucode" then
+            paths[name.."_template"]="/etc/"..name.."/ucode/hijack.ut"
+        end
+    end
+    return paths
+end
 return M

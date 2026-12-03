@@ -4,11 +4,14 @@
 
 公共 `.vpn` 与管理接口的字段、版本和平台能力见 [CONNECTION-PROFILE.md](CONNECTION-PROFILE.md)。公共连接信息与平台私有设置分离，新增字段先定义支持范围，再接通校验、持久化、执行和界面。
 
-当前版本使用管理接口 v6、设置契约 4、隔离记录 schema 5 和可丢弃查询缓存格式 3。公共 `.vpn` 仍为版本 1；Windows schema 3、Android schema 4、macOS schema 2 的文件结构未改变，不新增旧版本迁移层。管理端统一下发隧道 DNS，代理端负责后续 DNS/代理分流。
+当前版本使用管理接口 v7、设置契约 5、隔离记录 schema 5 和可丢弃查询缓存格式 3。公共 `.vpn` 仍为版本 1；Windows schema 3、Android schema 4、macOS schema 2 的文件结构未改变，不新增旧版本迁移层。管理端统一下发隧道 DNS，代理端负责后续 DNS/代理分流。
 
 按账号授权分为纯策略 `ocserv.access`、会话与路由执行 `access_runtime`/`access_routes`、代理调度 `access_proxy` 三层。OpenClash 独立适配，Nikki/Momo 共用 `access_ucode`；`proxy_registry` 和 `proxy_template` 放在核心共享模块中。管理后台负责事务、服务顺序和回滚，不让核心依赖 LuCI。账号变更、命令行和 LuCI 使用同一写入入口。网络配置、代理 UCI、入口模板和单账号派生配置纳入持久恢复，失败时先恢复代理，再恢复 VPN。
 
 主要职责边界：
+
+- `backend` 组合用例和快照；`account_action` 负责账号修改、撤销和派生文件清理，`settings_action` 共用影响计划与实际提交。`configuration` 版本 2 同时记录文件替换和删除，账号改名/删除不会留下旧派生配置。
+- `operation` 管理单份易失回执和启动去重，procd 工作进程执行用例，独立于 HTTP 生命周期；配置变更仍获取原有事务锁。回执锁在启动进程前释放，工作进程对短暂锁竞争有界等待；中断不自动重放。前端 `operations.js` 只保存 ID，`dialogs.js` 单独负责弹窗 DOM、焦点和释放。
 
 - `client/system_proxy` 单独处理系统代理与绕过匹配；`client/connection_file.h` 同时供 Windows、Linux 的公共文件解析使用。
 - Linux `profile_settings` 负责克隆原连接、导入及受管 CA，保留界面未管理的 NetworkManager 字段。
@@ -62,6 +65,16 @@
 | 服务端 `lansyra-uninstall`、`run.lua`、`network.lua` | 停服、备份、规则清理、包删除和中断恢复 | 套装与安装后命令共用源码和 `with-lock` 租约；`run.lua` 复用有时限的进程执行器，不依赖系统 `timeout`；`network.lua` 读取公共防火墙定义，安装、管理和卸载共用规则清单。卸载全程保留 Lua/nixio，独立执行副本和恢复资料不随 APK 删除 |
 
 ## 生成代码与上游更新
+
+### 扩展代理接入
+
+账号策略描述权限、地址池、家庭路由和 DNS，不依赖厂商名。`proxy_mode=gateway` 只向另一台路由设备发送流量；`proxy_gateway` / `proxy_dns` 均经过拓扑验证，不执行厂商配置和服务命令。未知本机透明代理与 HTTP/SOCKS 监听不能隐式等同于网关。
+
+`proxy_mode=auto` 通过 `proxy_registry` 声明服务身份、启用选项和适配器。`access_proxy` 按已注册的 `adapter` 加载 `ocserv.access_<adapter>`，没有未知类型回退到 OpenClash 的分支。适配器实现 `plan` / `matches` / `apply`：计划包含可恢复的所有权记录，匹配检查保证幂等，应用仅修改自己管理的配置。核心模块不依赖 LuCI。
+
+新增本机软件须实现其配置、入口、DNS、监听及运行状态验证，登记受管路径/权限，补齐启用、关闭、外部编辑冲突、失败恢复和真实流量测试；不能只识别核心进程。Nikki/Momo 共用 ucode 实现是因为实际配置协议相同。独立网关后面的软件变化不需要新增适配器。物理 LAN 隔离仍要求已验证的本机适配器。
+
+Android `SpeedHistory` 保留五小时、18,000 个采样点，按 256 点分块。发布快照时共享不变块，下一次写入只复制变动块与小型目录；快照在环绕、覆盖和清空后保持不可变。增加采样修订号，使状态比较不必逐元素扫描整段历史。不缩短图表时间轴；内存/耗电实际收益需真机测量。
 
 原生依赖的下载校验与编译选择共用锁定清单：Windows 使用 `scripts/sources.json`，Android / Apple 使用 `mobile/sources.json`。`build_common.source_directory` 与 `source-directory.py` 统一解析目录及版本，移动端同时核对归档名与目录名；Android 参数、Apple 配置及头文件复制不再维护独立的版本常量。解析工具随对应源码包提供。共享的 OpenConnect、libxml2 归档由回归检查跨平台 SHA-256 一致性。
 
@@ -129,7 +142,7 @@ Apple unsigned 构建、Android JUnit、NetworkManager IPC 和模拟 UCI 均不�
 
 ## 功能读取与证书所有权（2026-11-20）
 
-- `/data` 返回管理 API v6 的配置、权限、服务状态及轻量隔离状态；不执行证书和隔离拓扑探测。`/client-status` 返回带配置修订号的信任能力，`/guard-status` 按需探测拓扑。`resources.js` 负责功能页加载、失败重试和请求取消；换页或刷新后，旧结果不能发布，证书能力也不能跨配置修订使用。
+- `/data` 返回管理 API v7 的配置、权限、服务状态及轻量隔离状态；不执行证书和隔离拓扑探测。`/client-status` 返回带配置修订号的信任能力，`/guard-status` 按需探测拓扑。`resources.js` 负责功能页加载、失败重试和请求取消；换页或刷新后，旧结果不能发布，证书能力也不能跨配置修订使用。
 - 配置渲染失败不会阻断基础配置阅读。证书能力返回不可用原因，服务写入、启动和导出仍执行严格校验。成功的证书探测可缓存 300 秒；任何失败不进入成功缓存，显式刷新即可重新探测。界面每份状态只按需加载一次，不新增失败轮询。
 - `guard_journal` 独立管理完整恢复记录与小型状态投影。写记录前失效旧投影；投影绑定文件身份且最多保留 60 秒，位于易失运行目录。频繁轮询仅检查记录能否读取，并读取至多 4 KiB 的投影；身份改变、投影缺失/损坏/过期时才完整校验。实际确认、变更和恢复始终读取完整记录。损坏记录不被当成关闭状态，也不覆盖现场。
 - Windows `certificate_material` 负责公共证书校验，`public_ca.h` 与 Linux 共用 PEM 包络规则；Android `PublicCa` 检查全部证书并拒绝 DER、额外内容和私钥。公共 CA 最多 64 KiB / 64 个证书块，不引入旧格式迁移。Windows 本地系统证书读取的 DER 能力与公共导入导出契约分开。

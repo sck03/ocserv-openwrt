@@ -5,9 +5,10 @@ M.directory = "/var/etc/ocserv-users"
 M.rules = "/var/etc/ocserv-access.nft"
 M.table = "lansyra_access"
 M.route_table = "177"
-M.priorities = {home="1100", direct="1101"}
+M.proxy_route_table="187"
+M.priorities = {home="1100", direct="1101", proxy="1102"}
 M.defaults = {account_policy="0", proxy_ipaddr="10.78.0.0", proxy_netmask="255.255.255.0",
-    home_network="", direct_gateway="", direct_dns=""}
+    home_network="", direct_gateway="", direct_dns="", proxy_mode="auto", proxy_gateway="", proxy_dns=""}
 local function logic() return require "ocserv.logic" end
 function M.mode(value)
     value = value or "direct"
@@ -29,6 +30,7 @@ function M.overlap(a,b) return a.first<=b.last and b.first<=a.last end
 function M.validate(s, route_mode)
     local l=logic()
     l.require(s.account_policy=="0" or s.account_policy=="1", "invalid_settings")
+    l.require(s.proxy_mode==nil or s.proxy_mode=="auto" or s.proxy_mode=="gateway", "invalid_proxy_mode")
     if s.account_policy~="1" then return end
     l.require(s.ip6addr=="" and route_mode=="all", "access_requires_ipv4_full_tunnel")
     local address,mask=s.home_network:match("^([^/]+)/([^/]+)$")
@@ -36,6 +38,9 @@ function M.validate(s, route_mode)
     local direct,proxy=M.pool(s.ipaddr,s.netmask),M.pool(s.proxy_ipaddr,s.proxy_netmask)
     l.require(not M.overlap(direct,proxy) and not M.overlap(direct,home) and not M.overlap(proxy,home), "access_pool_overlap")
     l.require(M.contains(home,s.direct_gateway) and M.contains(home,s.direct_dns), "access_invalid_gateway_dns")
+    if s.proxy_mode=="gateway" then
+        l.require(M.contains(home,s.proxy_gateway) and M.contains(home,s.proxy_dns),"access_invalid_proxy_gateway")
+    end
     s.proxy_netmask=l.mask(proxy.prefix)
     s.home_network=home.cidr
     return {home=home,direct=direct,proxy=proxy}
@@ -48,6 +53,7 @@ function M.profile(s, user, dns)
         "ipv4-network = "..pool.address.."\nipv4-netmask = "..logic().mask(pool.prefix).."\n",
         "route = default\nroute = "..pools.home.cidr.."\n"}
     if M.mode(user.access)=="direct" then rows[#rows+1]="dns = "..s.direct_dns.."\n"
+    elseif s.proxy_mode=="gateway" then rows[#rows+1]="dns = "..s.proxy_dns.."\n"
     else for _,row in ipairs(dns) do rows[#rows+1]="dns = "..row.ip.."\n" end end
     return table.concat(rows)
 end
@@ -73,15 +79,29 @@ function M.nft(s,device)
         'iifname "vpns*" meta iif . ip saddr @direct return',
         'iifname "vpns*" meta iif . ip saddr @proxy return',
         'iifname "vpns*" drop'}, "filter","prerouting","-310")
-    chain("dns", {direct..'meta l4proto { tcp, udp } th dport 53 dnat ip to '..s.direct_dns}, "nat","prerouting","-110")
+    local proxy='iifname "vpns*" meta iif . ip saddr @proxy '
+    local dns={direct..'meta l4proto { tcp, udp } th dport 53 dnat ip to '..s.direct_dns}
+    if s.proxy_mode=="gateway" then dns[#dns+1]=proxy..'meta l4proto { tcp, udp } th dport 53 dnat ip to '..s.proxy_dns end
+    chain("dns",dns,"nat","prerouting","-110")
     chain("local_services", {direct..'fib daddr type local drop'}, "filter","prerouting","-190")
     chain("after_proxy", {direct..'meta mark set 0',
         'iifname "vpns*" meta iif . ip saddr @proxy ip daddr '..pools.home.cidr..' meta mark set 0',
         direct..'fib daddr type local drop'}, "filter","prerouting","-90")
-    chain("forward", {
+    if s.proxy_mode=="gateway" then
+        chain("gateway",{proxy.."meta mark set 0",proxy.."fib daddr type local drop"},"filter","prerouting","-89")
+    else
+        chain("gateway",{},"filter","prerouting","-89")
+    end
+    local forward={
         direct..'oifname != "'..device..'" drop',
         direct..'ct status dnat meta l4proto { tcp, udp } th dport != 53 drop',
-        direct..'ct status dnat ip daddr != '..s.direct_dns..' drop'}, "filter","forward","-10")
+        direct..'ct status dnat ip daddr != '..s.direct_dns..' drop'}
+    if s.proxy_mode=="gateway" then
+        forward[#forward+1]=proxy..'oifname != "'..device..'" drop'
+        forward[#forward+1]=proxy..'ct status dnat meta l4proto { tcp, udp } th dport != 53 drop'
+        forward[#forward+1]=proxy..'ct status dnat ip daddr != '..s.proxy_dns..' drop'
+    end
+    chain("forward",forward,"filter","forward","-10")
     chain("nat", {'iifname "vpns*" oifname "'..device..'" ip saddr { '..pools.direct.cidr..", "..pools.proxy.cidr..' } masquerade'}, "nat","postrouting","99")
     return table.concat(lines,"\n").."\n"
 end

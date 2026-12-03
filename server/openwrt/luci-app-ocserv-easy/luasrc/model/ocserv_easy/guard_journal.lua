@@ -35,12 +35,15 @@ function M.status()
     if value then return value end
     -- Validate before any cache write, preserving a damaged journal's entire scene.
     local state=M.read()
-    logic.require(state and cache.identity(path)==identity,"guard_state_invalid")
-    return cache.get("guard-state",identity,60,function()
-        logic.require(cache.identity(path)==identity,"guard_state_invalid")
+    if not state then return nil end -- A completed restore can remove it during this read.
+    local function project()
         return {phase=state.phase,enabled=true,proxy=state.info.proxy,lan=state.info.lan,
             admin=state.info.admin,pool=state.info.pool.."/"..state.info.prefix,
             deadline=state.deadline,token=state.phase=="pending" and state.token or nil,reason=state.failure}
-    end,false,4096,nil,valid)
+    end
+    -- Atomic journal replacement is an ordinary state transition, not corruption.
+    -- Return the validated snapshot without attaching it to an outdated identity.
+    if cache.identity(path)~=identity then return project() end
+    return cache.get("guard-state",identity,60,project,false,4096,nil,valid)
 end
 return M

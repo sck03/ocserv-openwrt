@@ -28,6 +28,89 @@ class AccountBackendTests(unittest.TestCase):
             end
         ''')
 
+    def test_cli_repairs_missing_password(self):
+        self.lua.execute('''
+            s.db[2].password=nil;save_fixture()
+            b.account_cli("employee01","NewPassword123")
+            assert(b.data().users[1].enabled and not b.data().users[1].needs_password)
+        ''')
+
+    def test_password_utf8_byte_contract(self):
+        self.lua.execute('''
+            local logic=require "ocserv.logic"
+            assert(logic.password("中文密"))
+            assert(not logic.password("中文"))
+            assert(logic.password(string.rep("中",42)))
+            assert(not logic.password(string.rep("中",43)))
+            assert(logic.password(string.rep("a",128)))
+            assert(not logic.password(string.rep("a",129)))
+            assert(not logic.password("password"..string.char(10)))
+        ''')
+
+    def test_rename_delete_profiles_and_deletion_rollback(self):
+        self.managed_settings()
+        self.lua.execute('''
+            f.request({action="settings",settings=settings,allow_restart=true})
+            package.loaded["ocserv.access_runtime"].revoke=function()end
+            b.account_cli("employee01","NewPassword123","proxy")
+            local before=s.files["/var/etc/ocserv-users/employee01"]
+            assert(before)
+            local user=b.data().users[1]
+            f.request({action="save_user",id=user.id,name="renamed",group=user.group,
+                enabled=true,password="",access=user.access})
+            assert(not s.files["/var/etc/ocserv-users/employee01"])
+            assert(s.files["/var/etc/ocserv-users/renamed"]==before)
+            user=b.data().users[1]
+            s.fail_command="/usr/bin/occtl terminate user renamed"
+            s.sessions={{Username="renamed",State="connected"}}
+            fails("terminate_failed",function() f.request({action="delete_user",id=user.id}) end)
+            assert(s.files["/var/etc/ocserv-users/renamed"]==before)
+            assert(#b.data().users==1)
+            s.sessions={}
+            f.request({action="delete_user",id=b.data().users[1].id})
+            assert(not s.files["/var/etc/ocserv-users/renamed"])
+            assert(#b.data().users==0)
+        ''')
+
+    def test_stopped_vpn_plan_exposes_proxy_and_firewall_effects(self):
+        self.managed_settings()
+        self.lua.execute('''
+            s.running=false
+            local before=s.files["/etc/config/ocserv"]
+            local plan=f.request({action="settings_plan",settings=settings})
+            assert(plan.impact.proxy_restart=="openclash" and plan.impact.firewall_reload)
+            assert(plan.impact.account_rules and plan.impact.next_start and not plan.impact.vpn_restart)
+            assert(s.files["/etc/config/ocserv"]==before and prepared==0)
+            local result=f.request({action="settings",settings=settings,impact_token=plan.impact_token})
+            assert(result.effect=="saved" and result.impact.proxy_restart=="openclash")
+            assert(not s.running and prepared==1)
+        ''')
+
+    def test_gateway_settings_do_not_change_or_restart_any_proxy(self):
+        self.managed_settings()
+        self.lua.execute('''
+            s.running=false
+            settings.proxy_mode="gateway";settings.proxy_gateway="192.168.19.3";settings.proxy_dns="192.168.19.4"
+            local original=s.files["/etc/config/openclash"]
+            local plan=f.request({action="settings_plan",settings=settings})
+            assert(not plan.impact.proxy_restart and plan.impact.firewall_reload)
+            f.request({action="settings",settings=settings,impact_token=plan.impact_token})
+            assert(s.files["/etc/config/openclash"]==original)
+            assert(not f.contains_command("/etc/init.d/openclash restart"))
+            assert(b.proxy_status().mode=="gateway")
+        ''')
+
+    def test_confirmation_rejects_changed_service_state(self):
+        self.managed_settings()
+        self.lua.execute('''
+            s.running=false
+            local plan=f.request({action="settings_plan",settings=settings})
+            s.running=true
+            fails("stale_revision",function()f.request({action="settings",settings=settings,
+                impact_token=plan.impact_token,allow_restart=true})end)
+            assert(prepared==0)
+        ''')
+
     def test_cli_preserves_group_disabled_state_and_access(self):
         self.lua.execute('''
             s.db[2].group="staff";s.db[2].access="proxy";s.db[2].password="!"..f.old_hash;save_fixture()

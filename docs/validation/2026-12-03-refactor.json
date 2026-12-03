@@ -1,0 +1,338 @@
+{
+  "date": "2026-12-03",
+  "versions": {
+    "ui": "0.13.0-r1",
+    "ocserv": "1.6.0-r9",
+    "api": 7,
+    "settings": 5,
+    "configuration_transaction": 2,
+    "route_ownership": 2,
+    "guard": 5,
+    "query_cache": 3
+  },
+  "portable": [
+    {
+      "suite": "build_config_tests",
+      "exit": 0,
+      "seconds": 0.49,
+      "passed": 13
+    },
+    {
+      "suite": "client_build_tests",
+      "exit": 0,
+      "seconds": 3.71,
+      "passed": 13
+    },
+    {
+      "suite": "mobile_build_tests",
+      "exit": 0,
+      "seconds": 5.32,
+      "passed": 22
+    },
+    {
+      "suite": "linux_source_tests",
+      "exit": 0,
+      "seconds": 0.93,
+      "passed": 1
+    },
+    {
+      "suite": "server_integration",
+      "exit": 0,
+      "seconds": 19.12,
+      "passed": 142
+    },
+    {
+      "suite": "guard_integration",
+      "exit": 0,
+      "seconds": 1.42,
+      "passed": 113
+    },
+    {
+      "suite": "process_tests",
+      "exit": 0,
+      "seconds": 0.25,
+      "passed": 20
+    },
+    {
+      "suite": "occtl_runtime_tests",
+      "exit": 0,
+      "seconds": 7.33,
+      "passed": 18
+    },
+    {
+      "suite": "proxy_runtime_tests",
+      "exit": 0,
+      "seconds": 1.42,
+      "passed": 22
+    },
+    {
+      "suite": "account_access_tests",
+      "exit": 0,
+      "seconds": 0.78,
+      "passed": 11
+    },
+    {
+      "suite": "account_routes_tests",
+      "exit": 0,
+      "seconds": 0.46,
+      "passed": 5
+    },
+    {
+      "suite": "account_backend_tests",
+      "exit": 0,
+      "seconds": 1.12,
+      "passed": 15
+    },
+    {
+      "suite": "server_config_tests",
+      "exit": 0,
+      "seconds": 0.36,
+      "passed": 6
+    },
+    {
+      "suite": "server_controller_tests",
+      "exit": 0,
+      "seconds": 0.19,
+      "passed": 20
+    },
+    {
+      "suite": "server_operation_tests",
+      "exit": 0,
+      "seconds": 0.57,
+      "passed": 7
+    },
+    {
+      "suite": "certificate_material_tests",
+      "exit": 0,
+      "seconds": 2.54,
+      "passed": 8
+    },
+    {
+      "suite": "server_maintenance_tests",
+      "exit": 0,
+      "seconds": 0.66,
+      "passed": 4
+    },
+    {
+      "suite": "server_package_tests",
+      "exit": 0,
+      "seconds": 12.27,
+      "passed": 13
+    },
+    {
+      "suite": "release_metadata_tests",
+      "exit": 0,
+      "seconds": 0.32,
+      "passed": 6
+    },
+    {
+      "suite": "tests/server_operations_tests.js",
+      "exit": 0,
+      "passed": 6
+    },
+    {
+      "suite": "client/tests/script_tests.js",
+      "exit": 0,
+      "passed": 42
+    }
+  ],
+  "browser": {
+    "OpenClash": 30,
+    "Nikki": 30,
+    "Momo": 30,
+    "tables": 20,
+    "polling": 36,
+    "online": 8,
+    "total": 154,
+    "script_errors": 0,
+    "final_layout_recheck": 30
+  },
+  "native": {
+    "cpp_route_checks": 43,
+    "kotlin_speed_history": 4,
+    "userfile": {
+      "passed": 1,
+      "skipped": 1
+    }
+  },
+  "n1": {
+    "gateway": {
+      "proxy": "gateway",
+      "checks": [
+        "account policy committed with generic gateway routes",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters and source route prove generic gateway egress",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "changing a live account permission terminates its old session",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access after revocation",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    },
+    "openclash": {
+      "proxy": "openclash",
+      "checks": [
+        "account policy committed with real proxy ACL, ingress and DNS listeners",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "physical LAN isolation coexists with both account pools and their DNS/egress policies",
+        "disabling physical LAN isolation retains account authorization",
+        "changing a live account permission terminates its old session",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access while proxy is stopped",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    },
+    "nikki": {
+      "proxy": "nikki",
+      "checks": [
+        "account policy committed with real proxy ACL, ingress and DNS listeners",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "physical LAN isolation coexists with both account pools and their DNS/egress policies",
+        "disabling physical LAN isolation retains account authorization",
+        "changing a live account permission terminates its old session",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access while proxy is stopped",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    },
+    "momo": {
+      "proxy": "momo",
+      "checks": [
+        "account policy committed with real proxy ACL, ingress and DNS listeners",
+        "direct account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "proxy account authenticates, uses its pool, reaches home LAN, resolves DNS and loads HTTPS",
+        "kernel counters prove authorized TCP reaches proxy, direct traffic uses LAN gateway and designated DNS",
+        "direct account cannot use a local explicit proxy listener",
+        "both live account bindings survive firewall reload with their own permissions",
+        "physical LAN isolation coexists with both account pools and their DNS/egress policies",
+        "disabling physical LAN isolation retains account authorization",
+        "changing a live account permission terminates its old session",
+        "revoked proxy account reconnects only in direct pool",
+        "direct account retains home and internet access while proxy is stopped",
+        "test accounts, namespaces and audit rules removed; VPN settings restored"
+      ],
+      "failures": [],
+      "boundary": "Real N1 proxy and encrypted VPN packets; clients run in router network namespaces, not external WAN or phones."
+    },
+    "api": {
+      "passed": 15,
+      "checks": [
+        "installed versions, certificate readiness and API contract",
+        "API version, stale revision and CSRF rejection",
+        "settings impact plan and background operation receipt, completion and duplicate suppression",
+        "create account without exposing password or hash",
+        "unchanged account is a no-op; duplicate account is rejected",
+        "disable, enable, rename, group and password changes",
+        "stop, start, restart and boot enable/disable",
+        "unchanged settings avoid writes; invalid port and JSON null are rejected",
+        "listener, UDP and client limits apply and restore with service restart",
+        "DNS, split routing and route deduplication",
+        "missing certificate rejects candidate and preserves running service",
+        "all five client targets, trust modes, public CA and idempotent certificate initialization",
+        "saved export settings and removed split-DNS field rejection",
+        "20 consecutive status requests return a running service",
+        "owned test accounts removed; original settings and service state restored"
+      ],
+      "errors": [],
+      "boundary": "Real LuCI HTTP API and installed router services; no browser automation or VPN client traffic.",
+      "status_latency_ms": {
+        "median": 176.015,
+        "max": 195.51,
+        "samples": [
+          167.98,
+          188.86,
+          176.76,
+          164.43,
+          167.97,
+          179.71,
+          179.6,
+          165.09,
+          195.51,
+          171.65,
+          178.08,
+          177.65,
+          176.57,
+          174.45,
+          172.91,
+          177.67,
+          174.44,
+          170.24,
+          183.01,
+          175.46
+        ]
+      }
+    },
+    "browser": {
+      "checks": [
+        "real LuCI login loads all five management tabs",
+        "generic gateway form renders against the real API without saving changes",
+        "390-pixel LuCI viewport has no document overflow"
+      ],
+      "errors": [],
+      "boundary": "Headless Chrome against the real N1 LuCI page; form edits were not saved."
+    },
+    "restoration": {
+      "verified_original_files": 59,
+      "removed_added_files": 17,
+      "apk_world_restored": true,
+      "services": {
+        "ocserv": {
+          "running": false,
+          "autostart": true
+        },
+        "openclash": {
+          "running": false,
+          "autostart": true
+        },
+        "nikki": {
+          "running": false,
+          "autostart": true
+        },
+        "momo": {
+          "running": false,
+          "autostart": true
+        },
+        "ocserv-easy-guard": {
+          "running": true,
+          "autostart": true
+        }
+      },
+      "unrelated_namespace_preserved": "passgo-test",
+      "owned_route_tables_removed": [
+        177,
+        187
+      ],
+      "obsolete_router_cache_bytes_removed": 16342938,
+      "backup": "artifacts/backups/n1-20261203"
+    }
+  },
+  "limits": [
+    "N1 tests use a source overlay, not newly built six-architecture APKs.",
+    "VPN clients run in router network namespaces; no external WAN or mobile roaming test.",
+    "Generic routing was tested through the existing main gateway, not every third-party proxy product.",
+    "Android history allocation optimization has no device power, frame-rate or throughput benchmark.",
+    "Installer, uninstaller, CLI terminal and Linux namespace checks require Linux CI."
+  ],
+  "cleanup": {
+    "git_bytes_before": 8567349,
+    "git_bytes_after_compaction": 2094741,
+    "git_bytes_reclaimed": 6472608,
+    "router_cache_bytes_reclaimed": 16342938
+  }
+}

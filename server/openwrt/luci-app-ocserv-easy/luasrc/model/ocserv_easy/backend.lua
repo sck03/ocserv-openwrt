@@ -3,30 +3,26 @@ local nixio = require "nixio"
 local fs = require "nixio.fs"
 local uci = require "luci.model.uci"
 local logic = require "ocserv.logic"
-logic.require(logic.settings_contract==4,"interface_mismatch")
+logic.require(logic.settings_contract==5,"interface_mismatch")
 local access=require "ocserv.access"
 local access_proxy=require "ocserv.access_proxy"
 local guard = require "luci.model.ocserv_easy.guard"
-local firewall = require "luci.model.ocserv_easy.firewall"
 local run = require("ocserv.process").run
 local storage = require "ocserv.storage"
 local configuration = require "luci.model.ocserv_easy.configuration"
 local query_cache = require "luci.model.ocserv_easy.query_cache"
 local proxy = require "luci.model.ocserv_easy.proxy"
 local sessions = require "luci.model.ocserv_easy.occtl"
-local runtime = require "ocserv.runtime"
 local client_profile = require "luci.model.ocserv_easy.client_profile"
 local distribution = require "luci.model.ocserv_easy.client_distribution"
 local online_query = require "luci.model.ocserv_easy.online_query"
-local read, atomic, directory, random_bytes = storage.read, storage.atomic, storage.directory, storage.random
+local read, directory = storage.read, storage.directory
 local M = {}
 local config_path="/etc/config/ocserv"
 local template_path="/etc/ocserv/ocserv.conf.template"
 local local_path="/etc/ocserv/ocserv.conf.local"
 local passwd_path="/var/etc/ocpasswd"
-local runtime_path="/var/etc/ocserv.conf"
 local firewall_path="/etc/config/firewall"
-local work="/var/run/ocserv-easy"
 local occtl="/usr/bin/occtl"
 
 local function version(fresh)
@@ -91,7 +87,7 @@ end
 function M.data(admin,permissions)
     local s=snapshot(); local state=M.summary()
     state.version=version()
-    state.api_version=6
+    state.api_version=7
     state.ui_version=require("luci.model.ocserv_easy.package_version").read()
     state.permissions=permissions or {write=true,settings=true,guard=true}
     state.supported=logic.supported_version(state.version)
@@ -117,30 +113,7 @@ function M.client_status()
         local code=type(value)=="table" and value.code or "invalid_settings"
         for _,mode in ipairs({"pin","profile","address"}) do trust[mode]={available=false,error=code} end
     end
-    return {api_version=6,revision=s.revision,client_trust=trust,certificates_ready=ready}
-end
-local function hash_password(password)
-    local alphabet="./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-    local bytes=random_bytes(16); local salt={}
-    for i=1,16 do local p=bytes:byte(i)%64+1; salt[i]=alphabet:sub(p,p) end
-    local hashed=nixio.crypt(password,"$6$"..table.concat(salt).."$")
-    logic.require(type(hashed)=="string" and hashed:match("^%$6%$[^$]+%$[./A-Za-z0-9]+$"),"hash_failed")
-    return hashed
-end
-local function write_users(s,users)
-    local keep={}
-    for _,user in ipairs(users) do
-        local id=user.id
-        if not id then id=s.cursor:add("ocserv","ocservusers"); logic.require(id,"write_failed") end
-        keep[id]=true
-        if user.name then
-            logic.require(s.cursor:set("ocserv",id,"name",user.name),"write_failed")
-            logic.require(s.cursor:set("ocserv",id,"group",user.group or "*"),"write_failed")
-            logic.require(s.cursor:set("ocserv",id,"password",user.password),"write_failed")
-            logic.require(s.cursor:set("ocserv",id,"access",access.mode(user.access)),"write_failed")
-        end
-    end
-    for _,user in ipairs(s.users) do if not keep[user.id] then logic.require(s.cursor:delete("ocserv",user.id),"write_failed") end end
+    return {api_version=7,revision=s.revision,client_trust=trust,certificates_ready=ready}
 end
 local function commit(s)
     logic.require(s.cursor:commit("ocserv"),"write_failed")
@@ -238,155 +211,11 @@ local function restart(mark)
     logic.require(run({"/etc/init.d/ocserv","restart"},15)==0,"restart_failed")
     wait_running(true,"restart_failed")
 end
-local function change_user(s,request)
-    logic.require((s.config.auth or "plain")=="plain","plain_auth_required")
-    local was_running=running()
-    if was_running then logic.require(logic.standard_auth(read(runtime_path) or ""),"custom_auth_file") end
-    local users,revoke=logic.change_user(s.users,request,hash_password)
-    if logic.equal(users,s.users) then return {effect="unchanged"} end
-    if was_running and revoke then logic.require(capabilities().terminate,"upgrade_required") end
-    return transaction(s,was_running,function(mark)
-        write_users(s,users); commit(s)
-        if s.config.account_policy=="1" then
-            directory(access.directory)
-            local settings=logic.settings(s.config,s.dns,s.routes)
-            for _,user in ipairs(users) do
-                if user.name==request.name then
-                local value=access.profile(settings,user,s.dns)
-                local path=access.directory.."/"..user.name
-                local before=read(path)
-                if before~=value then configuration.replace(s.journal,"user_"..user.name,before,value) end
-                end
-            end
-            if revoke then
-                -- Revoke is irreversible. A failed transaction must restart the
-                -- restored daemon rather than leave old sessions silently gated.
-                mark()
-                require("ocserv.access_runtime").revoke(revoke)
-            end
-        end
-        if not fs.stat("/var/etc") then logic.require(fs.mkdir("/var/etc","755"),"write_failed") end
-        configuration.replace(s.journal,"passwd",s.old_passwd,logic.passwd(users))
-        local effect=was_running and "updated_live" or "saved"
-        if was_running and revoke then
-            mark()
-            local code=run({occtl,"terminate","user",revoke},5)
-            if code~=0 then
-                -- occtl also returns 1 when an offline user has no remaining cookies.
-                -- Verify the complete session list before treating that case as success.
-                logic.require(sessions.absent(revoke),"terminate_failed")
-            end
-            effect="terminated"
-        end
-        return {effect=effect}
-    end)
-end
-local managed={}
-for _,key in ipairs({"tcp-port","udp-port","max-clients","max-same-clients","dpd","ipv4-network","ipv4-netmask","ipv6-network","dns","route","auth","compression","predictable-ips","cisco-client-compat","default-domain"}) do managed[key]=true end
-for _,key in ipairs({"server-cert","server-key","split-dns","tunnel-all-dns","ping-leases"}) do managed[key]=true end
-local function apply_settings(s,request)
-    local values,dns,routes=logic.validate_settings(request.settings)
-    for line in (s.extra.."\n"):gmatch("([^\n]*)\n") do
-        logic.require(not managed[line:match("^%s*([%w-]+)%s*=")],"custom_override")
-    end
-    local previous=logic.settings(s.config,s.dns,s.routes)
-    local proposed=logic.settings(values,dns,routes)
-    -- Plan from the same bytes that the durable transaction will compare.
-    -- Proxy editors do not share the VPN management lease. Include selection in
-    -- the snapshot so switching engines cannot race an account-policy write.
-    local proxy_files={}
-    for _,name in ipairs(require("ocserv.proxy_registry").names(true)) do
-        proxy_files[name]=read("/etc/config/"..name) or false
-        s.cursor:unload(name)
-        if proxy_files[name] then logic.require(s.cursor:load(name),"access_requires_proxy") end
-    end
-    local proxy_plan=access_proxy.plan(s.cursor,values,read)
-    for name,raw in pairs(proxy_files) do logic.require(raw==(read("/etc/config/"..name) or false),"stale_revision") end
-    local proxy_name=proxy_plan and proxy_plan.name
-    s.proxy_raw=proxy_name and proxy_files[proxy_name] or nil
-    local proxy_changed=not access_proxy.matches(s.cursor,proxy_plan)
-    if values.account_policy=="1" then
-        logic.require(proxy.select(s.cursor)==proxy_name,"access_requires_proxy")
-        require("ocserv.access_runtime").topology(proposed)
-    end
-    if proxy_plan then logic.require(s.proxy_raw,"access_requires_proxy") end
-    local proxy_enabled=proxy_name and s.cursor:get(proxy_name,"config",require("ocserv.proxy_registry").get(proxy_name).option)=="1"
-    proposed.easy_public_url=previous.easy_public_url
-    local firewall_aligned=s.firewall_loaded and s.firewall_raw~=nil and firewall.matches(s.cursor,previous)
-    -- The published address is export metadata, independent of the live listener.
-    if logic.equal(previous,proposed) and firewall_aligned and not proxy_changed then
-        if values.easy_public_url==previous.easy_public_url then return {effect="unchanged"} end
-        return transaction(s,running(),function()
-            logic.require(s.cursor:set("ocserv","config","easy_public_url",values.easy_public_url),"write_failed")
-            commit(s)
-            return {effect="address_saved"}
-        end)
-    end
-    if logic.equal(previous,proposed) and not proxy_changed then
-        logic.require(s.firewall_loaded and s.firewall_raw~=nil,"firewall_unavailable")
-        return transaction(s,running(),function(_,mark_firewall)
-            if values.easy_public_url~=previous.easy_public_url then
-                logic.require(s.cursor:set("ocserv","config","easy_public_url",values.easy_public_url),"write_failed")
-                commit(s)
-            end
-            local ok,code=firewall.apply(s.cursor,previous); logic.require(ok,code)
-            commit_firewall(s)
-            reload_firewall(mark_firewall)
-            return {effect="firewall_repaired"}
-        end,true)
-    end
-    local config={}; for key,value in pairs(s.config) do config[key]=value end
-    for key,value in pairs(values) do config[key]=value end
-    local domain=s.cursor:get_first("dhcp","dnsmasq","domain","")
-    local candidate=logic.render(s.template,s.extra,config,dns,routes,{domain=domain})
-    logic.require(logic.standard_auth(candidate),"custom_auth_file")
-    local was_running=running()
-    if was_running then logic.require(request.allow_restart==true,"restart_confirmation_required") end
-    initcerts()
-    runtime.check(candidate,logic.passwd(s.users),work.."/check")
-    logic.require(s.firewall_loaded and s.firewall_raw~=nil,"firewall_unavailable")
-    return transaction(s,was_running,function(mark,mark_firewall)
-        local account_change=previous.account_policy=="1" or values.account_policy=="1"
-        if account_change and was_running then
-            mark()
-            logic.require(run({"/etc/init.d/ocserv","stop"},15)==0,"service_failed")
-            wait_running(false,"service_failed")
-        end
-        for key,value in pairs(values) do logic.require(s.cursor:set("ocserv","config",key,value),"write_failed") end
-        for _,row in ipairs(s.dns) do logic.require(s.cursor:delete("ocserv",row.id),"write_failed") end
-        for _,row in ipairs(s.routes) do logic.require(s.cursor:delete("ocserv",row.id),"write_failed") end
-        for _,row in ipairs(dns) do
-            local id=s.cursor:add("ocserv","dns"); logic.require(id and s.cursor:set("ocserv",id,"ip",row.ip),"write_failed")
-        end
-        for _,row in ipairs(routes) do
-            local id=s.cursor:add("ocserv","routes")
-            logic.require(id and s.cursor:set("ocserv",id,"ip",row.ip) and s.cursor:set("ocserv",id,"netmask",row.netmask),"write_failed")
-        end
-        commit(s)
-        if proxy_changed then
-            configuration.mark_proxy(s.journal,proxy_name)
-            access_proxy.apply(s.cursor,proxy_plan)
-            logic.require(s.cursor:commit(proxy_name),"write_failed")
-            configuration.replace(s.journal,proxy_name,s.proxy_raw,read(s.stage.."/"..proxy_name))
-            if proxy_plan.file then
-                configuration.replace(s.journal,proxy_name.."_template",proxy_plan.file.before,proxy_plan.file.after)
-            end
-        end
-        if account_change then
-            configuration.mark(s.journal,"access")
-            require("ocserv.access_runtime").prepare()
-        end
-        local ok,code=firewall.apply(s.cursor,values); logic.require(ok,code)
-        commit_firewall(s)
-        reload_firewall(mark_firewall)
-        if proxy_changed then
-            logic.require(run({"/etc/init.d/"..proxy_name,"restart"},90)==0,"guard_proxy_failed")
-            if proxy_enabled then wait_proxy(proxy_name,values.account_policy=="1","guard_proxy_failed") end
-        end
-        if was_running then restart(mark) end
-        return {effect=was_running and "restarted" or "saved"}
-    end,true,proxy_name)
-end
+local change_user=require("luci.model.ocserv_easy.account_action").new({
+    running=running,capabilities=capabilities,transaction=transaction,commit=commit})
+local apply_settings=require("luci.model.ocserv_easy.settings_action").new({
+    running=running,transaction=transaction,commit=commit,commit_firewall=commit_firewall,
+    reload_firewall=reload_firewall,initcerts=initcerts,restart=restart,wait_running=wait_running,wait_proxy=wait_proxy})
 local function connect_proxy(s,name)
     logic.require(not guard.active(),"guard_settings_locked")
     logic.require(running() and (s.config.auth or "plain")=="plain" and s.config.proxy_arp~="1","guard_requires_routed_vpn")
@@ -435,10 +264,12 @@ function M.sync_proxy()
         recover_locked(false)
         local s=snapshot()
         if (s.config.auth or "plain")~="plain" or s.config.proxy_arp=="1" then return {effect="unchanged"} end
+        if s.config.account_policy=="1" and s.config.proxy_mode=="gateway" then return {effect="unchanged"} end
         local selected=proxy.select(s.cursor)
         if s.config.account_policy=="1" then
             local settings=logic.settings(s.config,s.dns,s.routes)
             local plan=access_proxy.plan(s.cursor,settings,read)
+            if settings.proxy_mode=="gateway" then return {effect="unchanged"} end
             logic.require(plan and selected==plan.name,"access_requires_proxy")
             logic.require(access_proxy.matches(s.cursor,plan),"access_proxy_acl_conflict")
             return proxy.ready(selected,true) and {effect="unchanged",proxy=selected} or false
@@ -464,6 +295,9 @@ function M.sync_proxy()
 end
 function M.proxy_status()
     local c=uci.cursor()
+    if c:get("ocserv","config","account_policy")=="1" and c:get("ocserv","config","proxy_mode")=="gateway" then
+        return {mode="gateway",proxy="gateway",gateway=c:get("ocserv","config","proxy_gateway"),dns=c:get("ocserv","config","proxy_dns")}
+    end
     local name=proxy.select(c)
     logic.require(name,"guard_requires_proxy")
     local result=proxy.diagnostics(c,name)
@@ -483,7 +317,7 @@ function M.action(request,admin)
         logic.require(current_version~="unknown","version_unavailable")
         logic.require(logic.supported_version(current_version),"upgrade_required")
         -- Pending UCI deltas from another editor must be reviewed there first.
-        for _,package in ipairs(request.action=="settings" and {"ocserv","firewall","openclash","nikki","momo"} or {"ocserv"}) do
+        for _,package in ipairs((request.action=="settings" or request.action=="settings_plan") and require("ocserv.proxy_registry").packages() or {"ocserv"}) do
             local changes=s.cursor:changes(package)
             logic.require(not changes or not next(changes[package] or changes),"pending_changes")
         end
@@ -501,7 +335,7 @@ function M.action(request,admin)
                 return {effect="profile_settings_saved"}
             end)
         end
-        if request.action=="settings" then
+        if request.action=="settings" or request.action=="settings_plan" then
             logic.require(not guard.active(),"guard_settings_locked")
             return apply_settings(s,request)
         end
@@ -539,7 +373,7 @@ function M.account_cli(name,password,mode)
     local target
     for _,user in ipairs(s.users) do if user.name==name then logic.require(not target,"duplicate_user"); target=user end end
     return M.action({action="save_user",revision=s.revision,id=target and target.id or "",name=name,
-        group=target and target.group or "*",enabled=not target or target.password:sub(1,1)~="!",
+        group=target and target.group or "*",enabled=not target or type(target.password)~="string" or target.password:sub(1,1)~="!",
         access=mode or target and target.access or "direct",password=password})
 end
 function M.recover(boot)

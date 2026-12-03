@@ -23,10 +23,10 @@ local function rule_key(row)
 end
 local function route_key(row)
     return key({type=row.type or "unicast",dst=row.dst,gateway=row.gateway,dev=row.dev,
-        prefsrc=row.prefsrc,metric=row.metric or 0},{"type","dst","gateway","dev","prefsrc","metric"})
+        prefsrc=row.prefsrc,metric=row.metric or 0,table=row.table or tonumber(access.route_table)},{"type","dst","gateway","dev","prefsrc","metric","table"})
 end
 local function entries(s)
-    logic.require(type(s)=="table" and s.version==1,"access_state_invalid")
+    logic.require(type(s)=="table" and s.version==2,"access_state_invalid")
     for _,name in ipairs({"direct","proxy","home"}) do
         logic.require(type(s[name])=="string","access_state_invalid")
         local address,mask=s[name]:match("^([^/]+)/(%d+)$")
@@ -42,11 +42,18 @@ local function entries(s)
         {dst=s.home,dev=s.device,prefsrc=s.address},
         {type="unreachable",dst="default",metric=42760},
         {dst="default",gateway=s.gateway,dev=s.device,metric=10}}
+    if s.proxy_gateway then
+        logic.require(logic.ipv4(s.proxy_gateway),"access_state_invalid")
+        rules[#rules+1]={priority=tonumber(access.priorities.proxy),src=s.proxy,table=tonumber(access.proxy_route_table)}
+        routes[#routes+1]={dst=s.home,dev=s.device,prefsrc=s.address,table=tonumber(access.proxy_route_table)}
+        routes[#routes+1]={type="unreachable",dst="default",metric=42760,table=tonumber(access.proxy_route_table)}
+        routes[#routes+1]={dst="default",gateway=s.proxy_gateway,dev=s.device,metric=10,table=tonumber(access.proxy_route_table)}
+    end
     return rules,routes
 end
-local function read(kind)
+local function read_table(kind,table_id)
     local args={ip,"-j","-4",kind,"show"}
-    if kind=="route" then args[#args+1]="table";args[#args+1]=access.route_table end
+    if kind=="route" then args[#args+1]="table";args[#args+1]=table_id end
     local code,out=run(args,3)
     if kind=="route" and code~=0 then
         -- iproute2 6.18 on OpenWrt omits the extended error and prints only
@@ -55,11 +62,22 @@ local function read(kind)
         local all_code,all_out=run({ip,"-N","-j","-4","route","show","table","all"},3)
         local all=all_code==0 and json.parse(all_out)
         logic.require(type(all)=="table","access_route_conflict")
-        for _,row in ipairs(all) do logic.require(tonumber(row.table)~=tonumber(access.route_table),"access_route_conflict") end
+        for _,row in ipairs(all) do logic.require(tonumber(row.table)~=tonumber(table_id),"access_route_conflict") end
         return {}
     end
     local rows=code==0 and json.parse(out)
     logic.require(type(rows)=="table","access_route_conflict")
+    return rows
+end
+local function read(kind)
+    if kind=="rule" then return read_table(kind) end
+    local rows={}
+    for _,table_id in ipairs({access.route_table,access.proxy_route_table}) do
+        for _,row in ipairs(read_table(kind,table_id)) do
+            logic.require(not row.table or tonumber(row.table)==tonumber(table_id),"access_route_conflict")
+            row.table=tonumber(table_id);rows[#rows+1]=row
+        end
+    end
     return rows
 end
 local function preemptions()
@@ -95,12 +113,12 @@ local function owned()
     for _,row in ipairs(routes) do expected.route[route_key(row)]=true end
     for _,kind in ipairs({"rule","route"}) do
         for _,row in ipairs(read(kind)) do
-            if kind=="route" or tonumber(row.priority)==1100 or tonumber(row.priority)==1101 or tonumber(row.table)==177 then
+            if kind=="route" or tonumber(row.priority)==1100 or tonumber(row.priority)==1101 or tonumber(row.priority)==1102 or tonumber(row.table)==177 or tonumber(row.table)==187 then
                 local k=kind=="rule" and rule_key(row) or route_key(row)
                 logic.require(expected[kind][k] and not found[kind][k],"access_route_conflict")
                 local allowed=kind=="rule" and {priority=true,src=true,srclen=true,dst=true,dstlen=true,table=true,protocol=true} or
                     {type=true,dst=true,gateway=true,dev=true,prefsrc=true,metric=true,protocol=true,scope=true,flags=true,table=true}
-                logic.require(not row.table or tonumber(row.table)==tonumber(access.route_table),"access_route_conflict")
+                logic.require(not row.table or tonumber(row.table)==tonumber(access.route_table) or tonumber(row.table)==tonumber(access.proxy_route_table),"access_route_conflict")
                 for field in pairs(row) do logic.require(allowed[field],"access_route_conflict") end
                 logic.require(not row.flags or #row.flags==0,"access_route_conflict")
                 found[kind][k]=true
@@ -123,7 +141,7 @@ local function command(kind,operation,row)
         if row.prefsrc then add("src",row.prefsrc) end
         if row.metric then add("metric",row.metric) end
     end
-    add("table",access.route_table)
+    add("table",row.table or access.route_table)
     execute(args)
 end
 function M.clear()
@@ -137,8 +155,8 @@ end
 function M.apply(s,device,address,gate)
     preemptions()
     local pools=access.validate(s,"all")
-    local spec={version=1,direct=pools.direct.cidr,proxy=pools.proxy.cidr,home=pools.home.cidr,
-        gateway=s.direct_gateway,device=device,address=address}
+    local spec={version=2,direct=pools.direct.cidr,proxy=pools.proxy.cidr,home=pools.home.cidr,
+        gateway=s.direct_gateway,device=device,address=address,proxy_gateway=s.proxy_mode=="gateway" and s.proxy_gateway or nil}
     local previous,_,_,found=owned()
     local rules,routes=entries(spec)
     local complete=logic.equal(previous,spec)

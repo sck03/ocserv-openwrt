@@ -64,6 +64,30 @@ test("unchanged active polling only parses the small projection",function()
     S.files[root.."state.json"]="invalid"
     check(guard.status(admin,false).phase=="recovery_failed")
 end)
+test("journal removal during polling is a completed restore, not corruption",function()
+    reset();enable()
+    require("luci.model.ocserv_easy.query_cache").invalidate("guard-state")
+    local storage=require "ocserv.storage";local read=storage.read
+    storage.read=function(path,...)
+        if path==root.."state.json" then S.files[path]=nil end
+        return read(path,...)
+    end
+    local status=guard.status(admin,false);storage.read=read
+    check(status.phase=="disabled" and not status.enabled)
+end)
+test("atomic journal transitions during polling are never reported as damaged",function()
+    reset();enable()
+    require("luci.model.ocserv_easy.query_cache").invalidate("guard-state")
+    local storage=require "ocserv.storage";local read=storage.read
+    storage.read=function(path,...)
+        if path==root.."state.json" then
+            local state=decode(S.files[path]);state.phase="restoring";S.files[path]=encode(state)
+        end
+        return read(path,...)
+    end
+    local status=guard.status(admin,false);storage.read=read
+    check(status.phase=="restoring" and status.enabled)
+end)
 test("default is off and detection writes no router configuration",function()
     reset(); local before=clone(S.cfg); check(guard.status(admin).phase=="disabled" and guard.status(admin).available); check(equal(before,S.cfg) and not S.nft)
 end)
