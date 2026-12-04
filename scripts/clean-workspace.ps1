@@ -3,6 +3,7 @@ param(
     [switch]$Apply,
     [switch]$IncludeDependencies,
     [switch]$IncludeTestResults,
+    [switch]$IncludeDeployments,
     [switch]$DeepClean,
     [switch]$QuarantineOnly,
     [string]$QuarantineDirectory = 'artifacts\manual-delete'
@@ -103,6 +104,16 @@ foreach ($relative in @(
     'desktop\macos\Lansyra.xcodeproj', 'desktop\macos\App\Info.plist',
     'desktop\macos\Tunnel\Info.plist', 'desktop\macos\App\AppIcon.icns'
 )) { Add-Candidate $relative }
+# Deployment staging copies are opt-in even for DeepClean; recovery archives
+# belong in artifacts/backups and are never selected here.
+if ($IncludeDeployments) {
+    $artifactRoot = Assert-WorkspacePath (Join-Path $cleanupRoot 'artifacts')
+    if (Test-Path -LiteralPath $artifactRoot) {
+        foreach ($directory in Get-ChildItem -LiteralPath $artifactRoot -Directory -Force -Filter 'deploy-*') {
+            Add-Candidate ('artifacts\' + $directory.Name)
+        }
+    }
+}
 if ($IncludeDependencies -or $DeepClean) { Add-Candidate '.deps' }
 if ($IncludeTestResults -or $DeepClean) { Add-Candidate 'test-results' }
 if ($DeepClean) {

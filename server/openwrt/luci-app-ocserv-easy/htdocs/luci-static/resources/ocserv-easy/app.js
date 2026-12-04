@@ -25,7 +25,7 @@
   var messages = window.OcservEasyMessages(t),
     errors = messages.errors,
     effects = messages.effects;
-  var resources = window.OcservEasyResources(api, element, t, errorText);
+  var resources = window.OcservEasyResources(api, element, t, errorText, reload);
   function t(zh, en) {
     return chinese ? zh : en;
   }
@@ -288,11 +288,7 @@
       );
     });
     var actions = element("div", { className: "easy-buttons" }, [
-      button(t("刷新", "Refresh"), function () {
-        load().catch(function (e) {
-          notice(errorText(e), true);
-        });
-      }),
+      button(t("刷新", "Refresh"), reload),
       serviceButton,
       mutationButton(
         state.autostart
@@ -437,6 +433,19 @@
       return true;
     });
   }
+  // Initial load and explicit recovery share one coordinator. Mutation completion
+  // uses load() directly so a refresh never resubmits or recursively resumes work.
+  async function refresh() {
+    if (busy) return;
+    if (!(await load()) || busy) return;
+    if (operations.pending()) {
+      try { await complete({ action: "resume_operation" }); }
+      catch (error) { notice(errorText(error), true); }
+    }
+  }
+  function reload() {
+    return refresh().catch(function (error) { notice(errorText(error), true); });
+  }
   async function refreshOnline(retry) {
     if (activeTab !== "users" || busy || document.hidden || !state || state.online_error ||
         (modal && !readerOpen) || (onlineLoadedVersion === state.online_version &&
@@ -565,12 +574,7 @@
     }
   }, 3000);
   root.textContent = t("正在读取服务配置…", "Loading service settings…");
-  load().then(async function () {
-    if (operations.pending()) {
-      try { await complete({ action: "resume_operation" }); }
-      catch (error) { notice(errorText(error), true); }
-    }
-  }).catch(function (error) {
+  refresh().catch(function (error) {
     root.replaceChildren(
       element("div", {
         className: "easy-notice error",

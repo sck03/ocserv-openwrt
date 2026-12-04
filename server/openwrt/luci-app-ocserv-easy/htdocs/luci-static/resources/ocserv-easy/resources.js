@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   // Optional read models have their own loading/error state and cancellation owner.
-  window.OcservEasyResources = function (api, element, t, errorText) {
+  window.OcservEasyResources = function (api, element, t, errorText, reload) {
     var slots = { export: api.readSlot("client-status"), guard: api.readSlot("guard-status") };
     var values = new WeakMap();
     function cancel() { Object.values(slots).forEach(function (slot) { slot.cancel(); }); }
@@ -23,9 +23,11 @@
         container.replaceChildren();
         draw(state, container);
       }).catch(function (error) {
+        var stale = error.code === "stale_revision";
         container.replaceChildren(element("p", {className: "easy-notice error", text: errorText(error)}),
-          element("button", {type: "button", className: "cbi-button", text: t("重试", "Retry"),
-            onClick: function () { render(name, state, container, draw); }}));
+          element("button", {type: "button", className: "cbi-button",
+            text: stale ? t("重新加载配置", "Reload configuration") : t("重试", "Retry"),
+            onClick: stale ? reload : function () { render(name, state, container, draw); }}));
       });
     }
     return {render: render, cancel: cancel};

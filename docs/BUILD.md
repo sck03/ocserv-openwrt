@@ -167,12 +167,24 @@ python3 scripts/package-server.py /tmp/sdk-25.12
 
 安装 `lupa==2.8` 后，事务回归运行 `python tests/guard_integration.py`，命令执行边界回归运行 `python tests/process_tests.py`；网络隔离验证在 Linux 网络命名空间运行 sudo python3 tests/vpn_guard_tests.py。SDK/架构检查不替代 OPL 定制固件验收，不用官方模块替换 Flippy 内核模块。
 
-`python tests/server_config_tests.py` 使用 Lua 5.1 和 `sh` 在临时目录比较管理页与实际启动脚本生成的配置，覆盖默认 IPv4、公网地址变更、IPv6 开关切换及双栈分流。Windows 可使用 MSYS2 的 `sh`，将其加入测试进程 PATH；测试不启动 VPN、不改主机网络。
+`python tests/server_config_tests.py` 使用 Lua 5.1 比较管理页与运行模块生成的配置，覆盖默认 IPv4、公网地址变更、IPv6 开关切换及双栈分流，同时核对前后端 API、设置契约和公共文档。Windows 源码包自带的 `build_config_tests.py` 不再读取未打包的服务端源码；`client_build_tests.py` 会实际解包并执行它。测试不启动 VPN、不改主机网络。
 
 `python tests/linux_source_tests.py` 检查实际 Linux 源码 ZIP 是否包含全部 CMake 源文件和测试输入，避免源码包遗漏新增模块。
 
-管理 API v5 的自动回归同时运行 Windows 随包 JScript 校验、Linux 实际连接控制器的取消/激活测试，以及 Apple 诊断过滤和超时测试。Android 构建复制并执行 `StorageObservationTest`，与配置/路由/证书测试共用项目锁定的 Kotlin 和 Coroutines 依赖。缺少 Android SDK 时只能验证源码生成，不能把 Gradle 配置成功计为 APK 编译通过。
+管理 API v7 的自动回归同时运行 Windows 随包 JScript 校验、Linux 实际连接控制器的取消/激活测试，以及 Apple 诊断过滤和超时测试。Android 构建复制并执行 `StorageObservationTest`，与配置/路由/证书测试共用项目锁定的 Kotlin 和 Coroutines 依赖。缺少 Android SDK 时只能验证源码生成，不能把 Gradle 配置成功计为 APK 编译通过。
 
 ## 轻量 Android 策略回归
 
-`gradle -p mobile/android/policy-tests test --no-daemon` 使用 JDK 17 和 Gradle 9.9.2，直接测试仓库中的统计窗口、采样需求、会话归属、核心生命周期和速度历史代码，不下载上游 Android 应用或构建 APK。自动回归工作流运行相同工程；C 数据包检查也纳入便携任务。其 `build/`、`.gradle/`、`.kotlin/` 目录由工作区清理脚本回收。完整原生应用、JNI 和设备行为仍由对应平台构建及设备测试验证。
+`gradle -p mobile/android/policy-tests test --no-daemon` 使用 JDK 17 和 Gradle 9.9.1，直接测试仓库中的统计窗口、采样需求、会话归属、核心生命周期和速度历史代码，不下载上游 Android 应用或构建 APK。自动回归工作流运行相同工程；C 数据包检查也纳入便携任务。其 `build/`、`.gradle/`、`.kotlin/` 目录由工作区清理脚本回收。完整原生应用、JNI 和设备行为仍由对应平台构建及设备测试验证。
+
+策略工程通过 `libs.versions.toml` 与应用共用 Kotlin、Coroutines 和 JUnit 版本。自动回归另设 `android-compile`，仅准备校验过 SHA-256 的上游应用，安装 SDK 37.2 / Build Tools 37.0.0，再执行生产源码编译：
+
+```sh
+python scripts/mobile-sources.py android --app-only
+cd build/mobile/android/app
+bash gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac --no-daemon --stacktrace
+```
+
+此入口不下载或编译原生核心、不生成 APK；完整 APK 的 native 合并仍必须通过三 ABI 库检查。源码准备目录要求为空，重复运行前使用清理脚本。自动回归将源码包、后端、原生策略/语法和浏览器分组显示，即使前一组失败仍能收集后续组结果，不用缺失截图警告掩盖真正失败。
+
+清理已完成部署的本地暂存副本可单独添加 `-IncludeDeployments`：先运行 `powershell -File scripts/clean-workspace.ps1 -DeepClean -IncludeDeployments` 查看清单，再加 `-Apply`。只匹配 `artifacts/deploy-*`；`artifacts/backups`、私有配置和 `dist` 发行包仍保留。该选项不连接或清理路由器。

@@ -11,6 +11,7 @@ local run=require("ocserv.process").run
 local M={root="/var/run/ocserv-access"}
 local nft="/usr/sbin/nft"
 local routing=require "ocserv.access_routes"
+local sessions=require "ocserv.access_sessions"
 local function execute(args) logic.require(run(args,8)==0,"access_apply_failed") end
 local function locked(action)
     storage.directory(M.root)
@@ -65,58 +66,31 @@ local function batch(text)
     fs.remove(path)
     logic.require(code==0,"access_apply_failed")
 end
-local function records()
-    local result={}
-    for file in fs.dir(M.root) do
-        local id=file:match("^(%d+)%.session$")
-        if id then
-            local raw=storage.read(M.root.."/"..file,512) or ""
-            local name,index,address,mode=raw:match("^([%w_.@-]+) (%d+) ([%d.]+) (direct)\n$")
-            if not name then name,index,address,mode=raw:match("^([%w_.@-]+) (%d+) ([%d.]+) (proxy)\n$") end
-            logic.require(name and logic.username(name) and logic.ipv4(address) and tonumber(index)>0,"access_state_invalid")
-            result[#result+1]={id=id,name=name,index=index,address=address,mode=mode}
-            logic.require(#result<=8192,"access_state_invalid")
-        end
+local function revoke_bindings(records)
+    local changes={}
+    for _,record in ipairs(records) do
+        changes[#changes+1]="destroy element inet "..access.table.." "..record.mode.." { "..record.index.." . "..record.address.." }\n"
     end
-    return result
-end
-local function element(record) return record.index.." . "..record.address end
-local function remove_records(all,selected)
-    local keep,removed,changes={},{},{}
-    for _,record in ipairs(all) do
-        local key=record.mode.." "..element(record)
-        if not selected(record) then keep[key]=true end
-    end
-    for _,record in ipairs(all) do
-        if selected(record) then
-            local key=record.mode.." "..element(record)
-            if not keep[key] and not removed[key] then
-                changes[#changes+1]="destroy element inet "..access.table.." "..record.mode.." { "..element(record).." }\n"
-                removed[key]=true
-            end
-        end
-    end
-    -- One atomic nft batch precedes any ownership deletion. Failure retains
-    -- every record for retry; shared bindings belonging to survivors stay live.
     if #changes>0 then batch(table.concat(changes)) end
-    for _,record in ipairs(all) do
-        if selected(record) then storage.remove(M.root.."/"..record.id..".session") end
-    end
 end
 function M.revoke(username)
     return locked(function()
-        remove_records(records(),function(record)return record.name==username end)
+        local store=sessions.open(M.root)
+        local selected={}
+        for _,record in ipairs(store.all()) do
+            if record.name==username then selected[#selected+1]=record end
+        end
+        store.remove(selected,revoke_bindings)
     end)
 end
 function M.event(env)
     return locked(function()
         local id=env.ID
         logic.require(type(id)=="string" and #id<=20 and id:match("^%d+$"),"access_state_invalid")
-        local path=M.root.."/"..id..".session"
+        local store=sessions.open(M.root)
         if env.REASON=="disconnect" then
-            if storage.read(path,512) then
-                remove_records(records(),function(record)return record.id==id end)
-            end
+            local record=store.get(id)
+            if record then store.remove({record},revoke_bindings) end
             return
         end
         logic.require(env.REASON=="connect","bad_action")
@@ -131,15 +105,9 @@ function M.event(env)
         logic.require(type(env.DEVICE)=="string" and #env.DEVICE<=15 and env.DEVICE:match("^vpns[%w_.-]+$"),"access_denied")
         local index=(storage.read("/sys/class/net/"..env.DEVICE.."/ifindex",32) or ""):match("^(%d+)%s*$")
         logic.require(index and tonumber(index)>0,"access_denied")
-        logic.require(not storage.read(path,512),"access_state_invalid")
-        local count=0
-        for file in fs.dir(M.root) do
-            if file:match("^%d+%.session$") then count=count+1 end
-            logic.require(count<8192,"access_state_invalid")
-        end
-        -- Persist ownership first. If nft fails, the connection is refused and
-        -- the following disconnect/revoke can clean any partially applied state.
-        storage.atomic(path,user.name.." "..index.." "..env.IP_REMOTE.." "..mode.."\n")
+        -- Ownership and its index precede authorization. A failed add remains
+        -- discoverable by disconnect/revoke; recovery never adds nft elements.
+        store.add({id=id,name=user.name,index=index,address=env.IP_REMOTE,mode=mode})
         batch("add element inet "..access.table.." "..mode.." { "..index.." . "..env.IP_REMOTE.." }\n")
     end)
 end
@@ -177,7 +145,7 @@ function M.stop()
         if run({nft,"list","table","inet",access.table},3)==0 then
             batch("flush set inet "..access.table.." direct\nflush set inet "..access.table.." proxy\n")
         end
-        for _,record in ipairs(records()) do storage.remove(M.root.."/"..record.id..".session") end
+        sessions.open(M.root).clear()
     end)
 end
 function M.cleanup()

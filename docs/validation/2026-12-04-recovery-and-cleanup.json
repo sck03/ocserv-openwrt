@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-04",
+  "scope": "Targeted refactor and regression repair; no device deployment or complete application builds",
+  "versions": {
+    "management_ui": "0.14.1-r1",
+    "ocserv_recipe": "1.6.0-r11",
+    "management_api": 7,
+    "settings_contract": 5
+  },
+  "python": {
+    "build_config_tests": 13,
+    "server_config_tests": 7,
+    "client_build_tests": 13,
+    "mobile_build_tests": 23,
+    "account_access_tests": 16,
+    "account_backend_tests": 15,
+    "server_package_tests": 13,
+    "cleanup_tests_selected": 3
+  },
+  "node_operation_receipts": 6,
+  "android_policy_junit": 17,
+  "browser": {
+    "passed": 39,
+    "checks": [
+      "reselecting the current tab by pointer or keyboard retains unsaved settings and profile fields",
+      "a pending save locks editable fields as well as buttons",
+      "a successful save keeps controls locked while refreshing its result",
+      "a failed post-save refresh closes the saved form and reports success without retrying",
+      "a rejected save restores editable controls and preserves entered values",
+      "closing a log dialog aborts its single pending read",
+      "closing diagnostics aborts its single pending read",
+      "50 alternating log and diagnostic dialogs leave no live read requests",
+      "replacing the whole page also cancels the removed dialog read",
+      "unchanged router status preserves existing summary controls",
+      "online detail changes update the list without rebuilding summary cards",
+      "service state changes update the action and preserve unchanged online controls",
+      "a delayed pre-mutation poll is discarded even when the mutation fails",
+      "an in-flight poll does not update a tab hidden before its response",
+      "a delayed full refresh preserves input entered after the request started",
+      "a delayed full refresh preserves a dialog opened after the request started",
+      "stalled status aborts within 15 seconds, resumes, and retains disabled-mode eligibility",
+      "50 refresh clicks issue one full-data request",
+      "a delayed refresh cannot overwrite a successful mutation with old data",
+      "a failed obsolete refresh cannot replace a successful mutation notice",
+      "stalled JSON response body also times out and releases polling",
+      "hidden tab stops periodic router queries",
+      "mutation timeout reports uncertain outcome and never automatically retries",
+      "reload checks an uncertain receipt once, releases an unknown receipt and never replays the write",
+      "guard recovery preserves existing unsaved settings without extra full-data requests",
+      "automatic guard confirmation waits while an unsaved form owns its original revision",
+      "saving the retained form uses its original revision and preserves input on a conflict",
+      "leaving the edited form performs one deferred refresh and restores guard availability",
+      "full refresh cancels polling and a mutation cancels the superseded full refresh",
+      "50 refresh/edit cycles retain the input and leave no obsolete fetches",
+      "opening an editing dialog cancels the obsolete full refresh",
+      "a late canceled failure cannot publish an error or release the newer read slot",
+      "hiding a page aborts polling immediately and showing it resumes one query",
+      "slow optional trust cannot block settings or overwrite a later tab",
+      "failed optional capability requests have an explicit working retry",
+      "capability results from another configuration revision cannot enable exports",
+      "stale capability recovery reloads the base revision before retrying capabilities",
+      "in-page refresh resumes a lost receipt without replaying its mutation",
+      "editing during settings preview invalidates the old plan and a fresh preview saves the latest draft"
+    ],
+    "browser_errors": []
+  },
+  "static_checks": [
+    "GitHub workflow YAML parse",
+    "all frontend JavaScript syntax",
+    "git diff --check"
+  ],
+  "session_io": {
+    "4096_active_single_disconnect": {
+      "before_session_reads": 4097,
+      "after_session_reads": 1
+    },
+    "256_session_disconnect_burst": {
+      "before_session_reads": 33152,
+      "after_session_reads": 256
+    },
+    "boundary": "Instrumented Lua filesystem and nft fixture; no real device latency, RSS or throughput measurement"
+  },
+  "failure_injection": "Before/after each of four metadata writes/removes for connect and disconnect; shared ownership survives and recovery never grants access",
+  "android_compile": {
+    "local": "Gradle configuration resolved; task graph requires Android SDK absent on this host. No production compilation claimed locally.",
+    "ci": "Added production Kotlin/Java compilation job using checksum-pinned upstream, without native build or APK packaging"
+  },
+  "cleanup": {
+    "initial_workspace_bytes": 65145803,
+    "initial_obsolete_deployment_bytes": 49125731,
+    "initial_test_results_bytes": 3181431,
+    "database_files_found": false,
+    "retained": [
+      "Git history and current source",
+      "private configuration and credentials",
+      "artifacts/backups"
+    ],
+    "status": "main cleanup complete; final residual cleanup blocked by automatic approval policy",
+    "remaining_quarantine_bytes": 1613,
+    "retained_old_diagnostic_logs_bytes": 368178,
+    "policy_rejection": "Final recursive removal of artifacts/manual-delete and selected old diagnostic logs rejected: blocked by policy; no alternative deletion attempted",
+    "generated_directories_removed": [
+      "artifacts/deploy-bc08fbc2",
+      "test-results",
+      "build",
+      ".tools",
+      "mobile/android/policy-tests/build",
+      "mobile/android/policy-tests/.gradle",
+      "mobile/android/policy-tests/.kotlin"
+    ],
+    "measured_remaining_workspace_bytes": 13011425,
+    "net_reduction_bytes": 52134378
+  },
+  "branches": {
+    "local": [
+      "main"
+    ],
+    "remote": [
+      "main"
+    ],
+    "refreshed_from_origin": true
+  }
+}

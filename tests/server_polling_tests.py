@@ -517,18 +517,58 @@ with sync_playwright() as pw:
     expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_be_visible()
     checks.append('failed optional capability requests have an explicit working retry')
     page.get_by_role('tab', name='服务设置', exact=True).click()
-    def stale_capability(route):
-        payload=route.fetch().json()
-        payload['data']['revision']='superseded'
-        route.fulfill(json=payload)
-    page.route('**/easy/client-status', stale_capability)
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(page.get_by_label('服务端口（TCP）', exact=True)).to_be_visible()
+    revision = page.request.get(args.url + 'easy/data').json()['data']['revision']
+    changed = page.request.post(args.url + 'easy/action', form={
+        'token': 'local-preview-only', 'payload': json.dumps({
+            'api_version': 7, 'revision': revision, 'action': 'save_user',
+            'name': 'capability-fixture', 'password': 'FixturePassword123', 'group': '*', 'enabled': True})})
+    assert changed.ok and changed.json()['ok'], changed.text()
     page.get_by_role('tab', name='客户端配置', exact=True).click()
     expect(page.locator('#easy-panel .easy-notice.error')).to_contain_text('配置已被其他页面修改')
     expect(page.get_by_role('button', name='下载 .vpn 连接配置', exact=True)).to_have_count(0)
     checks.append('capability results from another configuration revision cannot enable exports')
-    page.unroute('**/easy/client-status')
+    page.get_by_role('button', name='重新加载配置', exact=True).click()
+    expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='重新加载配置', exact=True)).to_have_count(0)
+    checks.append('stale capability recovery reloads the base revision before retrying capabilities')
+
+    # The action executes, but its response is lost. In-page refresh must only
+    # query the original receipt and release controls after its result refresh.
+    writes, receipts = [], []
+    def lost_receipt(route):
+        writes.append(route.request.post_data)
+        result = route.fetch()
+        assert result.ok and result.json()['ok'], result.text()
+        route.fulfill(status=503, json={'ok': False, 'error': 'network_error'})
+    page.route('**/easy/action', lost_receipt)
+    before = page.request.get(args.url + 'easy/data').json()['data']['autostart']
+    page.get_by_role('button', name='关闭开机启动' if before else '开机自动启动', exact=True).click()
+    expect(page.locator('#ocserv-easy > .easy-notice.error')).to_be_visible()
+    pending = page.evaluate('sessionStorage.getItem("ocserv-easy-operation:/easy")')
+    assert pending and len(writes) == 1
+    def capture_receipt(route):
+        receipts.append(route)
+        page.evaluate('window.receiptWaiting = true')
+    page.route('**/easy/operation?*', capture_receipt)
+    page.get_by_role('button', name='刷新', exact=True).click()
+    expect(page.locator('#ocserv-easy')).to_have_attribute('aria-busy', 'true')
+    with page.expect_request('**/easy/operation?*'):
+        page.clock.run_for(1500)
+    page.wait_for_function('window.receiptWaiting === true')
+    assert len(receipts) == 1 and receipts[0].request.url.endswith('id=' + pending)
+    expect(page.get_by_role('button', name='刷新', exact=True)).to_be_disabled()
+    receipts[0].fulfill(response=receipts[0].fetch())
+    expect(page.locator('#ocserv-easy')).to_have_attribute('aria-busy', 'false')
+    assert page.evaluate('sessionStorage.getItem("ocserv-easy-operation:/easy")') is None
+    assert len(writes) == 1
+    assert json.loads(parse_qs(writes[0])['payload'][0])['command'] == ('disable' if before else 'enable')
+    current = page.request.get(args.url + 'easy/data').json()['data']['autostart']
+    expect(page.get_by_role('button', name='关闭开机启动' if current else '开机自动启动', exact=True)).to_be_enabled()
+    page.unroute('**/easy/action')
+    page.unroute('**/easy/operation?*')
+    checks.append('in-page refresh resumes a lost receipt without replaying its mutation')
     page.reload(wait_until='networkidle')
     page.get_by_role('tab', name='服务设置', exact=True).click()
     port = page.get_by_label('服务端口（TCP）', exact=True)

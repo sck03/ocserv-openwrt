@@ -26,13 +26,16 @@ jobs:
       - run: python -m pip install lupa playwright pyyaml
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnutls-bin openssl
       - run: python -m playwright install --with-deps chrome
-      - name: Source, policy and backend regressions
+      - name: Source and package regressions
         run: |
           python tests/build_config_tests.py
           python tests/client_build_tests.py
           node client/tests/script_tests.js
           python tests/mobile_build_tests.py
           python tests/linux_source_tests.py
+      - name: Backend and access policy regressions
+        if: ${{ !cancelled() }}
+        run: |
           python tests/server_integration.py
           python tests/guard_integration.py
           python tests/process_tests.py
@@ -51,12 +54,16 @@ jobs:
           python tests/server_install_tests.py
           python tests/server_uninstall_tests.py
           python tests/server_package_tests.py
+      - name: Native policies and JavaScript syntax
+        if: ${{ !cancelled() }}
+        run: |
           g++ -std=c++17 -Wall -Wextra -Werror -Iclient client/route_coverage.cpp client/tests/route_coverage_tests.cpp -o /tmp/route-tests
           /tmp/route-tests
           cc -std=c11 -Wall -Wextra -Werror tests/mobile_protocol_tests.c -o /tmp/packet-tests
           /tmp/packet-tests
           for file in server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/*.js; do node --check "$file"; done
       - name: Real browser UI, polling and 4096-session regressions
+        if: ${{ !cancelled() }}
         run: |
           python tests/server_browser_tests.py --all-proxies
       - uses: actions/upload-artifact@v7.0.2
@@ -65,6 +72,7 @@ jobs:
           name: regression-results
           path: test-results/
           retention-days: 7
+          if-no-files-found: ignore
   android-policies:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -78,8 +86,32 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@4c125117fe7c5aed11272ec4213f602f012f89f2 # v5
         with:
-          gradle-version: '9.9.2'
+          gradle-version: '9.9.1'
       - run: gradle -p mobile/android/policy-tests test --no-daemon
+  android-compile:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@4c125117fe7c5aed11272ec4213f602f012f89f2 # v5
+      - name: Prepare application sources and SDK
+        run: |
+          python scripts/mobile-sources.py android --app-only
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.2' 'build-tools;37.0.0'
+      - name: Compile production Kotlin and Java
+        run: |
+          version=$(python scripts/source-directory.py openconnect --mobile --version)
+          cd build/mobile/android/app
+          bash gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac -Popenconnect.version="$version" --no-daemon --stacktrace
   linux:
     runs-on: ubuntu-26.04
     timeout-minutes: 15

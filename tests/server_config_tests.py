@@ -15,6 +15,18 @@ def directives(text):
 
 
 class ConfigTests(unittest.TestCase):
+    def test_management_versions_and_public_contract_document_agree(self):
+        ui = ROOT / 'server/openwrt/luci-app-ocserv-easy'
+        def read(path): return path.read_text(encoding='utf-8')
+        api = re.search(r'api_version==(\d+)', read(ui / 'luasrc/controller/ocserv_easy.lua')).group(1)
+        self.assertEqual(set(re.findall(r'api_version=(\d+)', read(ui / 'luasrc/model/ocserv_easy/backend.lua'))), {api})
+        self.assertIn('api_version: ' + api, read(ui / 'htdocs/luci-static/resources/ocserv-easy/api.js'))
+        self.assertIn('data.api_version !== ' + api, read(ui / 'htdocs/luci-static/resources/ocserv-easy/app.js'))
+        contract = re.search(r'settings_contract = (\d+)', read(ROOT / 'server/openwrt/ocserv/files/lua/logic.lua')).group(1)
+        document = read(ROOT / 'docs/CONNECTION-PROFILE.md')
+        self.assertEqual(set(re.findall(r'api_version: (\d+)', document)), {api})
+        self.assertIn('settings_contract = ' + contract, document)
+
     @classmethod
     def setUpClass(cls):
         cls.lua = LuaRuntime(unpack_returned_tuples=True)

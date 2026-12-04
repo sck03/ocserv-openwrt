@@ -118,6 +118,25 @@ class SourceTests(unittest.TestCase):
                         self.assertRaises(ValueError):
                     build_common.source_directory("openssl", mobile=True)
 
+    def test_android_compile_preparation_excludes_native_downloads(self):
+        entries = json.loads((ROOT / "mobile/sources.json").read_text())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def unpack(_archive, destination, name):
+                (destination / name).mkdir()
+            with patch.object(sources, "ROOT", root), patch.object(sources, "fetch") as fetch, \
+                    patch.object(sources, "unpack", side_effect=unpack), \
+                    patch.object(sources.importlib.util, "module_from_spec", return_value=android_prepare), \
+                    patch.object(sources.importlib.util, "spec_from_file_location"), \
+                    patch.object(android_prepare, "prepare") as prepare:
+                sources.prepare("android", app_only=True)
+                fetch.assert_called_once_with(entries["opentunnel"], root / ".tools/mobile-downloads")
+                prepare.assert_called_once_with(root / "build/mobile/android/app", root)
+                info = json.loads((root / "build/mobile/android/BUILDINFO.json").read_text())
+                self.assertEqual(set(info), {"opentunnel"})
+        with self.assertRaises(ValueError):
+            sources.prepare("ios", app_only=True)
+
     def test_manifest_has_fixed_https_sources(self):
         manifest = json.loads((ROOT / "mobile/sources.json").read_text())
         for entry in manifest.values():

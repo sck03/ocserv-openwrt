@@ -27,7 +27,7 @@ class CleanupTests(unittest.TestCase):
                      "scripts/__pycache__/cache.pyc", ".ruff_cache/result", ".deps/library.a", "test-results/report.json",
                      "dist/release.zip", "artifacts/backups/config.zip", ".tools/tool.exe",
                      ".reference/audit/screenshot.png", ".venv/Lib/library.py",
-                     "artifacts/validation/old-run.zip", "private-configs/momo/config.json"):
+                     "artifacts/validation/old-run.zip", "artifacts/deploy-old/download.zip", "private-configs/momo/config.json"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("fixture", encoding="ascii")
@@ -93,6 +93,23 @@ class CleanupTests(unittest.TestCase):
         self.assertFalse((self.root / "test-results").exists())
         self.assertTrue((self.root / "artifacts/backups/config.zip").exists())
 
+    def test_explicit_deployment_cleanup_preserves_backups(self):
+        preview = self.clean("-IncludeDeployments")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertTrue((self.root / "artifacts/deploy-old/download.zip").exists())
+        result = self.clean("-Apply", "-IncludeDeployments")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.root / "artifacts/deploy-old").exists())
+        self.assertTrue((self.root / "artifacts/backups/config.zip").is_file())
+        self.assertTrue((self.root / "dist/release.zip").is_file())
+
+    def test_tracked_deployment_stops_all_deletions(self):
+        self.git("add", "artifacts/deploy-old/download.zip")
+        result = self.clean("-Apply", "-IncludeDeployments")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("tracked source files", result.stderr)
+        self.assertTrue((self.root / "build/cache.bin").is_file())
+
     def test_tracked_file_stops_all_deletions(self):
         self.git("add", "build/cache.bin")
         result = self.clean("-Apply")
@@ -114,7 +131,7 @@ class CleanupTests(unittest.TestCase):
         for name in ("build", ".deps", ".tools", ".reference", ".venv", "test-results", "artifacts/validation"):
             self.assertFalse((self.root / name).exists(), name)
         for name in ("client/CMakeLists.txt", "dist/release.zip", "artifacts/backups/config.zip",
-                     "private-configs/momo/config.json", ".git/index"):
+                     "private-configs/momo/config.json", "artifacts/deploy-old/download.zip", ".git/index"):
             self.assertTrue((self.root / name).is_file(), name)
 
     def test_deep_clean_rejects_tracked_audit_data_before_deleting(self):

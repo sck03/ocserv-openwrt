@@ -1,4 +1,4 @@
-plugins { kotlin("jvm") version "2.4.21" }
+plugins { alias(libs.plugins.kotlin.jvm) }
 kotlin { jvmToolchain(17) }
 sourceSets {
     main {
@@ -11,7 +11,7 @@ sourceSets {
     }
 }
 dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
-    testImplementation("junit:junit:4.13.2")
+    implementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.junit)
 }
 tasks.test { useJUnit() }

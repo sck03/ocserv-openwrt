@@ -149,7 +149,7 @@ class ServerPackageTests(unittest.TestCase):
                 self.assertIn("openwrt/ocserv/Makefile", recipes.getnames())
                 for module in ("configuration.lua", "query_cache.lua", "lease.lua", "proxy.lua", "guard_state.lua", "occtl.lua", "json_array.lua"):
                     self.assertIn("openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/" + module, recipes.getnames())
-                for module in ("logic.lua", "storage.lua", "process.lua", "runtime.lua", "proxy_registry.lua", "proxy_template.lua", "access.lua", "access_proxy.lua", "access_openclash.lua", "access_ucode.lua", "access_routes.lua", "access_runtime.lua"):
+                for module in ("logic.lua", "storage.lua", "process.lua", "runtime.lua", "proxy_registry.lua", "proxy_template.lua", "access.lua", "access_proxy.lua", "access_openclash.lua", "access_ucode.lua", "access_routes.lua", "access_sessions.lua", "access_runtime.lua"):
                     self.assertIn("openwrt/ocserv/files/lua/" + module, recipes.getnames())
                 self.assertNotIn("openwrt/ocserv/private.key", recipes.getnames())
 

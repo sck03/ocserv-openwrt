@@ -246,5 +246,74 @@ class AccountAccessTests(unittest.TestCase):
         ''')
 
 
+    def test_disconnect_reads_one_session_at_4096_sessions(self):
+        self.events()
+        self.lua.execute(r'''
+            for n=1,4096 do
+                local id=tostring(n)
+                files[runtime.root.."/"..id..".session"]="staff "..id.." 10.77.0.5 direct\n"
+                files[runtime.root.."/binding-direct-"..id.."-10.77.0.5.owners"]=id.."\n"
+            end
+            local storage=require "ocserv.storage";local read=storage.read;local count=0
+            storage.read=function(path,...)
+                if path:match("%.session$") then count=count+1 end
+                return read(path,...)
+            end
+            event("1","vpns1","10.77.0.5","disconnect")
+            assert(count==1,"disconnect must read only its target session")
+            for n=2,256 do event(tostring(n),"vpns1","10.77.0.5","disconnect") end
+            assert(count==256,"disconnect bursts must have linear session reads")
+        ''')
+
+    def test_interrupted_index_updates_rebuild_without_authorizing_sessions(self):
+        # Interrupt before and after every durable write/remove, across both add
+        # and disconnect. The next hook repairs metadata under the same lock.
+        for operation in ('connect', 'disconnect'):
+            for step in range(1, 5):
+                for after in (False, True):
+                    with self.subTest(operation=operation, step=step, after=after):
+                        self.setUp()
+                        self.events()
+                        self.lua.globals().FAULT_STEP = step
+                        self.lua.globals().FAULT_AFTER = after
+                        self.lua.globals().OPERATION = operation
+                        self.lua.execute(r'''
+                            event("1","vpns1","10.77.0.5")
+                            if OPERATION=="disconnect" then event("2","vpns1","10.77.0.5") end
+                            local storage=require "ocserv.storage"
+                            local atomic,remove=storage.atomic,storage.remove;local count=0
+                            local function inject(fn,...)
+                                count=count+1
+                                if count==FAULT_STEP and not FAULT_AFTER then logic.fail("write_failed") end
+                                local result=fn(...)
+                                if count==FAULT_STEP and FAULT_AFTER then logic.fail("write_failed") end
+                                return result
+                            end
+                            storage.atomic=function(...)return inject(atomic,...)end
+                            storage.remove=function(...)return inject(remove,...)end
+                            fails("write_failed",function()event("2","vpns1","10.77.0.5",OPERATION)end)
+                            storage.atomic,storage.remove=atomic,remove
+                            local n=#commands
+                            event("999","vpns1","10.77.0.5","disconnect")
+                            assert(#commands==n,"index repair must not authorize traffic")
+                            assert(not files[runtime.root.."/owners-dirty"])
+                            assert(sets.direct["10 . 10.77.0.5"],"surviving session lost access")
+                            event("2","vpns1","10.77.0.5","disconnect")
+                            assert(sets.direct["10 . 10.77.0.5"])
+                            event("1","vpns1","10.77.0.5","disconnect")
+                            assert(next(sets.direct)==nil)
+                        ''')
+
+    def test_failed_disconnect_keeps_index_for_retry(self):
+        self.events()
+        self.lua.execute('''
+            event("1","vpns1","10.77.0.5");fail_nft=true
+            fails("access_apply_failed",function()event("1","vpns1","10.77.0.5","disconnect")end)
+            assert(files[runtime.root.."/1.session"] and files[runtime.root.."/binding-direct-10-10.77.0.5.owners"])
+            fail_nft=false;event("1","vpns1","10.77.0.5","disconnect")
+            assert(next(sets.direct)==nil and not files[runtime.root.."/binding-direct-10-10.77.0.5.owners"])
+        ''')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -29,7 +29,9 @@ def unpack(archive, destination, directory):
         source.extractall(destination, filter="data")
 
 
-def prepare(platform):
+def prepare(platform, *, app_only=False):
+    if app_only and platform != "android":
+        raise ValueError("Application-only preparation is supported only for Android")
     entries = json.loads(MANIFEST.read_text(encoding="utf-8"))
     work = ROOT / ("build/desktop" if platform == "macos" else "build/mobile") / platform
     if work.exists():
@@ -39,6 +41,8 @@ def prepare(platform):
     selected = ["openconnect", "openssl", "libxml2"]
     if platform == "android":
         selected += ["opentunnel", "lz4"]
+    if app_only:
+        selected = ["opentunnel"]
     archives = {key: fetch(entries[key], downloads) for key in selected}
     work.mkdir(parents=True, exist_ok=False)
     if platform == "android":
@@ -65,4 +69,6 @@ def prepare(platform):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=["android", "ios", "macos"])
-    prepare(parser.parse_args().platform)
+    parser.add_argument("--app-only", action="store_true", help="Prepare Android Kotlin/Java compile checks without native archives")
+    args = parser.parse_args()
+    prepare(args.platform, app_only=args.app_only)

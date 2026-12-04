@@ -83,4 +83,6 @@ tasks.register("checkNativeLibs") {
         }
     }
 }
-tasks.named("preBuild") { dependsOn("checkNativeLibs") }
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("NativeLibs") }.configureEach {
+    dependsOn("checkNativeLibs")
+}
