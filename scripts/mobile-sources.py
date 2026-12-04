@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch and verify every native input before invoking either mobile toolchain."""
+"""Fetch verified inputs for full mobile builds or Android source compilation."""
 import argparse
 import json
 from pathlib import Path

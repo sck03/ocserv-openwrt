@@ -1,6 +1,5 @@
 """Check upstream overrides and SDK selection without downloads or changing the checkout."""
 import importlib.util
-import re
 from pathlib import Path
 import sys
 import unittest

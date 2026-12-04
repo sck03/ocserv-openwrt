@@ -83,7 +83,7 @@
   "failure_injection": "Before/after each of four metadata writes/removes for connect and disconnect; shared ownership survives and recovery never grants access",
   "android_compile": {
     "local": "Gradle configuration resolved; task graph requires Android SDK absent on this host. No production compilation claimed locally.",
-    "ci": "Added production Kotlin/Java compilation job using checksum-pinned upstream, without native build or APK packaging"
+    "ci": "Production Kotlin and Java compilation passed in run 47265877010, job 144816234187, commit e1d347bdab969de7cad6727bc7044be5f3e8b3ae; native core, APK and device tests excluded"
   },
   "cleanup": {
     "initial_workspace_bytes": 65145803,
@@ -119,5 +119,18 @@
       "main"
     ],
     "refreshed_from_origin": true
+  },
+  "github_ci": {
+    "run_id": 47265877010,
+    "commit": "e1d347bdab969de7cad6727bc7044be5f3e8b3ae",
+    "conclusion": "success",
+    "jobs": {
+      "android-policies": "success",
+      "portable": "success",
+      "account-network": "success",
+      "android-compile": "success",
+      "apple-storage": "success",
+      "linux": "success"
+    }
   }
 }
