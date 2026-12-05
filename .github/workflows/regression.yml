@@ -148,3 +148,10 @@ jobs:
           /tmp/apple-storage-tests client/tests/public-profiles
           swiftc -parse-as-library -framework Foundation -framework NetworkExtension client/apple-app/TunnelDiagnostics.swift tests/apple_diagnostics_tests.swift -o /tmp/apple-diagnostics-tests
           /tmp/apple-diagnostics-tests
+      - name: Type-check macOS application and shared Apple sources
+        run: >-
+          swiftc -typecheck -parse-as-library
+          -import-objc-header client/apple/ServerAddress.h
+          -framework Foundation -framework Security -framework SwiftUI -framework AppKit
+          -framework NetworkExtension -framework ServiceManagement -framework SystemExtensions
+          client/apple-app/*.swift desktop/macos/App/*.swift

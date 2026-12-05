@@ -185,5 +185,48 @@
     "One POSIX password-file test skipped on Windows",
     "Apple, Linux and full Android production compilation validated separately in CI",
     "No physical-device power, throughput or long-running benchmark"
-  ]
+  ],
+  "cleanup": {
+    "initial_workspace_bytes": 16213615,
+    "generated_targets": [
+      {
+        "path": "test-results",
+        "bytes": 6176309
+      },
+      {
+        "path": "build",
+        "bytes": 1122299
+      },
+      {
+        "path": ".tools",
+        "bytes": 321170
+      }
+    ],
+    "generated_bytes_selected": 7619778,
+    "retained": [
+      "source",
+      "Git history",
+      "router recovery backups",
+      "private-configs"
+    ],
+    "blocked_private_cleanup": "Automatic approval review rejected compress/remove of old private rule snapshot and logs with reason: blocked by policy. No part of that action ran.",
+    "obsolete_database_found": false,
+    "generated_bytes_deleted": 7619778,
+    "workspace_bytes_after_cleanup": 13468591,
+    "net_bytes_reduced": 2745024,
+    "blocked_quarantine_cleanup": "Automatic approval review rejected deleting artifacts/manual-delete (1613 bytes), with reason: blocked by policy. Kept unchanged."
+  },
+  "ci": {
+    "commit": "589055472d5eb0c7a51056e6cc09fc57e1fa616f",
+    "run_id": 47518979285,
+    "result": "success",
+    "jobs": [
+      "portable",
+      "account-network",
+      "android-policies",
+      "apple-storage",
+      "android-compile",
+      "linux"
+    ]
+  }
 }
