@@ -213,20 +213,32 @@
     "obsolete_database_found": false,
     "generated_bytes_deleted": 7619778,
     "workspace_bytes_after_cleanup": 13468591,
-    "net_bytes_reduced": 2745024,
-    "blocked_quarantine_cleanup": "Automatic approval review rejected deleting artifacts/manual-delete (1613 bytes), with reason: blocked by policy. Kept unchanged."
+    "net_bytes_reduced": 3217248,
+    "blocked_quarantine_cleanup": "Automatic approval review rejected deleting artifacts/manual-delete (1613 bytes), with reason: blocked by policy. Kept unchanged.",
+    "workspace_bytes_after_git_gc": 12996367,
+    "measurement_note": "Measured after cleanup and git gc; final documentation commits add a small amount of Git metadata."
   },
   "ci": {
-    "commit": "589055472d5eb0c7a51056e6cc09fc57e1fa616f",
-    "run_id": 47518979285,
+    "commit": "871421303c6fd2b9cd35ee43fb8fca115e65020f",
+    "run_id": 47519453908,
     "result": "success",
-    "jobs": [
-      "portable",
-      "account-network",
-      "android-policies",
-      "apple-storage",
-      "android-compile",
-      "linux"
-    ]
+    "jobs": {
+      "android-policies": "success",
+      "account-network": "success",
+      "apple-storage": "success",
+      "linux": "success",
+      "android-compile": "success",
+      "portable": "success"
+    },
+    "includes_macos_app_typecheck": true
+  },
+  "branches": {
+    "local": [
+      "main"
+    ],
+    "remote": [
+      "main"
+    ],
+    "unmerged_branches": []
   }
 }
