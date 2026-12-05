@@ -62,6 +62,18 @@ struct StorageTests {
         var changedOrigin = referenced
         changedOrigin.server = "https://other.example.com"
         precondition(referenced.credentialKey != changedOrigin.credentialKey)
+        let inherited = ProfileEditPolicy.prepare(changedOrigin, previous: referenced,
+            password: "stale saved input", edited: [])
+        precondition(inherited.password.isEmpty && inherited.profile.pin.isEmpty && inherited.profile.username.isEmpty)
+        precondition(inherited.profile.credentialReference.isEmpty)
+        let explicit = ProfileEditPolicy.prepare(changedOrigin, previous: referenced,
+            password: "new input", edited: [.password, .pin, .username])
+        precondition(explicit.password == "new input" && explicit.profile.pin == changedOrigin.pin)
+        precondition(explicit.profile.username == changedOrigin.username)
+        var sameOrigin = referenced
+        sameOrigin.server += "/new-group"
+        let retained = ProfileEditPolicy.prepare(sameOrigin, previous: referenced, password: "session input", edited: [])
+        precondition(retained.password == "session input" && retained.profile.pin == referenced.pin)
         let decoded = try JSONDecoder().decode(ProfileFile.self, from: data)
         precondition(decoded.schema == 2)
         let attributes = try FileManager.default.attributesOfItem(atPath: path.path)

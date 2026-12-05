@@ -1,6 +1,6 @@
 # macOS 与 Linux 桌面客户端
 
-macOS 0.2.0 支持 macOS 13+，同一应用包含 Apple Silicon 和 Intel；Linux 0.3.0 支持 Debian 13 / Ubuntu 26.04 的 amd64、arm64。Windows 0.9.0 支持 Windows 10/11，见[Windows 使用说明](CLIENT.md)。
+macOS 0.2.1 支持 macOS 13+，同一应用包含 Apple Silicon 和 Intel；Linux 0.3.0 支持 Debian 13 / Ubuntu 26.04 的 amd64、arm64。Windows 0.9.0 支持 Windows 10/11，见[Windows 使用说明](CLIENT.md)。
 
 | 平台 | 界面与隧道 | 认证与密码 | 安装包 |
 |---|---|---|---|
@@ -85,3 +85,7 @@ Windows 配置保存、导入、导出、删除和退出刷新在后台执行，
 macOS 与 iOS 共用诊断响应白名单和 1 秒超时。迟到、重复或跨连接代次的响应不会覆盖新会话报告；扩展无响应时仍保留已生成的客户端快照。
 
 Linux 的 PEM 证书导入使用 GIO TLS 后端，运行及测试环境须安装 `glib-networking`；DEB 将其列为显式依赖。仅安装 GTK/libnm 开发包的构建环境仍可能缺少此运行时组件。
+
+## macOS 0.2.1 配置编辑
+
+保存后不再把密码输入框中的旧值当作下次编辑的新密码。服务器来源（主机与端口）变化时，沿用的用户名、密码、指纹及钥匙串引用会清除，需明确输入新来源的凭据和指纹；本次编辑中主动输入的值会保留。同一来源下修改用户组路径不触发该清理。编辑意图只存在于内存，配置文件仍为 schema 2。

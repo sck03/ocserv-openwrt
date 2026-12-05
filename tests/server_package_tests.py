@@ -54,7 +54,7 @@ class ServerPackageTests(unittest.TestCase):
         startup.parent.mkdir(parents=True)
         shutil.copyfile(self.root / "server/openwrt/ocserv/files/ocserv.init", startup)
         (server_root / "usr/libexec").mkdir(parents=True)
-        for name in ('ocserv-render', 'ocserv-access'):
+        for name in ('ocserv-render', 'ocserv-access', 'ocserv-certcheck'):
             shutil.copyfile(self.root / "server/openwrt/ocserv/files" / name, server_root / "usr/libexec" / name)
         shutil.copytree(self.root / "server/openwrt/ocserv/files/lua", server_root / "usr/lib/lua/ocserv")
         ui = self.root / "server/openwrt/luci-app-ocserv-easy"

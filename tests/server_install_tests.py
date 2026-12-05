@@ -113,7 +113,7 @@ elif name=='uci':
         if os.environ.get('INSTALL_PENDING'): print('firewall.user.pending=1')
     elif args[0]=='get':
         if args[1].startswith('ocserv.'):
-            defaults={'zone':'ocvpn','ipaddr':'10.77.0.0','netmask':'255.255.255.0','port':'4443','proxy_arp':'0'}
+            defaults={'zone':'ocvpn','ipaddr':'10.77.0.0','netmask':'255.255.255.0','port':'10443','proxy_arp':'0'}
             print(defaults.get(args[1].split('.')[-1],''))
             sys.exit(0)
         key=args[1].removeprefix('firewall.')
@@ -233,7 +233,7 @@ with tempfile.TemporaryDirectory(prefix='lansyra-install-test-') as temporary:
     assert result.returncode == 0, result.stdout + result.stderr
     firewall = json.loads((root / 'etc/config/firewall').read_text())
     assert firewall['ocserv_vpn.name'] == 'ocvpn' and firewall['ocserv_vpn_nat.src_ip'] == '10.77.0.0/24'
-    assert firewall['ocserv_vpn_entry.dest_port'] == '4443'
+    assert firewall['ocserv_vpn_entry.dest_port'] == '10443'
     assert not (root / 'etc/ocserv/easy-install-pending').exists()
     assert len(list((root / 'root').glob('lansyra-before-install-*'))) == 1
     checks.append('fresh install prepares VPN forwarding and keeps OpenClash/DNS settings')

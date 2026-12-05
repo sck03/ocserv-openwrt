@@ -4,13 +4,15 @@
 
 ## 格式
 
+全新安装的服务端默认监听 TCP **10443**；UDP 启用且端口留空时跟随 TCP，因此有效默认同样为 **10443**。支持独立的自定义 TCP/UDP 端口。导出地址必须包含实际对外端口；HTTPS 地址省略端口仍按标准使用 443，不增加旧端口重定向或兼容层。
+
 UTF-8 文本，最大 128 KiB，只有一个 `[VPN]` 段。字段区分大小写，重复字段、未知字段、NUL 和其他配置段均拒绝。
 
 ```ini
 [VPN]
 Version=1
 Name=公司 VPN
-Server=https://vpn.example.com:4443
+Server=https://vpn.example.com:10443
 Protocol=anyconnect
 Trust=prompt
 ```

@@ -60,7 +60,7 @@ local function snapshot()
     logic.require(c:load("ocserv") and c:get("ocserv","config")=="ocserv","unknown_schema")
     local firewall_loaded=c:load("firewall") == true
     local users,dns,routes={},{},{}
-    c:foreach("ocserv","ocservusers",function(s) users[#users+1]={id=s[".name"],name=s.name,group=s.group,password=s.password,access=access.mode(s.access)} end)
+    c:foreach("ocserv","ocservusers",function(s) users[#users+1]={id=s[".name"],name=s.name,group=s.group,password=s.password,access=s.access or "direct"} end)
     c:foreach("ocserv","dns",function(s) dns[#dns+1]={id=s[".name"],ip=s.ip} end)
     c:foreach("ocserv","routes",function(s) routes[#routes+1]={id=s[".name"],ip=s.ip,netmask=s.netmask} end)
     local config=c:get_all("ocserv","config")

@@ -1,0 +1,189 @@
+{
+  "date": "2026-12-05",
+  "versions": {
+    "server": "1.6.0-r12",
+    "management": "0.14.2-r1",
+    "android": "0.4.2",
+    "macos": "0.2.1"
+  },
+  "scope": "Local Windows regressions; OpenWrt boundary simulated, certificates use real certtool/OpenSSL. Kotlin uses production data/collector/presentation and an isolated ThemeMode enum. No router or physical client modified.",
+  "local_suites": [
+    {
+      "suite": "build_config_tests",
+      "exit_code": 0,
+      "checks": 13,
+      "seconds": 0.25
+    },
+    {
+      "suite": "client_build_tests",
+      "exit_code": 0,
+      "checks": 13,
+      "seconds": 1.88
+    },
+    {
+      "suite": "mobile_build_tests",
+      "exit_code": 0,
+      "checks": 23,
+      "seconds": 2.95
+    },
+    {
+      "suite": "linux_source_tests",
+      "exit_code": 0,
+      "checks": 1,
+      "seconds": 0.33
+    },
+    {
+      "suite": "release_metadata_tests",
+      "exit_code": 0,
+      "checks": 6,
+      "seconds": 0.18
+    },
+    {
+      "suite": "cleanup_tests",
+      "exit_code": 0,
+      "checks": 15,
+      "seconds": 37.64
+    },
+    {
+      "suite": "server_integration",
+      "exit_code": 0,
+      "checks": 142,
+      "seconds": 15.26
+    },
+    {
+      "suite": "guard_integration",
+      "exit_code": 0,
+      "checks": 113,
+      "seconds": 0.94
+    },
+    {
+      "suite": "process_tests",
+      "exit_code": 0,
+      "checks": 20,
+      "seconds": 0.13
+    },
+    {
+      "suite": "occtl_runtime_tests",
+      "exit_code": 0,
+      "checks": 18,
+      "seconds": 4.44
+    },
+    {
+      "suite": "proxy_runtime_tests",
+      "exit_code": 0,
+      "checks": 22,
+      "seconds": 0.87
+    },
+    {
+      "suite": "account_access_tests",
+      "exit_code": 0,
+      "checks": 18,
+      "seconds": 1.46
+    },
+    {
+      "suite": "account_routes_tests",
+      "exit_code": 0,
+      "checks": 5,
+      "seconds": 0.28
+    },
+    {
+      "suite": "account_backend_tests",
+      "exit_code": 0,
+      "checks": 18,
+      "seconds": 0.84
+    },
+    {
+      "suite": "server_config_tests",
+      "exit_code": 0,
+      "checks": 7,
+      "seconds": 0.24
+    },
+    {
+      "suite": "server_controller_tests",
+      "exit_code": 0,
+      "checks": 20,
+      "seconds": 0.13
+    },
+    {
+      "suite": "server_operation_tests",
+      "exit_code": 0,
+      "checks": 11,
+      "seconds": 0.57
+    },
+    {
+      "suite": "certificate_material_tests",
+      "exit_code": 0,
+      "checks": 8,
+      "seconds": 1.39
+    },
+    {
+      "suite": "server_certificate_tests",
+      "exit_code": 0,
+      "checks": 18,
+      "seconds": 11.91
+    },
+    {
+      "suite": "server_maintenance_tests",
+      "exit_code": 0,
+      "checks": 4,
+      "seconds": 0.49
+    },
+    {
+      "suite": "server_package_tests",
+      "exit_code": 0,
+      "checks": 13,
+      "seconds": 9.24
+    },
+    {
+      "suite": "server_userfile_tests",
+      "exit_code": 0,
+      "checks": 2,
+      "seconds": 0.24
+    }
+  ],
+  "browser": {
+    "suites": [
+      {
+        "checks": 31,
+        "browser_errors": []
+      },
+      {
+        "checks": 20,
+        "browser_errors": []
+      },
+      {
+        "checks": 39,
+        "browser_errors": []
+      },
+      {
+        "checks": 8,
+        "browser_errors": []
+      },
+      {
+        "checks": 31,
+        "browser_errors": []
+      },
+      {
+        "checks": 31,
+        "browser_errors": []
+      }
+    ],
+    "total": 160
+  },
+  "android_junit": {
+    "passed": 20
+  },
+  "javascript": {
+    "windows_script": 42,
+    "operations": 6
+  },
+  "native": {
+    "route_coverage": 43,
+    "packet_validation": "passed"
+  },
+  "platform_limits": [
+    "One POSIX password-file test skipped on Windows",
+    "Apple, Linux and full Android production compilation validated separately in CI",
+    "No physical-device power, throughput or long-running benchmark"
+  ]
+}

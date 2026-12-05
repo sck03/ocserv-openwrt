@@ -11,7 +11,7 @@ public:
     }
 };
 int main() {
-    if (vpn::ui::profile_file_name(L"192.168.1.1:4443") != L"Lansyra-192.168.1.1_4443.vpn" ||
+    if (vpn::ui::profile_file_name(L"192.168.1.1:10443") != L"Lansyra-192.168.1.1_10443.vpn" ||
         vpn::ui::profile_file_name(L"\\\\server\\share").find(L'\\') != std::wstring::npos ||
         vpn::ui::profile_file_name(L"CON") != L"Lansyra-CON.vpn") throw std::runtime_error("unsafe export suggestion");
     Fixture window;

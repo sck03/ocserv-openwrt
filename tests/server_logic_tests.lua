@@ -70,7 +70,7 @@ test("revision consumes complete chunks, empty fields and binary separators",fun
     check(logic.revision("a","\0","bc")~=logic.revision("ab","\0","c"))
 end)
 test("URL validation blocks credentials and injection",function()
-    for _,s in ipairs({"https://vpn.example.com:4443","https://192.168.19.254:4443","https://[2001:db8::1]:443"}) do check(logic.url(s)) end
+    for _,s in ipairs({"https://vpn.example.com:10443","https://192.168.19.254:10443","https://[2001:db8::1]:443"}) do check(logic.url(s)) end
     for _,s in ipairs({"http://example.com","https://user:pass@example.com","https://example.com\nPassword=bad","https://example.com?secret","https://example.com:0","https://999.1.1.1","https://example.com\\bad","https://[:::1]"}) do check(not logic.url(s)) end
 end)
 test("IPv4 and IPv6 boundary validation",function()
@@ -83,7 +83,7 @@ end)
 test("compressed IPv6 rejects dangling colons in addresses and public URLs",function()
     for _,s in ipairs({"::1:",":1::","2001:db8::1:",":2001:db8::", "1:2:3:4:5:6:7:8::"}) do
         check(not logic.ipv6(s),s)
-        check(not logic.url("https://["..s.."]:4443"),s)
+        check(not logic.url("https://["..s.."]:10443"),s)
     end
     for _,s in ipairs({"::", "::1", "1::", "1::8", "1:2:3:4:5:6:7::"}) do check(logic.ipv6(s),s) end
 end)
@@ -174,7 +174,7 @@ test("invalid pool, DNS endpoint and routes rejected",function()
     local s=fixture_settings();s.ipaddr="10.77.0.1";expect("pool_not_network",function()logic.validate_settings(s)end)
     s=fixture_settings();s.netmask="255.0.255.0";expect("invalid_pool",function()logic.validate_settings(s)end)
     s=fixture_settings();s.dns={"vpn.example.com"};expect("invalid_dns",function()logic.validate_settings(s)end)
-    s=fixture_settings();s.easy_public_url="https://10.77.0.1:4443";expect("dns_is_endpoint",function()logic.validate_settings(s)end)
+    s=fixture_settings();s.easy_public_url="https://10.77.0.1:10443";expect("dns_is_endpoint",function()logic.validate_settings(s)end)
     s=fixture_settings();s.routes={"192.168.19.1/24"};expect("invalid_routes",function()logic.validate_settings(s)end)
 end)
 test("IPv6 DNS validates addresses rather than their textual spelling",function()
@@ -184,7 +184,7 @@ test("IPv6 DNS validates addresses rather than their textual spelling",function(
     end
     local s=fixture_settings(); s.dns={"2001:db8::53", "2001:0DB8:0:0:0:0:0:0053"}
     expect("duplicate_dns",function()logic.validate_settings(s)end)
-    s.dns={"2001:0DB8:0:0:0:0:0:0053"}; s.easy_public_url="https://[2001:db8::53]:4443"
+    s.dns={"2001:0DB8:0:0:0:0:0:0053"}; s.easy_public_url="https://[2001:db8::53]:10443"
     expect("dns_is_endpoint",function()logic.validate_settings(s)end)
 end)
 test("IPv6 pools and routes require aligned network prefixes",function()
@@ -847,7 +847,7 @@ test("all network changes retain a firewall recovery copy and roll back reload f
 end)
 test("public endpoint changes preserve live LAN sessions and network sections",function()
     reset();local settings=backend.data().settings;local before=clone(S.db)
-    settings.easy_public_url="https://[2001:db8::10]:4443"
+    settings.easy_public_url="https://[2001:db8::10]:10443"
     local result=request({action="settings",settings=settings})
     check(result.effect=="address_saved" and S.running and not contains_command("restart"))
     check(not contains_command("--test-config"),"address-only metadata does not need to reconfigure ocserv")
@@ -862,14 +862,14 @@ test("unchanged service settings avoid restarts and flash writes",function()
 end)
 test("client settings persist normalized LAN addresses and verification mode without changing the VPN",function()
     reset();local before=clone(S.db)
-    local result=request({action="client_profile",server="192.168.19.254:4443",cert_mode="profile"})
+    local result=request({action="client_profile",server="192.168.19.254:10443",cert_mode="profile"})
     check(result.effect=="profile_settings_saved" and S.running)
     local data=backend.data()
-    check(data.settings.easy_public_url=="https://192.168.19.254:4443" and data.client_profile.cert_mode=="profile")
+    check(data.settings.easy_public_url=="https://192.168.19.254:10443" and data.client_profile.cert_mode=="profile")
     check(not contains_command("restart") and not contains_command("--test-config"))
     for i=2,#before do check(serialize({before[i]})==serialize({S.db[i]})) end
     local raw=S.files["/etc/config/ocserv"]
-    check(request({action="client_profile",server="https://192.168.19.254:4443",cert_mode="profile"}).effect=="unchanged")
+    check(request({action="client_profile",server="https://192.168.19.254:10443",cert_mode="profile"}).effect=="unchanged")
     check(S.files["/etc/config/ocserv"]==raw)
     expect("invalid_cert_mode",function()request({action="client_profile",server="vpn.example.com",cert_mode="none"})end)
     expect("invalid_url",function()request({action="client_profile",server="http://vpn.example.com",cert_mode="pin"})end)
@@ -920,38 +920,39 @@ test("custom extra configuration is preserved and not silently overridden",funct
     check(result.effect=="restarted" and S.candidate:find("route-add-cmd = /bin/true",1,true))
 end)
 test("downloads include public CA only and reject private-key mixtures",function()
-    reset();local profile,name=backend.export("profile","https://vpn.example.com:4443")
-    check(name=="Lansyra.vpn" and profile:find("Server=https://vpn.example.com:4443",1,true))
+    reset();local profile,name=backend.export("profile","https://vpn.example.com:10443")
+    check(name=="Lansyra.vpn" and profile:find("Server=https://vpn.example.com:10443",1,true))
     check(not profile:find("Password",1,true) and not profile:find(old_hash,1,true))
     S.files["/etc/ocserv/ca.pem"]=S.files["/etc/ocserv/ca.pem"].."-----BEGIN PRIVATE KEY-----\n"
     expect("ca_unavailable",function()backend.export("ca","")end)
 end)
 test("address profiles work without a CA and normalize a LAN address",function()
     reset();S.files["/etc/ocserv/ca.pem"]=nil
-    local profile,name=backend.export("address","192.168.19.253:4443")
-    check(name=="Lansyra.vpn" and profile=="[VPN]\nVersion=1\nServer=https://192.168.19.253:4443\nProtocol=anyconnect\nTrust=prompt\n")
+    local profile,name=backend.export("address","192.168.19.253:10443")
+    check(name=="Lansyra.vpn" and profile=="[VPN]\nVersion=1\nServer=https://192.168.19.253:10443\nProtocol=anyconnect\nTrust=prompt\n")
 end)
 test("pinned profiles support a public hostname or IPv6 without the initial CA",function()
     reset();S.files["/etc/ocserv/ca.pem"]=nil
-    for _,url in ipairs({"vpn.example.com:4443","[2001:db8::1]:4443"}) do
+    for _,url in ipairs({"vpn.example.com:10443","[2001:db8::1]:10443"}) do
         local profile,name=backend.export("pin",url)
         check(name=="Lansyra.vpn" and profile=="[VPN]\nVersion=1\nServer=https://"..url.."\nProtocol=anyconnect\nTrust=pin\nServerPin="..test_pin.."\n")
         check(not profile:find("CABase64",1,true) and not profile:find(old_hash,1,true))
     end
-    check(contains_command("certtool --pubkey-info --load-certificate /etc/ocserv/server-cert.pem"))
+    check(contains_command("ocserv-certcheck /etc/ocserv/server-cert.pem /etc/ocserv/server-key.pem"))
 end)
 test("pin export uses the configured certificate and detects key rotation",function()
     reset();local c=cursor();c:set("ocserv","config","server_cert","/etc/ocserv/public-cert.pem");c:commit("ocserv")
-    S.certtool_output="Public Key PIN:\n\tpin-sha256:"..TEST_BASE64(string.rep("b",32)).."\n"
-    local profile=backend.export("pin","vpn.example.com:4443")
+    S.files["/etc/ocserv/public-cert.pem"]=S.files["/etc/ocserv/server-cert.pem"]
+    S.cert_pair_output="pin-sha256:"..TEST_BASE64(string.rep("b",32))
+    local profile=backend.export("pin","vpn.example.com:10443")
     check(profile:find(TEST_BASE64(string.rep("b",32)),1,true))
-    check(contains_command("--load-certificate /etc/ocserv/public-cert.pem"))
+    check(contains_command("ocserv-certcheck /etc/ocserv/public-cert.pem /etc/ocserv/server-key.pem"))
 end)
 test("failed or ambiguous certificate exports never fall back to unpinned profiles",function()
     reset();S.certtool_code=1
-    expect("pin_unavailable",function()backend.export("pin","vpn.example.com")end)
-    S.certtool_code=0;S.certtool_output="pin-sha256:truncated="
-    expect("pin_unavailable",function()backend.export("pin","vpn.example.com")end)
+    expect("certificate_pair_invalid",function()backend.export("pin","vpn.example.com")end)
+    S.certtool_code=0;S.cert_pair_output="pin-sha256:truncated="
+    expect("certificate_pair_invalid",function()backend.export("pin","vpn.example.com")end)
     reset();S.files["/etc/ocserv/ocserv.conf.local"]="server-cert = /etc/ocserv/another.pem\n"
     expect("pin_unavailable",function()backend.export("pin","vpn.example.com")end)
     reset();S.files["/etc/ocserv/ocserv.conf.local"]="[vhost:other.example.com]\n"
@@ -960,7 +961,7 @@ end)
 test("unavailable CA and pin cannot be persisted as export preferences",function()
     reset(); S.certtool_code=1; S.files["/etc/ocserv/ca.pem"]=nil
     local revision=backend.data().revision
-    for mode,code in pairs({pin="pin_unavailable",profile="ca_unavailable"}) do
+    for mode,code in pairs({pin="certificate_pair_invalid",profile="certificate_pair_invalid"}) do
         expect(code,function()request({action="client_profile",server="vpn.example.test",cert_mode=mode,platform="windows"})end)
         check(backend.data().revision==revision)
     end
@@ -1135,7 +1136,7 @@ test("a reachable DNS family is required before restarting",function()
     s.dns[2]=nil; s.ip6addr="fd77::/64"; logic.validate_settings(s)
 end)
 test("settings, saved profiles and one-off downloads agree on endpoint conflicts",function()
-    reset(); local original=backend.data(); local url="https://"..original.settings.dns[1]..":4443"
+    reset(); local original=backend.data(); local url="https://"..original.settings.dns[1]..":10443"
     expect("dns_is_endpoint",function()request({action="client_profile",platform="windows",server=url,cert_mode="address"})end)
     expect("dns_is_endpoint",function()backend.export("address",url,"windows")end)
     original.settings.easy_public_url=url
@@ -1244,8 +1245,8 @@ test("pin capability describes the same restrictions as the export operation",fu
     reset()
     S.files["/etc/ocserv/ocserv.conf.local"]="server-cert = /etc/ocserv/another.pem\n"
     local data=backend.client_status()
-    check(data.certificates_ready and not data.client_trust.pin.available)
-    check(data.client_trust.pin.error=="pin_unavailable" and data.client_trust.address.available)
+    check(not data.certificates_ready and not data.client_trust.pin.available)
+    check(data.client_trust.pin.error=="pin_unavailable" and not data.client_trust.address.available)
     expect("pin_unavailable",function()backend.export("pin","vpn.example.test","windows")end)
 end)
 test("failed trust probes recover immediately and basic reads spawn no certificate probes",function()
@@ -1254,7 +1255,7 @@ test("failed trust probes recover immediately and basic reads spawn no certifica
     S.certtool_code=0
     check(backend.client_status().client_trust.pin.available)
     S.commands={};backend.data()
-    check(not contains_command("certtool"))
+    check(not contains_command("certtool") and not contains_command("ocserv-certcheck"))
 end)
 test("unsupported configuration remains readable while optional trust reports its reason",function()
     for _,entry in ipairs({{"auth","radius","plain_auth_required"},{"proxy_arp","1","proxy_arp_managed"}}) do

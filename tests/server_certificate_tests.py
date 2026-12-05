@@ -34,7 +34,8 @@ config_get() {
 }
 network_get_ipaddr() { lan_address=192.168.19.253; }
 logger() { :; }
-'''+function.replace('/etc/ocserv',folder.as_posix())+'\n'
+'''+function.replace('/etc/ocserv',folder.as_posix()).replace('/usr/libexec/ocserv-certcheck',
+        'sh '+shlex.quote((ROOT/'server/openwrt/ocserv/files/ocserv-certcheck').as_posix()))+'\n'
         text+='TEST_CERTIFICATE='+shlex.quote(certificate.as_posix() if certificate else '')+'\n'
         text+='TEST_PRIVATE_KEY='+shlex.quote(private_key.as_posix() if private_key else '')+'\n'
         if fail_generation:text+='certtool() { return 1; }\n'
@@ -96,6 +97,28 @@ logger() { :; }
     checks.append('generation errors propagate from start_service conditional calls and remove temporary files')
     assert initialize(failed,conditional=True).returncode==0
     checks.append('a failed first generation can be retried from the same start_service path')
+    damaged=base/'damaged'
+    shutil.copytree(failed,damaged)
+    certificate=(damaged/'server-cert.pem').read_bytes()
+    (damaged/'server-key.pem').unlink()
+    assert initialize(damaged).returncode!=0 and not (damaged/'server-key.pem').exists()
+    assert (damaged/'server-cert.pem').read_bytes()==certificate
+    checks.append('an orphan server certificate fails without generating an unrelated replacement key')
+    shutil.copyfile(folder/'server-key.pem',damaged/'server-key.pem')
+    before={p.name:p.read_bytes() for p in damaged.glob('*.pem')}
+    assert initialize(damaged).returncode!=0
+    assert before=={p.name:p.read_bytes() for p in damaged.glob('*.pem')}
+    checks.append('a mismatched existing pair is rejected and preserved')
+    assert initialize(external,failed/'server-cert.pem',folder/'server-key.pem').returncode!=0
+    assert not external.exists()
+    checks.append('external mismatched certificates fail without bootstrap side effects')
+    (damaged/'server-cert.pem').unlink()
+    shutil.copyfile(folder/'ca.pem',damaged/'ca.pem')
+    assert initialize(damaged).returncode!=0 and not (damaged/'server-cert.pem').exists()
+    checks.append('a mismatched bootstrap CA cannot issue a server certificate')
+    shutil.copyfile(failed/'ca.pem',damaged/'ca.pem')
+    assert initialize(damaged).returncode==0
+    checks.append('a missing certificate can be issued with the existing key and matching CA')
 output=ROOT/'test-results/server-certificates.json'
 output.parent.mkdir(exist_ok=True)
 output.write_text(json.dumps({'passed':len(checks),'checks':checks,'boundary':'Real GnuTLS certtool/OpenSSL on '+os.name+'; temporary filesystem, not the N1. POSIX permissions are checked on Linux.'},indent=2)+'\n',encoding='utf-8')

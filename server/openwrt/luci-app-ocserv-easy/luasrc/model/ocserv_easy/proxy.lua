@@ -7,7 +7,6 @@ local run=require("ocserv.process").run
 local registry=require "ocserv.proxy_registry"
 local storage=require "ocserv.storage"
 local M={}
-M.names=registry.names
 function M.supports(name) local entry=registry.get(name); return entry and entry.adapter~=nil or false end
 function M.running(name)
     local entry=logic.require(registry.get(name),"guard_state_invalid")
@@ -25,7 +24,7 @@ function M.running(name)
 end
 function M.select(c)
     local selected
-    for _,name in ipairs(M.names()) do
+    for _,name in ipairs(registry.names()) do
         local entry=registry.get(name)
         local enabled=entry.option and c:get(name,"config",entry.option)=="1"
         if enabled or not entry.adapter and fs.access("/etc/init.d/"..name) and M.running(name) then

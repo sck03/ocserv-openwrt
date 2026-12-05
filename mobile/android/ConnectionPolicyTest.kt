@@ -14,11 +14,11 @@ class ConnectionPolicyTest {
         assertTrue(ConnectionPolicy.mainloopFailure(-5).contains("code -5"))
     }
     @Test fun preservesHostnameIpv6AndAuthenticationPath() {
-        assertEquals("https://vpn.example.com:4443/group?q=one%20two", ConnectionPolicy.serverUrl(" VPN.Example.COM:4443/group?q=one%20two "))
-        assertEquals("https://[2001:db8::1]:4443", ConnectionPolicy.serverUrl("[2001:DB8::1]:4443"))
+        assertEquals("https://vpn.example.com:10443/group?q=one%20two", ConnectionPolicy.serverUrl(" VPN.Example.COM:10443/group?q=one%20two "))
+        assertEquals("https://[2001:db8::1]:10443", ConnectionPolicy.serverUrl("[2001:DB8::1]:10443"))
         assertEquals("https://[::1]", ConnectionPolicy.serverUrl("https://[::1]:443"))
         assertEquals("https://xn--fsqu00a.xn--0zwm56d", ConnectionPolicy.serverUrl("例子.测试"))
-        assertEquals("https://192.168.19.253:4443", ConnectionPolicy.serverUrl("192.168.19.253:4443"))
+        assertEquals("https://192.168.19.253:10443", ConnectionPolicy.serverUrl("192.168.19.253:10443"))
     }
 
     @Test fun rejectsMalformedAddressesBeforeAuthentication() {

@@ -78,8 +78,8 @@ int main(int argc, char **argv) {
             }
             check(DeleteFileW(leased.c_str()), "released CA can be collected");
         }
-        check(normalize_gateway(L"192.168.19.253:4443", normalized, &origin) &&
-                  normalized == L"https://192.168.19.253:4443",
+        check(normalize_gateway(L"192.168.19.253:10443", normalized, &origin) &&
+                  normalized == L"https://192.168.19.253:10443",
               "plain gateway normalization");
         check(normalize_gateway(L"https://vpn.example.com/group", normalized, &origin) &&
                   origin == L"https://vpn.example.com:443",
@@ -88,10 +88,10 @@ int main(int argc, char **argv) {
                   !normalize_gateway(L"https://user:pass@vpn.example.com", normalized),
               "insecure gateway rejection");
         for (const auto &entry : std::vector<std::pair<std::wstring, std::wstring>>{
-                 {L"VPN.Example.COM:4443", L"https://vpn.example.com:4443"},
+                 {L"VPN.Example.COM:10443", L"https://vpn.example.com:10443"},
                  {L"https://vpn.example.com:443", L"https://vpn.example.com"},
-                 {L"例子.测试:4443", L"https://xn--fsqu00a.xn--0zwm56d:4443"},
-                 {L"[2001:db8::1]:4443", L"https://[2001:db8::1]:4443"},
+                 {L"例子.测试:10443", L"https://xn--fsqu00a.xn--0zwm56d:10443"},
+                 {L"[2001:db8::1]:10443", L"https://[2001:db8::1]:10443"},
                  {L"https://[::1]/group", L"https://[::1]/group"},
                  {L"vpn_host.lan", L"https://vpn_host.lan"},
                  {L"vpn.example.com.", L"https://vpn.example.com."},
@@ -215,7 +215,7 @@ int main(int argc, char **argv) {
               "fresh portable store defaults to Chinese");
         Profile first;
         first.name = L"测试网关";
-        first.gateway = L"127.0.0.1:4443";
+        first.gateway = L"127.0.0.1:10443";
         first.username = "fixture-user";
         first.password = "Synthetic fixture password";
         first.batch_mode = true;
@@ -292,7 +292,7 @@ int main(int argc, char **argv) {
         ProfileStore imported(root / L"imported");
         Profile imported_profile;
         check(imported.import_connection(root / L"fixture.vpn", imported_profile, error) &&
-                  imported_profile.gateway == L"https://127.0.0.1:4443",
+                  imported_profile.gateway == L"https://127.0.0.1:10443",
               "public vpn import");
         ProfileStore concurrent(root / L"concurrent-import");
         Profile base;

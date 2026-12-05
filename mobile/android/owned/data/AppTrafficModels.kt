@@ -10,6 +10,7 @@ data class AppTrafficEntry(
     val totalBytes: Long = 0, val rxRate: Long = 0, val txRate: Long = 0,
     val totalRate: Long = 0, val trafficSharePercent: Float = 0f,
     val firstSeenTime: Long = 0, val lastActiveTime: Long = 0, val isActive: Boolean = false,
+    val packageNames: List<String> = listOf(packageName),
 )
 
 @Immutable

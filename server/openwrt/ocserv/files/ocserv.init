@@ -19,13 +19,19 @@ initcerts() (
 	config_get private_key config server_key "/etc/ocserv/server-key.pem"
 	if [ "$certificate" != /etc/ocserv/server-cert.pem ] || [ "$private_key" != /etc/ocserv/server-key.pem ]; then
 		# ACME/external certificates do not depend on the bootstrap CA or its key.
-		[ -s "$certificate" ] && [ -s "$private_key" ] && exit 0
-		logger -t ocserv 'The configured server certificate or private key is missing or empty'
+		/usr/libexec/ocserv-certcheck "$certificate" "$private_key" >/dev/null && exit 0
+		logger -t ocserv 'The configured server certificate/key is missing, invalid or mismatched; supplied material was preserved'
 		exit 1
 	fi
 	command -v certtool >/dev/null 2>&1 || { logger -t ocserv 'certtool is missing'; exit 1; }
 	mkdir -p /etc/ocserv/pki && chmod 700 /etc/ocserv/pki || exit 1
-	if [ -s /etc/ocserv/server-key.pem ] && [ -s /etc/ocserv/server-cert.pem ]; then
+	if [ -e /etc/ocserv/server-cert.pem ]; then
+		# Never replace a missing key behind an existing certificate: doing so
+		# silently rotates the public pin and leaves an unusable pair.
+		/usr/libexec/ocserv-certcheck "$certificate" "$private_key" >/dev/null || {
+			logger -t ocserv 'Existing server certificate/key is incomplete, invalid or mismatched; restore matching material'
+			exit 1
+		}
 		chmod 600 /etc/ocserv/server-key.pem || exit 1
 		[ ! -f /etc/ocserv/ca-key.pem ] || chmod 600 /etc/ocserv/ca-key.pem || exit 1
 		exit 0
@@ -57,6 +63,10 @@ initcerts() (
 			--load-privkey /etc/ocserv/ca-key.pem --outfile "$workspace/ca.pem"
 		mv "$workspace/ca.pem" /etc/ocserv/ca.pem || exit 1
 	fi
+	/usr/libexec/ocserv-certcheck /etc/ocserv/ca.pem /etc/ocserv/ca-key.pem >/dev/null || {
+		logger -t ocserv 'Bootstrap CA certificate/key is invalid or mismatched; existing material was preserved'
+		exit 1
+	}
 	if [ ! -s /etc/ocserv/server-key.pem ]; then
 		generate --bits 3072 --generate-privkey --outfile "$workspace/server-key.pem"
 		mv "$workspace/server-key.pem" /etc/ocserv/server-key.pem || exit 1
@@ -67,6 +77,7 @@ initcerts() (
 		generate --template "$workspace/server.tmpl" --generate-certificate \
 			--load-privkey /etc/ocserv/server-key.pem --load-ca-certificate /etc/ocserv/ca.pem \
 			--load-ca-privkey /etc/ocserv/ca-key.pem --outfile "$workspace/server-cert.pem"
+		/usr/libexec/ocserv-certcheck "$workspace/server-cert.pem" /etc/ocserv/server-key.pem >/dev/null || exit 1
 		mv "$workspace/server-cert.pem" /etc/ocserv/server-cert.pem || exit 1
 	fi
 	chmod 600 /etc/ocserv/ca-key.pem /etc/ocserv/server-key.pem

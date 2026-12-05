@@ -22,7 +22,7 @@ with sync_playwright() as pw:
     page.goto(args.url, wait_until='networkidle')
     expect(page.get_by_role('tab')).to_have_count(5)
     for tab, field, value in (('服务设置', '服务端口（TCP）', '5555'),
-                              ('客户端配置', '客户端实际连接的服务器地址', 'unsaved.example.com:4443')):
+                              ('客户端配置', '客户端实际连接的服务器地址', 'unsaved.example.com:10443')):
         current = page.get_by_role('tab', name=tab, exact=True)
         current.click()
         page.get_by_label(field, exact=True).fill(value)
@@ -77,11 +77,11 @@ with sync_playwright() as pw:
 
     # Rejected saves retain the form, values and original disabled constraints.
     page.get_by_role('tab', name='客户端配置', exact=True).click()
-    page.get_by_label('客户端实际连接的服务器地址', exact=True).fill('retry.example.com:4443')
+    page.get_by_label('客户端实际连接的服务器地址', exact=True).fill('retry.example.com:10443')
     page.route('**/easy/action', lambda route: route.fulfill(status=409, json={'ok': False, 'error': 'stale_revision'}))
     page.get_by_role('button', name='保存客户端设置', exact=True).click()
     expect(page.locator('#ocserv-easy > .easy-notice.error')).to_contain_text('配置已被其他页面修改')
-    expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_have_value('retry.example.com:4443')
+    expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_have_value('retry.example.com:10443')
     expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_be_enabled()
     page.unroute('**/easy/action')
     checks.append('a rejected save restores editable controls and preserves entered values')

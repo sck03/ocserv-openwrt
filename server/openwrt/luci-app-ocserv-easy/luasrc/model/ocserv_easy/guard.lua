@@ -96,15 +96,15 @@ local function detect(c,admin)
     for _,name in ipairs({"shortcut_fe","shortcut_fe_ipv6","fast_classifier","sfe"}) do
         logic.require(not fs.stat("/sys/module/"..name),"guard_extra_offload")
     end
-    local pool=c:get("ocserv","config","ipaddr") or "10.77.0.0"
-    if pool=="" then pool="10.77.0.0" end
-    local bits=logic.prefix(c:get("ocserv","config","netmask") or "255.255.255.0")
+    local pool=c:get("ocserv","config","ipaddr") or logic.defaults.ipaddr
+    if pool=="" then pool=logic.defaults.ipaddr end
+    local bits=logic.prefix(c:get("ocserv","config","netmask") or logic.defaults.netmask)
     local poolnum=logic.ipv4(pool)
     logic.require(poolnum and poolnum>0 and poolnum<3758096384 and math.floor(poolnum/16777216)~=127 and bits and bits>=8 and bits<=30,"invalid_pool")
     local pool_size=2^(32-bits)
     logic.require(poolnum%pool_size==0,"pool_not_network")
     logic.require(poolnum+pool_size-1<network or poolnum>network+size-1,"guard_pool_overlap")
-    local port=tonumber(c:get("ocserv","config","port") or "4443")
+    local port=tonumber(c:get("ocserv","config","port") or logic.defaults.port)
     -- The LuCI UCI bridge returns false, error for an absent option. Do not
     -- pass the error string as tonumber()'s optional numeric-base argument.
     local udp=tonumber((c:get("ocserv","config","udp_port"))) or port

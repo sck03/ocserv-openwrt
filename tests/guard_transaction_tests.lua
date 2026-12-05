@@ -146,8 +146,8 @@ test("IPv6 VPN entry retains isolation and restores a prior IPv4 listener",funct
     check(not S.cfg.ocserv.config.ip6addr)
     local entry=S.cfg.firewall.lansyra_ocserv_entry6
     check(entry.src=="lan" and entry.family=="ipv6" and not entry.dest and entry.target=="ACCEPT")
-    check(entry.proto=="tcp" and entry.dest_port=="4443")
-    check(S.cfg.firewall.lansyra_ocserv_udp.proto=="udp" and S.cfg.firewall.lansyra_ocserv_udp.dest_port=="4443")
+    check(entry.proto=="tcp" and entry.dest_port=="10443")
+    check(S.cfg.firewall.lansyra_ocserv_udp.proto=="udp" and S.cfg.firewall.lansyra_ocserv_udp.dest_port=="10443")
     check(not S.files["/etc/ocserv/ocserv.conf.local"]:find("listen-host",1,true))
     check(not S.files["/etc/ocserv/ocserv.conf.local"]:find("0.0.0.0/0",1,true))
     check(S.files[root.."guard.nft"]:find("VPN IPv6 disabled",1,true))

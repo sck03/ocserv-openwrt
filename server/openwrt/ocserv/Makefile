@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ocserv
 PKG_VERSION:=1.6.0
-PKG_RELEASE:=11
+PKG_RELEASE:=12
 PKG_BUILD_PARALLEL:=1
 PKG_BUILD_FLAGS:=no-mips16
 
@@ -91,6 +91,7 @@ define Package/ocserv/install
 	$(INSTALL_DIR) $(1)/usr/libexec
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/libexec/ocserv-fw $(1)/usr/libexec/
 	$(INSTALL_BIN) ./files/ocserv-render $(1)/usr/libexec/
+	$(INSTALL_BIN) ./files/ocserv-certcheck $(1)/usr/libexec/
 	$(INSTALL_BIN) ./files/ocserv-access $(1)/usr/libexec/
 	$(INSTALL_DIR) $(1)/usr/lib/lua/ocserv
 	$(INSTALL_DATA) ./files/lua/*.lua $(1)/usr/lib/lua/ocserv/

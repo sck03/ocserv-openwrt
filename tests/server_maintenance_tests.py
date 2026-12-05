@@ -37,23 +37,23 @@ class MaintenanceTests(unittest.TestCase):
                          {'ocserv_vpn', 'ocserv_vpn_to_lan', 'ocserv_vpn_nat', 'ocserv_vpn_entry', 'ocserv_vpn_entry_udp', 'ocserv_account_policy'})
 
     def test_candidate_contains_correct_pool_ports_and_device_list(self):
-        commands = self.network(['create', '10.77.0.0', '255.255.255.0', '4443', '8443'])
+        commands = self.network(['create', '10.77.0.0', '255.255.255.0', '10443', '8443'])
         self.assertIn("set firewall.ocserv_vpn_nat.src_ip='10.77.0.0/24'", commands)
-        self.assertIn("set firewall.ocserv_vpn_entry.dest_port='4443'", commands)
+        self.assertIn("set firewall.ocserv_vpn_entry.dest_port='10443'", commands)
         self.assertIn("set firewall.ocserv_vpn_entry.proto='tcp'", commands)
         self.assertIn("set firewall.ocserv_vpn_entry_udp.dest_port='8443'", commands)
         self.assertIn("set firewall.ocserv_vpn_entry_udp.proto='udp'", commands)
         self.assertIn("add_list firewall.ocserv_vpn.device='vpns+'", commands)
         self.assertEqual(commands[-1], 'commit firewall')
         self.assertEqual(sum(line.startswith('set firewall.') and line.endswith('=zone') for line in commands), 1)
-        same_port = self.network(['create', '10.77.0.0', '255.255.255.0', '4443', '4443'])
-        self.assertIn("set firewall.ocserv_vpn_entry.dest_port='4443'", same_port)
+        same_port = self.network(['create', '10.77.0.0', '255.255.255.0', '10443', '10443'])
+        self.assertIn("set firewall.ocserv_vpn_entry.dest_port='10443'", same_port)
 
     def test_invalid_network_and_ports_never_get_default_rules(self):
-        for args in (['create', '10.77.0.0', '255.0.255.0', '4443', '4443'],
-                     ['create', '10.77.0.999', '255.255.255.0', '4443', '4443'],
-                     ['create', '10.77.0.0', '255.255.255.0', '0', '4443'],
-                     ['create', '10.77.0.0', '255.255.255.0', '4443', "4443';bad"], ['unknown']):
+        for args in (['create', '10.77.0.0', '255.0.255.0', '10443', '10443'],
+                     ['create', '10.77.0.999', '255.255.255.0', '10443', '10443'],
+                     ['create', '10.77.0.0', '255.255.255.0', '0', '10443'],
+                     ['create', '10.77.0.0', '255.255.255.0', '10443', "10443';bad"], ['unknown']):
             with self.subTest(args=args), self.assertRaises(LuaError): self.network(args)
 
     def test_bounded_entry_preserves_arguments_output_and_exit_status(self):

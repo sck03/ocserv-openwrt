@@ -18,6 +18,10 @@ end
 function M.open(root)
     local store={}
     local dirty=root.."/owners-dirty"
+    local count_path=root.."/session-count"
+    local raw_count=storage.read(count_path,16)
+    local count=raw_count and tonumber(raw_count:match("^(%d+)\n$"))
+    if count and count>M.limit then count=nil end
     function store.get(id)
         logic.require(valid_id(id),"access_state_invalid")
         local raw=storage.read(root.."/"..id..".session",512)
@@ -55,9 +59,12 @@ function M.open(root)
         if raw then storage.atomic(root.."/"..file,raw)
         else storage.remove(root.."/"..file) end
     end
-    if storage.read(dirty,16) then
+    if not count or storage.read(dirty,16) then
+        storage.atomic(dirty,"1\n")
         local groups={}
+        count=0
         for _,record in ipairs(store.all()) do
+            count=count+1
             local key=binding(record)
             groups[key]=groups[key] or {}
             groups[key][record.id]=true
@@ -67,15 +74,12 @@ function M.open(root)
             if index_file(file) and not groups[file] then storage.remove(root.."/"..file) end
         end
         for file,ids in pairs(groups) do save(file,ids) end
+        storage.atomic(count_path,tostring(count).."\n")
         storage.remove(dirty)
     end
     function store.add(record)
         logic.require(not store.get(record.id),"access_state_invalid")
-        local count=0
-        for file in fs.dir(root) do
-            if file:match("^%d+%.session$") then count=count+1 end
-            logic.require(count<M.limit,"access_state_invalid")
-        end
+        logic.require(count<M.limit,"access_state_invalid")
         local file=binding(record)
         local ids=owners(file)
         logic.require(not ids[record.id],"access_state_invalid")
@@ -83,10 +87,13 @@ function M.open(root)
         storage.atomic(dirty,"1\n")
         storage.atomic(root.."/"..record.id..".session",record.name.." "..record.index.." "..record.address.." "..record.mode.."\n")
         save(file,ids)
+        count=count+1
+        storage.atomic(count_path,tostring(count).."\n")
         storage.remove(dirty)
     end
     function store.remove(records,apply)
         if #records==0 then return end
+        logic.require(count>=#records,"access_state_invalid")
         local groups,bindings={},{}
         for _,record in ipairs(records) do
             local file=binding(record)
@@ -104,6 +111,8 @@ function M.open(root)
         storage.atomic(dirty,"1\n")
         for _,record in ipairs(records) do storage.remove(root.."/"..record.id..".session") end
         for file,ids in pairs(groups) do save(file,ids) end
+        count=count-#records
+        storage.atomic(count_path,tostring(count).."\n")
         storage.remove(dirty)
     end
     function store.clear()
@@ -111,6 +120,8 @@ function M.open(root)
         for file in fs.dir(root) do
             if file:match("^%d+%.session$") or index_file(file) then storage.remove(root.."/"..file) end
         end
+        count=0
+        storage.atomic(count_path,"0\n")
         storage.remove(dirty)
     end
     return store

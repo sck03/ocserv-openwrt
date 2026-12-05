@@ -41,7 +41,7 @@ def response(label, peer):
 
 
 def serve(role):
-    ports = ({22: "ssh", 443: "luci", 4443: "ocserv", 53: "dns",
+    ports = ({22: "ssh", 443: "luci", 10443: "ocserv", 53: "dns",
               7890: "http-proxy", 7892: "redirect", 9090: "controller",
               23456: "custom-proxy"} if role == "router" else {9099: "upstream"})
     sockets = []
@@ -144,7 +144,7 @@ class GuardTests(unittest.TestCase):
         cls.rules_directory = tempfile.TemporaryDirectory(prefix="lansyra-guard-test-")
         cls.addClassCleanup(cls.rules_directory.cleanup)
         substitutions = {"LAN_DEVICE":"br-lan", "LAN_ADDRESS":"192.168.19.254", "ADMIN_ADDRESS":"192.168.19.2",
-                         "VPN_POOL":"10.77.0.0/24", "VPN_DNS":"10.77.0.1", "VPN_TCP_PORT":"4443", "VPN_UDP_PORT":"4443",
+                         "VPN_POOL":"10.77.0.0/24", "VPN_DNS":"10.77.0.1", "VPN_TCP_PORT":"10443", "VPN_UDP_PORT":"10443",
                          "ADMIN_PORTS":"22, 80, 443", "UDP_PREFIX":"", "VPN_LOCAL_PREFIX":""}
         # Reject newly introduced placeholders here instead of loading an
         # incomplete template and failing every unrelated network assertion.
@@ -261,12 +261,12 @@ table inet simulated_openclash {
     def test_lan_can_reach_vpn_entry_tcp_and_udp(self):
         for protocol in ("tcp", "udp"):
             with self.subTest(protocol=protocol):
-                self.allowed("lan", "192.168.19.254", 4443, "ocserv", protocol)
+                self.allowed("lan", "192.168.19.254", 10443, "ocserv", protocol)
 
     def test_ipv6_vpn_entry_works_without_enabling_tunnel_ipv6(self):
         for protocol in ("tcp", "udp"):
             with self.subTest(protocol=protocol):
-                self.allowed("lan", "2001:db8:19::254", 4443, "ocserv", protocol)
+                self.allowed("lan", "2001:db8:19::254", 10443, "ocserv", protocol)
         self.denied("vpn", "2001:db8:2::10", 9099)
         self.assertGreater(self.counter("VPN IPv6 disabled"), 0)
 
@@ -277,7 +277,7 @@ table inet simulated_openclash {
                              ("2001:db8:19::254", "2001:db8:2::10")):
             for protocol in ("tcp", "udp"):
                 with self.subTest(host=host, protocol=protocol):
-                    self.allowed("upstream", host, 4443, "ocserv", protocol, source)
+                    self.allowed("upstream", host, 10443, "ocserv", protocol, source)
                     self.denied("upstream", host, 443, protocol, source)
                     self.denied("upstream", host, 7890, protocol, source)
 
@@ -310,7 +310,7 @@ table inet simulated_openclash {
         self.denied("lan", "10.77.0.1", 53, "udp")
 
     def test_lan_forged_vpn_source_is_rejected_before_conntrack(self):
-        self.denied("lan", "192.168.19.254", 4443, source="10.77.0.99")
+        self.denied("lan", "192.168.19.254", 10443, source="10.77.0.99")
         self.assertGreater(self.counter("LAN forged VPN source"), 0)
 
     def test_vpn_dns_tcp_and_udp_work(self):

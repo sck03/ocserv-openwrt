@@ -79,13 +79,19 @@ class ConfigTests(unittest.TestCase):
     def test_shipped_ipv4_defaults_match_luci(self):
         actual, = self.startup([self.defaults])
         self.assertEqual(directives(actual), directives(self.render(self.defaults)))
-        for value in ("ipv4-network = 10.77.0.0", "ipv4-netmask = 255.255.255.0", "dns = 1.1.1.1", "tcp-port = 4443", "udp-port = 4443"):
+        for value in ("ipv4-network = 10.77.0.0", "ipv4-netmask = 255.255.255.0", "dns = 1.1.1.1", "tcp-port = 10443", "udp-port = 10443"):
             self.assertIn(value, directives(actual))
         self.assertFalse(any(line.startswith(("ipv6-network", "listen-host =")) for line in directives(actual)))
 
     def test_public_address_does_not_change_lan_configuration(self):
+        self.assertEqual(directives(self.render({})), directives(self.render(self.defaults)))
+        for key, value in self.defaults.items():
+            if key in self.logic.defaults:
+                self.assertEqual(value, self.logic.defaults[key], key)
+        self.assertIn('udp-port = 24443', directives(self.render({'port': '18443', 'udp_port': '24443'})))
+        self.assertIn('udp-port = 18443', directives(self.render({'port': '18443', 'udp_port': ''})))
         baseline = self.render(self.defaults)
-        for endpoint in ("https://192.168.19.253:4443", "https://vpn.example.com:4443", "https://[2001:db8::10]:4443"):
+        for endpoint in ("https://192.168.19.253:10443", "https://vpn.example.com:10443", "https://[2001:db8::10]:10443"):
             config = dict(self.defaults, easy_public_url=endpoint)
             self.assertEqual(self.render(config), baseline)
             self.assertEqual(directives(self.startup([config])[0]), directives(baseline))

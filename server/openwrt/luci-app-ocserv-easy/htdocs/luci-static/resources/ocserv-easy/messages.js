@@ -277,17 +277,18 @@
         "Use an IPv6 address/prefix with a prefix length of 16–112.",
       ),
       invalid_url: t(
-        "请输入完整的 HTTPS 地址，例如 https://vpn.example.com:4443。",
-        "Enter a complete HTTPS address, such as https://vpn.example.com:4443.",
+        "请输入完整的 HTTPS 地址，例如 https://vpn.example.com:10443。",
+        "Enter a complete HTTPS address, such as https://vpn.example.com:10443.",
       ),
       invalid_cert_mode: t(
         "证书验证方式无效，请重新选择。",
         "Choose a valid certificate verification method.",
       ),
       certificate_init_failed: t(
-        "证书初始化失败，请查看系统 ocserv 日志；检查 certtool、剩余空间及自定义证书路径。",
-        "Certificate initialization failed. Check the ocserv system log, certtool, free space and custom certificate paths.",
+        "证书初始化失败，请查看系统 ocserv 日志。已有证书和私钥必须配对；材料损坏或缺失时请恢复匹配文件，再检查 certtool、空间及路径。",
+        "Certificate initialization failed. Check the ocserv log. Restore matching certificate/key files if incomplete or invalid, then check certtool, free space and paths.",
       ),
+      certificate_pair_invalid: t("服务端证书或私钥缺失、无效或不匹配。已有材料已保留，请恢复匹配文件后刷新。", "The server certificate/key is missing, invalid or mismatched. Existing files were preserved; restore a matching pair and refresh."),
       invalid_domain: t("默认域名格式无效。", "The default domain is invalid."),
       invalid_port: t(
         "端口范围为 1–65535。",

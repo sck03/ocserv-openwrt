@@ -27,6 +27,22 @@ struct VPNProfile: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+enum ProfileEditField { case username, password, pin }
+
+// Editor intent is transient. Secrets and trust inherited from a saved origin
+// cannot follow a changed server unless the user explicitly entered them.
+enum ProfileEditPolicy {
+    static func prepare(_ candidate: VPNProfile, previous: VPNProfile?, password: String,
+                        edited: Set<ProfileEditField>) -> (profile: VPNProfile, password: String) {
+        guard let previous, previous.origin != candidate.origin else { return (candidate, password) }
+        var profile = candidate
+        if !edited.contains(.username) { profile.username = "" }
+        if !edited.contains(.pin) { profile.pin = "" }
+        profile.credentialReference = ""
+        return (profile, edited.contains(.password) ? password : "")
+    }
+}
+
 // All synchronous filesystem and Keychain work is serialized off MainActor.
 // The UI submits value snapshots; this actor never owns view or tunnel state.
 actor ProfileRepository {

@@ -6,8 +6,8 @@ local function clone(value)
     local out={}; for k,v in pairs(value) do out[k]=clone(v) end; return out
 end
 local function fixture_settings()
-    return {port="4443",udp_port="",max_clients="16",max_same="1",dpd="60",udp="1",compression="0",cisco_compat="1",predictable_ips="1",
-        ipaddr="10.77.0.0",netmask="24",ip6addr="",default_domain="",easy_public_url="https://vpn.example.com:4443",dns={"10.77.0.1"},route_mode="split",routes={"192.168.19.0/24"}}
+    return {port="10443",udp_port="",max_clients="16",max_same="1",dpd="60",udp="1",compression="0",cisco_compat="1",predictable_ips="1",
+        ipaddr="10.77.0.0",netmask="24",ip6addr="",default_domain="",easy_public_url="https://vpn.example.com:10443",dns={"10.77.0.1"},route_mode="split",routes={"192.168.19.0/24"}}
 end
 local old_hash="$6$existingSalt$"..string.rep("a",86)
 local test_pin="pin-sha256:"..TEST_BASE64(string.rep("a",32))
@@ -41,8 +41,8 @@ local function reset()
         ocserv_vpn={ [".name"]="ocserv_vpn", [".type"]="zone", name="ocvpn", device={"vpns+"}, input="ACCEPT", output="ACCEPT", forward="REJECT", mtu_fix="1" },
         ocserv_vpn_to_lan={ [".name"]="ocserv_vpn_to_lan", [".type"]="forwarding", src="ocvpn", dest="lan" },
         ocserv_vpn_nat={ [".name"]="ocserv_vpn_nat", [".type"]="nat", name="ocserv VPN source NAT", src="lan", src_ip="10.77.0.0/24", proto="all", family="ipv4", target="MASQUERADE" },
-        ocserv_vpn_entry={ [".name"]="ocserv_vpn_entry", [".type"]="rule", name="Allow ocserv from LAN", src="lan", proto="tcp", dest_port="4443", target="ACCEPT" },
-        ocserv_vpn_entry_udp={ [".name"]="ocserv_vpn_entry_udp", [".type"]="rule", name="Allow ocserv UDP from LAN", src="lan", proto="udp", dest_port="4443", target="ACCEPT" }
+        ocserv_vpn_entry={ [".name"]="ocserv_vpn_entry", [".type"]="rule", name="Allow ocserv from LAN", src="lan", proto="tcp", dest_port="10443", target="ACCEPT" },
+        ocserv_vpn_entry_udp={ [".name"]="ocserv_vpn_entry_udp", [".type"]="rule", name="Allow ocserv UDP from LAN", src="lan", proto="udp", dest_port="10443", target="ACCEPT" }
     }
     S.files["/etc/config/ocserv"]=serialize(S.db);S.history[S.files["/etc/config/ocserv"]]=clone(S.db)
     S.files["/etc/config/firewall"]=serialize(S.firewall);S.history[S.files["/etc/config/firewall"]]=clone(S.firewall)
@@ -173,6 +173,9 @@ end
 local function run(argv,timeout,consume)
     local command=table.concat(argv," ");S.commands[#S.commands+1]=command
     if command==S.fail_command then S.fail_command=nil;return 1,"fixture failure" end
+    if argv[1]=="/usr/libexec/ocserv-certcheck" then
+        return S.cert_pair_code or S.certtool_code or 0,(S.cert_pair_output or test_pin).."\n"
+    end
     if argv[1]=="/usr/bin/certtool" then
         if argv[2]=="--verify" then return S.ca_verify_code or S.certtool_code or 0,"fixture verification" end
         return S.certtool_code or 0,S.certtool_output or ("Public Key PIN:\n\t"..test_pin.."\n")

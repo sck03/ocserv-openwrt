@@ -23,10 +23,10 @@ try:
     names = [result[i] for i in range(1, len(result)+1)]
     fixture = lua.globals().TEST_PREVIEW
     fixture.reset()
-    fixture.state().certtool_output = 'pin-sha256:' + base64.b64encode(bytes(32)).decode()
+    fixture.state().cert_pair_output = 'pin-sha256:' + base64.b64encode(bytes(32)).decode()
     corpus = ROOT / 'client/tests/public-profiles'
     for mode, name in [('pin', 'pinned'), ('address', 'prompt')]:
-        profile, _ = fixture.backend.export(mode, 'vpn.example.test:4443', 'windows')
+        profile, _ = fixture.backend.export(mode, 'vpn.example.test:10443', 'windows')
         assert profile.encode() == (corpus / f'{name}.vpn.fixture').read_bytes(), name
         names.append(f'{name} export matches shared public profile bytes')
 except Exception as error:

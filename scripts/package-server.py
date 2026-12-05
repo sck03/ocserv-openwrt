@@ -68,7 +68,7 @@ def main():
         if sha256(server_root / "etc/init.d/ocserv") != sha256(ROOT / "server/openwrt/ocserv/files/ocserv.init"):
             raise RuntimeError("The staged ocserv startup/certificate script is stale")
         service_source = ROOT / "server/openwrt/ocserv/files"
-        for executable in ("ocserv-render", "ocserv-access"):
+        for executable in ("ocserv-render", "ocserv-access", "ocserv-certcheck"):
             if sha256(server_root / "usr/libexec" / executable) != sha256(service_source / executable):
                 raise RuntimeError("Stale runtime executable: " + executable)
         for module in (service_source / "lua").glob("*.lua"):

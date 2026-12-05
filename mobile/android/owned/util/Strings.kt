@@ -221,11 +221,11 @@ object Strings {
     fun trafficTotal(lang: AppLanguage): String = if (isChinese(lang)) "累计流量" else
         if (isRtl(lang)) "مجموع مصرف" else "Total Traffic"
 
-    fun trafficActiveApps(lang: AppLanguage, count: Int): String = if (isChinese(lang)) "$count 个活跃应用" else
-        if (isRtl(lang)) "$count برنامه در حال تبادل داده" else "$count active"
+    fun trafficActiveApps(lang: AppLanguage, count: Int): String = if (isChinese(lang)) "$count 个活跃统计组" else
+        if (isRtl(lang)) "$count گروه فعال" else "$count active groups"
 
-    fun trafficTotalApps(lang: AppLanguage, count: Int): String = if (isChinese(lang)) "$count 个应用" else
-        if (isRtl(lang)) "$count برنامه مانیتور شده" else "$count monitored apps"
+    fun trafficTotalApps(lang: AppLanguage, count: Int): String = if (isChinese(lang)) "$count 个统计组" else
+        if (isRtl(lang)) "$count گروه پایش‌شده" else "$count monitored groups"
 
     fun trafficFilterAll(lang: AppLanguage): String = if (isChinese(lang)) "全部" else
         if (isRtl(lang)) "همه" else "All"
@@ -269,11 +269,19 @@ object Strings {
     fun trafficSearchPlaceholder(lang: AppLanguage): String = if (isChinese(lang)) "搜索应用名称或包名" else
         if (isRtl(lang)) "جستجوی برنامه یا نام پکیج…" else "Search apps or packages…"
 
+
+    fun trafficSharedUid(lang: AppLanguage, count: Int): String = if (isChinese(lang)) "$count 个应用共享统计" else
+        if (isRtl(lang)) "$count برنامه با آمار مشترک" else "$count apps · shared counters"
+
+    fun trafficScope(lang: AppLanguage): String = if (isChinese(lang)) "共享 UID 的应用合并统计，无法区分各应用流量。路由标签依据已保存设置，修改后需重新连接生效。" else
+        if (isRtl(lang)) "برنامه‌های دارای UID مشترک یک آمار دارند. برچسب مسیر بر اساس تنظیمات ذخیره‌شده است؛ تغییرات پس از اتصال مجدد اعمال می‌شوند." else
+            "Apps sharing a UID share one counter. Route labels reflect saved settings; reconnect to apply changes."
+
     fun trafficVpnRouted(lang: AppLanguage): String = if (isChinese(lang)) "配置为 VPN" else
-        if (isRtl(lang)) "تونل ${ltr("VPN")}" else "VPN Tunnel"
+        if (isRtl(lang)) "تنظیم برای ${ltr("VPN")}" else "Configured for VPN"
 
     fun trafficBypassed(lang: AppLanguage): String = if (isChinese(lang)) "配置为绕过" else
-        if (isRtl(lang)) "مستثنی از تونل" else "Bypassed"
+        if (isRtl(lang)) "تنظیم برای دور زدن تونل" else "Configured to bypass"
 
     fun trafficEmptyNoData(lang: AppLanguage): String = if (isChinese(lang)) "当前监控尚未记录应用流量。" else
         if (isRtl(lang)) "هنوز مصرف داده‌ای برای برنامه‌ها در این نشست ثبت نشده است." else "No application network traffic recorded in this session yet."

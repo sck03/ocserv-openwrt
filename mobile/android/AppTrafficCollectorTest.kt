@@ -85,6 +85,43 @@ class AppTrafficCollectorTest {
 
     @After fun closeCollector() { collector.destroy() }
 
+    @Test fun sharedUidHasOneCounterAndSearchableMembers() = runTest(testDispatcher) {
+        val shared = telegramMeta.copy(uid = chromeMeta.uid)
+        fakeStats.setCounters(chromeMeta.uid, 100, 20)
+        collector.loadApps(listOf(chromeMeta, shared))
+        fakeStats.advanceTime(1000)
+        fakeStats.setCounters(chromeMeta.uid, 200, 40)
+        collector.tick()
+        val entry = collector.entries.value.single()
+        assertEquals(120L, entry.totalBytes)
+        assertEquals(entry.totalBytes, collector.summary.value.totalBytes)
+        assertEquals(100f, entry.trafficSharePercent, 0.001f)
+        assertEquals(1, collector.summary.value.totalAppsCount)
+        assertEquals(setOf(chromeMeta.packageName, shared.packageName), entry.packageNames.toSet())
+        assertEquals(listOf(entry), dev.opentunnel.vpn.data.presentAppTraffic(listOf(entry),
+            TrafficSortBy.TOTAL_TRAFFIC, SortDirection.DESCENDING, TrafficFilterMode.ALL, shared.packageName))
+        for (mode in SplitTunnelMode.entries) {
+            collector.updateSettings(AppSettings(splitTunnelEnabled = true, splitTunnelMode = mode,
+                selectedPackages = setOf(shared.packageName)))
+            collector.tick()
+            assertEquals(mode == SplitTunnelMode.INCLUDE_SELECTED, collector.entries.value.single().isVpnRouted)
+        }
+        val queries = fakeStats.bulkQueries
+        collector.loadApps(listOf(chromeMeta))
+        assertEquals(queries, fakeStats.bulkQueries)
+        collector.tick()
+        assertEquals(120L, collector.entries.value.single().totalBytes)
+    }
+
+    @Test fun recycledUidWithoutAnySharedPackageGetsANewBaseline() = runTest(testDispatcher) {
+        fakeStats.setCounters(chromeMeta.uid, 100, 0)
+        collector.loadApps(listOf(chromeMeta))
+        fakeStats.setCounters(chromeMeta.uid, 1000, 0)
+        collector.loadApps(listOf(telegramMeta.copy(uid = chromeMeta.uid)))
+        collector.tick()
+        assertEquals(0L, collector.entries.value.single().totalBytes)
+    }
+
     @Test fun hiddenAndPausedMonitoringIssueNoPeriodicQueries() = runTest(testDispatcher) {
         collector.loadApps(listOf(chromeMeta))
         val initial = fakeStats.bulkQueries

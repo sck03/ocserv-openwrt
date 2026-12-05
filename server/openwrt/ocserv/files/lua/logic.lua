@@ -173,7 +173,10 @@ function M.public_users(users)
         if u.name and u.name ~= "" then
             local password=type(u.password)=="string" and u.password or ""
             local valid=M.password_hash((password:gsub("^!+","")))
-            rows[#rows+1] = { id=u.id, name=u.name, group=M.user_group(u.group), access=access.mode(u.access), enabled=valid and password:sub(1,1)~="!", needs_password=not valid }
+            local valid_access=access.valid_mode(u.access)
+            rows[#rows+1] = { id=u.id, name=u.name, group=M.user_group(u.group),
+                access=valid_access and access.mode(u.access) or "invalid", invalid_access=not valid_access,
+                enabled=valid_access and valid and password:sub(1,1)~="!", needs_password=not valid }
         end
     end
     return rows
@@ -189,7 +192,7 @@ function M.passwd(users)
             M.require(M.group(group), "invalid_group")
             local password=type(u.password)=="string" and u.password or ""
             -- Invalid records cannot authenticate; reset their passwords in LuCI.
-            if not M.password_hash((password:gsub("^!+",""))) then password="!" end
+            if not access.valid_mode(u.access) or not M.password_hash((password:gsub("^!+",""))) then password="!" end
             rows[#rows+1] = u.name .. ":" .. group .. ":" .. password .. "\n"
         end
     end
@@ -225,7 +228,7 @@ function M.change_user(users, request, hash_password)
         local encoded = password ~= "" and hash_password(password) or previous:gsub("^!+", "")
         M.require(M.password_hash(encoded), "hash_failed")
         if not request.enabled then encoded = "!" .. encoded end
-        if target and (target.name ~= request.name or access.mode(target.access)~=mode or (target.group or "*") ~= (request.group or "*") or
+        if target and (target.name ~= request.name or (target.access or "direct")~=mode or (target.group or "*") ~= (request.group or "*") or
            (target.password ~= encoded and not (previous:sub(1,1)=="!" and request.enabled and password==""))) then revoke=target.name end
         target = target or {}
         if not index then copy[#copy+1]=target end
@@ -236,8 +239,8 @@ function M.change_user(users, request, hash_password)
     return copy, revoke
 end
 
-M.defaults = { port="4443", udp_port="", max_clients="8", max_same="2", dpd="120", udp="1", compression="0",
-    cisco_compat="1", predictable_ips="1", ipaddr="192.168.100.0", netmask="255.255.255.0", ip6addr="", default_domain="", easy_public_url="",
+M.defaults = { port="10443", udp_port="", max_clients="32", max_same="1", dpd="60", udp="1", compression="0",
+    cisco_compat="1", predictable_ips="1", ipaddr="10.77.0.0", netmask="255.255.255.0", ip6addr="", default_domain="", easy_public_url="",
     ping_leases="0",server_cert="/etc/ocserv/server-cert.pem",server_key="/etc/ocserv/server-key.pem" }
 for key,value in pairs(access.defaults) do M.defaults[key]=value end
 local numbers={port={1,65535},max_clients={1,4096},max_same={1,64},dpd={10,3600}}
@@ -363,19 +366,20 @@ function M.render(template, extra, config, dns, routes, context)
                 not line:match("^%s*%["),"custom_override")
         end
     end
-    local function flag(key,default) return (config[key] or default)=="1" and "true" or "false" end
-    local domain=config.default_domain or ""
+    local function value(key) return config[key] or M.defaults[key] end
+    local function flag(key) return value(key)=="1" and "true" or "false" end
+    local domain=value("default_domain")
     if domain=="" then domain=context.domain or "" end
     M.require(domain=="" or M.domain(domain), "invalid_domain")
-    local values={ PORT=config.port or "4443", UDP_PORT=config.udp_port~="" and config.udp_port or config.port or "4443",
-        MAX_CLIENTS=config.max_clients or "8", MAX_SAME=config.max_same or "2", DPD=config.dpd or "120",
+    local values={ PORT=value("port"), UDP_PORT=value("udp_port")~="" and value("udp_port") or value("port"),
+        MAX_CLIENTS=value("max_clients"), MAX_SAME=value("max_same"), DPD=value("dpd"),
         AUTH="plain[passwd=/var/etc/ocpasswd]", DYNDNS="true",
-        PREDICTABLE_IPS=flag("predictable_ips","1"), DEFAULT_DOMAIN=domain, ENABLE_DEFAULT_DOMAIN=domain~="" and "" or "#",
-        CISCO_COMPAT=flag("cisco_compat","1"),
-        PING_LEASES=flag("ping_leases","0"), UDP=(config.udp or "1")=="1" and "" or "#", COMPRESSION=config.compression=="1" and "" or "#",
-        IPV4ADDR=config.ipaddr or "192.168.100.0", NETMASK=config.netmask or "255.255.255.0", IPV6ADDR=config.ip6addr or "",
-        ENABLE_IPV6=config.ip6addr and config.ip6addr~="" and "" or "#",
-        SERVER_CERT=config.server_cert or "/etc/ocserv/server-cert.pem", SERVER_KEY=config.server_key or "/etc/ocserv/server-key.pem",
+        PREDICTABLE_IPS=flag("predictable_ips"), DEFAULT_DOMAIN=domain, ENABLE_DEFAULT_DOMAIN=domain~="" and "" or "#",
+        CISCO_COMPAT=flag("cisco_compat"),
+        PING_LEASES=flag("ping_leases"), UDP=value("udp")=="1" and "" or "#", COMPRESSION=value("compression")=="1" and "" or "#",
+        IPV4ADDR=value("ipaddr"), NETMASK=value("netmask"), IPV6ADDR=value("ip6addr"),
+        ENABLE_IPV6=value("ip6addr")~="" and "" or "#",
+        SERVER_CERT=value("server_cert"), SERVER_KEY=value("server_key"),
         USER_CONFIG=config.account_policy=="1" and access.directory or "/etc/ocserv/config-per-user/",
         GROUP_CONFIG=config.account_policy=="1" and "#" or "" }
     for _,value in pairs(values) do M.require(M.text(value,512) and not value:find("[~&]"), "unsafe_config_value") end

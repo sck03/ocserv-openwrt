@@ -27,8 +27,8 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         "port",
         t("服务端口（TCP）", "Service port (TCP)"),
         t(
-          "使用 4443 可避开路由器 HTTPS 管理端口。",
-          "4443 avoids the router HTTPS administration port.",
+          "使用 10443 可避开路由器 HTTPS 管理端口。",
+          "10443 avoids the router HTTPS administration port.",
         ),
         { type: "number", min: 1, max: 65535, required: true },
       ),
@@ -174,7 +174,7 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
             "填写客户端可访问的 HTTPS 域名或 IP；外网用户应使用公网入口。",
             "Use an HTTPS hostname or IP reachable by clients; remote users need a public endpoint.",
           ),
-          { placeholder: "https://vpn.example.com:4443" },
+          { placeholder: "https://vpn.example.com:10443" },
         ),
       ]),
     ]);

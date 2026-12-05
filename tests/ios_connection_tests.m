@@ -5,10 +5,10 @@
 int main(void) {
     @autoreleasepool {
         NSDictionary<NSString *, NSString *> *valid = @{
-            @" vpn.example.com:4443/group?q=one%20two ": @"https://vpn.example.com:4443/group?q=one%20two",
-            @"[2001:db8::1]:4443": @"https://[2001:db8::1]:4443",
+            @" vpn.example.com:10443/group?q=one%20two ": @"https://vpn.example.com:10443/group?q=one%20two",
+            @"[2001:db8::1]:10443": @"https://[2001:db8::1]:10443",
             @"HTTPS://vpn.example.com": @"https://vpn.example.com",
-            @"192.168.19.253:4443": @"https://192.168.19.253:4443"
+            @"192.168.19.253:10443": @"https://192.168.19.253:10443"
         };
         for (NSString *input in valid) {
             if (![VPNServerURL(input).absoluteString isEqualToString:valid[input]]) {

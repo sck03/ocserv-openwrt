@@ -96,77 +96,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _trafficFilterMode,
         _trafficSearchQuery,
     ) { rawEntries, sortBy, sortDir, filterMode, query ->
-        val needle = query.trim().lowercase()
-        val filtered = rawEntries.filter { entry ->
-            !entry.isSystem && (
-                (needle.isEmpty() || entry.label.lowercase().contains(needle) || entry.packageName.lowercase().contains(needle)) &&
-                (when (filterMode) {
-                    dev.opentunnel.vpn.data.TrafficFilterMode.ALL -> true
-                    dev.opentunnel.vpn.data.TrafficFilterMode.ACTIVE_ONLY -> entry.isActive || entry.totalBytes > 0L
-                })
-            )
-        }
-
-        val collator = java.text.Collator.getInstance()
-        val comparator: Comparator<dev.opentunnel.vpn.data.AppTrafficEntry> = when (sortBy) {
-            dev.opentunnel.vpn.data.TrafficSortBy.TOTAL_TRAFFIC ->
-                if (sortDir == dev.opentunnel.vpn.data.SortDirection.DESCENDING) {
-                    compareByDescending<dev.opentunnel.vpn.data.AppTrafficEntry> { it.totalBytes }
-                        .thenBy(collator) { it.label }
-                } else {
-                    compareBy<dev.opentunnel.vpn.data.AppTrafficEntry> { it.totalBytes }
-                        .thenBy(collator) { it.label }
-                }
-
-            dev.opentunnel.vpn.data.TrafficSortBy.DOWNLOAD ->
-                if (sortDir == dev.opentunnel.vpn.data.SortDirection.DESCENDING) {
-                    compareByDescending<dev.opentunnel.vpn.data.AppTrafficEntry> { it.rxBytes }
-                        .thenBy(collator) { it.label }
-                } else {
-                    compareBy<dev.opentunnel.vpn.data.AppTrafficEntry> { it.rxBytes }
-                        .thenBy(collator) { it.label }
-                }
-
-            dev.opentunnel.vpn.data.TrafficSortBy.UPLOAD ->
-                if (sortDir == dev.opentunnel.vpn.data.SortDirection.DESCENDING) {
-                    compareByDescending<dev.opentunnel.vpn.data.AppTrafficEntry> { it.txBytes }
-                        .thenBy(collator) { it.label }
-                } else {
-                    compareBy<dev.opentunnel.vpn.data.AppTrafficEntry> { it.txBytes }
-                        .thenBy(collator) { it.label }
-                }
-
-            dev.opentunnel.vpn.data.TrafficSortBy.DOWNLOAD_SPEED ->
-                if (sortDir == dev.opentunnel.vpn.data.SortDirection.DESCENDING) {
-                    compareByDescending<dev.opentunnel.vpn.data.AppTrafficEntry> { it.rxRate }
-                        .thenByDescending { it.totalBytes }
-                        .thenBy(collator) { it.label }
-                } else {
-                    compareBy<dev.opentunnel.vpn.data.AppTrafficEntry> { it.rxRate }
-                        .thenBy { it.totalBytes }
-                        .thenBy(collator) { it.label }
-                }
-
-            dev.opentunnel.vpn.data.TrafficSortBy.UPLOAD_SPEED ->
-                if (sortDir == dev.opentunnel.vpn.data.SortDirection.DESCENDING) {
-                    compareByDescending<dev.opentunnel.vpn.data.AppTrafficEntry> { it.txRate }
-                        .thenByDescending { it.totalBytes }
-                        .thenBy(collator) { it.label }
-                } else {
-                    compareBy<dev.opentunnel.vpn.data.AppTrafficEntry> { it.txRate }
-                        .thenBy { it.totalBytes }
-                        .thenBy(collator) { it.label }
-                }
-
-            dev.opentunnel.vpn.data.TrafficSortBy.APP_NAME ->
-                if (sortDir == dev.opentunnel.vpn.data.SortDirection.DESCENDING) {
-                    compareByDescending(collator) { it.label }
-                } else {
-                    compareBy(collator) { it.label }
-                }
-        }
-
-        filtered.sortedWith(comparator)
+        dev.opentunnel.vpn.data.presentAppTraffic(rawEntries, sortBy, sortDir, filterMode, query)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun clearSpeedHistory() {

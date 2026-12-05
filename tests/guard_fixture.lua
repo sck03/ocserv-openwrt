@@ -21,7 +21,7 @@ local function reset()
         firewall={defaults=row("defaults",{flow_offloading="1",flow_offloading_hw="1"}),lan=row("zone",{name="lan",device={"br-lan","vpns+"},input="ACCEPT",output="ACCEPT",forward="ACCEPT"})},
         dhcp={dns=row("dnsmasq",{localservice="1",nonwildcard="1",domain="lan",interface={"lan"}})},
         openclash={config=row("openclash",{enable="1",lan_ac_mode="0",lan_ac_white_ips={"192.168.19.9"},lan_ac_white_macs={"00:11:22:33:44:55"},enable_redirect_dns="2",subscription="synthetic-do-not-disclose"})},
-        ocserv={config=row("ocserv",{port="4443",ipaddr="10.77.0.0",netmask="255.255.255.0",max_clients="16",max_same="1",dpd="60",udp="1",auth="plain",zone="lan"}),
+        ocserv={config=row("ocserv",{port="10443",ipaddr="10.77.0.0",netmask="255.255.255.0",max_clients="16",max_same="1",dpd="60",udp="1",auth="plain",zone="lan"}),
             employee=row("ocservusers",{name="fixture-user",password="$6$fixture$"..string.rep("x",86),group="*"}),
             dns1=row("dns",{ip="1.1.1.1"}),route1=row("routes",{ip="192.168.40.0",netmask="255.255.255.0"})},
         uhttpd={main=row("uhttpd",{listen_http={"0.0.0.0:80"},listen_https={"[::]:8443"}})},dropbear={main=row("dropbear",{Port="2222"})}

@@ -10,6 +10,7 @@ M.priorities = {home="1100", direct="1101", proxy="1102"}
 M.defaults = {account_policy="0", proxy_ipaddr="10.78.0.0", proxy_netmask="255.255.255.0",
     home_network="", direct_gateway="", direct_dns="", proxy_mode="auto", proxy_gateway="", proxy_dns=""}
 local function logic() return require "ocserv.logic" end
+function M.valid_mode(value) return value==nil or value=="direct" or value=="proxy" end
 function M.mode(value)
     value = value or "direct"
     logic().require(value=="direct" or value=="proxy", "invalid_access_mode")

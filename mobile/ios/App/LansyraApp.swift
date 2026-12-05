@@ -167,7 +167,7 @@ struct ConnectionView: View {
             Form {
                 Section(header: Text("服务器")) {
                     Button("导入 .vpn 公共配置…") { importing = true }
-                    TextField("vpn.example.com:4443", text: $server)
+                    TextField("vpn.example.com:10443", text: $server)
                         .keyboardType(.URL).textInputAutocapitalization(.never).disableAutocorrection(true)
                     TextField("用户名", text: $username).textInputAutocapitalization(.never).disableAutocorrection(true)
                     SecureField("密码（不保存）", text: $password)

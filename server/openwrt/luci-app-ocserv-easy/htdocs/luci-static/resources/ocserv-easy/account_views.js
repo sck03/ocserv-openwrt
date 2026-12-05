@@ -119,20 +119,22 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
             );
           },
         );
-        if (user.needs_password) toggle.disabled = true;
+        if (user.needs_password || user.invalid_access) toggle.disabled = true;
         var presence = element("span", { "data-account": user.name });
         renderPresence(presence);
         return element("tr", {}, [
           element("td", { text: user.name }),
           element("td", { text: user.group }),
-          element("td", { text: user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router") }),
+          element("td", { text: user.invalid_access ? t("权限无效，请修改", "Invalid policy; edit account") : user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router") }),
           element("td", {
-            className: user.needs_password
+            className: user.needs_password || user.invalid_access
               ? "easy-bad"
               : user.enabled
                 ? "easy-good"
                 : "easy-muted",
-            text: user.needs_password
+            text: user.invalid_access
+              ? t("需修复权限", "Repair policy")
+              : user.needs_password
               ? t("需重设密码", "Reset password")
               : user.enabled
                 ? t("已启用", "Enabled")
@@ -174,15 +176,15 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
     accountList.update(array(state.users));
     if (
       array(state.users).some(function (user) {
-        return user.needs_password;
+        return user.needs_password || user.invalid_access;
       })
     )
       content.appendChild(
         element("div", { className: "easy-notice error" }, [
           element("p", {
             text: t(
-              "部分账号的密码记录无效，请点击“重设密码”后重新登录。",
-              "Some accounts have invalid password records. Reset their passwords before signing in.",
+              "部分账号的密码或权限记录无效，请修改或删除这些账号。修复权限时必须明确选择上网方式。",
+              "Some accounts have invalid passwords or access policies. Edit or delete them; choose an explicit policy when repairing access.",
             ),
           }),
         ]),

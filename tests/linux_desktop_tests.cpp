@@ -9,7 +9,7 @@ int main() {
                 throw std::runtime_error("desktop protocol regression");
         };
         for (const char *address :
-             {"vpn.example.com:4443", "192.168.19.253:4443", "https://[2001:db8::1]:4443/path"})
+             {"vpn.example.com:10443", "192.168.19.253:10443", "https://[2001:db8::1]:10443/path"})
             check(!gateway(address).empty());
         for (const char *address : {"http://vpn.test", "https://user:pass@vpn.test", "127.1", "192.168.01.1",
                                     "https://vpn.test:0", "vpn.test\nDATA_KEY=cookie"})

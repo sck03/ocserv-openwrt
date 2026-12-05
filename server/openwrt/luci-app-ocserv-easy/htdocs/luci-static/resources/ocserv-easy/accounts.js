@@ -29,11 +29,13 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
       type: "checkbox",
       checked: !user || user.enabled || user.needs_password,
     });
-    var access = element("select", {}, [
+    var access = element("select", { required: true }, [
       element("option", { value: "direct", text: t("主路由直连", "Direct via main router") }),
       element("option", { value: "proxy", text: t("允许代理", "Allow proxy") }),
     ]);
-    access.value = user ? user.access : "direct";
+    if (user && user.invalid_access)
+      access.insertBefore(element("option", { value: "", text: t("请选择有效的上网方式", "Select a valid access policy"), disabled: true }), access.firstChild);
+    access.value = user && user.invalid_access ? "" : user ? user.access : "direct";
     var reveal = element("input", {
       type: "checkbox",
       onChange: function () {
@@ -97,6 +99,7 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
         }),
       ],
       async function () {
+        if (access.value !== "direct" && access.value !== "proxy") throw { code: "invalid_access_mode" };
         var length = new TextEncoder().encode(password.value).length;
         if ((needsPassword || length > 0) &&
             (length < 8 || length > 128 || /[\x00-\x1f\x7f]/.test(password.value)))

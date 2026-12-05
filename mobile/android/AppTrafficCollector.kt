@@ -49,7 +49,7 @@ class AppTrafficCollector(
             return (value - baseline).coerceAtLeast(0)
         }
     }
-    private class Tracker(var app: AppMetadata, bytes: UidTrafficBytes?, val firstSeen: Long) {
+    private class Tracker(var apps: List<AppMetadata>, bytes: UidTrafficBytes?, val firstSeen: Long) {
         val rx = Counter(bytes?.rxBytes ?: 0)
         val tx = Counter(bytes?.txBytes ?: 0)
         var hasBaseline = bytes != null
@@ -66,7 +66,7 @@ class AppTrafficCollector(
     val entries = _entries.asStateFlow()
     private val _summary = MutableStateFlow(AppTrafficSummary())
     val summary = _summary.asStateFlow()
-    private val trackers = linkedMapOf<String, Tracker>()
+    private val trackers = linkedMapOf<Int, Tracker>()
     private var sessionStart = statsProvider.getElapsedRealtime()
     private var hadPermission = statsProvider.hasPermission()
     private var rebaseRates = false
@@ -93,16 +93,19 @@ class AppTrafficCollector(
 
     suspend fun loadApps(packages: List<AppMetadata>) = withContext(dispatcher) {
         mutex.withLock {
-            val apps = packages.filter { !it.isSystem && it.uid > 0 }.associateBy { it.packageName }
+            val apps = packages.filter { it.uid > 0 }.distinctBy { it.packageName }
+                .sortedBy { it.packageName }.groupBy { it.uid }.filterValues { members -> members.any { !it.isSystem } }
             trackers.keys.retainAll(apps.keys)
-            val missing = apps.values.filter { trackers[it.packageName]?.app?.uid != it.uid }
+            val missing = apps.filter { (uid, members) ->
+                trackers[uid]?.apps?.none { old -> members.any { it.packageName == old.packageName } } != false
+            }
             if (missing.isNotEmpty()) {
                 val bulk = statsProvider.getAllUidStats()
                 currentCoroutineContext().ensureActive()
                 val now = statsProvider.getElapsedRealtime()
-                missing.forEach { trackers[it.packageName] = Tracker(it, bulk?.get(it.uid), now) }
+                missing.forEach { (uid, members) -> trackers[uid] = Tracker(members, bulk?.get(uid), now) }
             }
-            apps.forEach { (name, app) -> trackers[name]?.app = app }
+            apps.forEach { (uid, members) -> trackers[uid]?.apps = members }
         }
     }
 
@@ -111,7 +114,7 @@ class AppTrafficCollector(
             val bulk = statsProvider.getAllUidStats()
             currentCoroutineContext().ensureActive()
             sessionStart = statsProvider.getElapsedRealtime()
-            trackers.replaceAll { _, old -> Tracker(old.app, bulk?.get(old.app.uid), sessionStart) }
+            trackers.replaceAll { uid, old -> Tracker(old.apps, bulk?.get(uid), sessionStart) }
             hadPermission = statsProvider.hasPermission()
             _entries.value = emptyList()
             _summary.value = AppTrafficSummary(sessionStartTime = sessionStart)
@@ -142,9 +145,8 @@ class AppTrafficCollector(
             var rxRate = 0L
             var txRate = 0L
             var activeApps = 0
-            val seen = mutableSetOf<Int>()
             val snapshot = trackers.values.map { tracker ->
-                val app = tracker.app
+                val app = tracker.apps.first()
                 val current = bulk[app.uid]
                 val elapsed = (now - tracker.sampledAt).coerceAtLeast(1)
                 val initialize = current != null && (!tracker.hasBaseline || reset)
@@ -156,13 +158,15 @@ class AppTrafficCollector(
                 tracker.sampledAt = now
                 val active = tracker.rx.rate > 0 || tracker.tx.rate > 0
                 if (active) { tracker.lastActive = now; activeApps++ }
-                if (seen.add(app.uid)) {
-                    rxTotal += rx; txTotal += tx
-                    rxRate += tracker.rx.rate; txRate += tracker.tx.rate
-                }
+                rxTotal += rx; txTotal += tx
+                rxRate += tracker.rx.rate; txRate += tracker.tx.rate
+                // Android applies per-app allow/deny lists to UIDs. One selected
+                // package selects the whole shared UID in either list mode.
+                val selected = tracker.apps.any { it.packageName in currentSettings.selectedPackages }
                 val routed = !currentSettings.splitTunnelEnabled ||
-                    ((app.packageName in currentSettings.selectedPackages) == (currentSettings.splitTunnelMode == SplitTunnelMode.INCLUDE_SELECTED))
-                AppTrafficEntry(packageName = app.packageName, uid = app.uid, label = app.label, isSystem = app.isSystem,
+                    (selected == (currentSettings.splitTunnelMode == SplitTunnelMode.INCLUDE_SELECTED))
+                AppTrafficEntry(packageName = app.packageName, uid = app.uid, label = tracker.apps.joinToString(" / ") { it.label }, isSystem = false,
+                    packageNames = tracker.apps.map { it.packageName },
                     isVpnRouted = routed, rxBytes = rx, txBytes = tx, totalBytes = rx + tx,
                     rxRate = tracker.rx.rate, txRate = tracker.tx.rate, totalRate = tracker.rx.rate + tracker.tx.rate,
                     trafficSharePercent = 0f, firstSeenTime = tracker.firstSeen, lastActiveTime = tracker.lastActive, isActive = active)

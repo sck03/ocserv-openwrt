@@ -239,7 +239,7 @@ int wmain(int argc, wchar_t **argv) {
                 command(main, NewProfile);
                 HWND profile = await_window(L"Lansyra.Profile");
                 set(profile, ProfileName, L"办公 VPN（测试）");
-                set(profile, ProfileGateway, L"vpn.example.test:4443");
+                set(profile, ProfileGateway, L"vpn.example.test:10443");
                 controls_fit(profile);
                 snapshot(profile, root / L"quick-profile-zh.bmp");
                 command(profile, IDOK);
@@ -270,7 +270,7 @@ int wmain(int argc, wchar_t **argv) {
                 profile = await_window(L"Lansyra.Profile");
                 check(get(profile, ProfileName) == L"办公 VPN（测试）",
                       "Unicode profile name did not round-trip");
-                check(get(profile, ProfileGateway) == L"https://vpn.example.test:4443",
+                check(get(profile, ProfileGateway) == L"https://vpn.example.test:10443",
                       "Gateway did not normalize");
                 check(SendMessageW(GetDlgItem(profile, ui::TokenType), CB_GETCOUNT, 0, 0) >= 4,
                       "HOTP/TOTP/STOKEN choices are missing");

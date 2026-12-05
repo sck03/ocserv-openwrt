@@ -47,6 +47,45 @@ class AccountBackendTests(unittest.TestCase):
             assert(not logic.password("password"..string.char(10)))
         ''')
 
+    def test_invalid_access_is_readable_and_can_be_repaired_or_deleted(self):
+        self.lua.execute('''
+            s.db[2].access="damaged";save_fixture()
+            local user=b.data().users[1]
+            assert(user.invalid_access and not user.enabled and user.access=="invalid")
+            fails("invalid_access_mode",function()b.account_cli("employee01","NewPassword123")end)
+            b.account_cli("employee01","NewPassword123","proxy")
+            user=b.data().users[1]
+            assert(not user.invalid_access and user.access=="proxy" and user.enabled)
+            s.db[2].access="damaged";save_fixture()
+            f.request({action="delete_user",id=user.id})
+            assert(#b.data().users==0)
+        ''')
+
+    def test_other_invalid_accounts_survive_a_targeted_repair_without_authentication(self):
+        self.lua.execute('''
+            s.db[2].access="damaged"
+            local other=f.clone(s.db[2]);other[".name"]="broken2";other.name="other"
+            table.insert(s.db,other);save_fixture()
+            b.account_cli("employee01","NewPassword123","direct")
+            local damaged=false
+            for _,row in ipairs(s.db) do if row.name=="other" then damaged=row.access=="damaged" end end
+            assert(damaged)
+            assert(s.files["/var/etc/ocpasswd"]:find("other:*:!",1,true))
+            assert(b.data().users[2].invalid_access)
+        ''')
+
+    def test_certificate_health_rejects_mismatch_and_key_rotation_invalidates_cache(self):
+        self.lua.execute('''
+            assert(b.client_status().certificates_ready)
+            s.files["/etc/ocserv/server-key.pem"]="ROTATED PRIVATE KEY"
+            s.cert_pair_code=1
+            local status=b.client_status()
+            assert(not status.certificates_ready and not status.client_trust.pin.available)
+            fails("certificate_pair_invalid",function()b.export("pin","vpn.example.test:10443","windows")end)
+            s.cert_pair_code=0
+            assert(b.client_status().certificates_ready,"failed probes must not remain cached")
+        ''')
+
     def test_rename_delete_profiles_and_deletion_rollback(self):
         self.managed_settings()
         self.lua.execute('''

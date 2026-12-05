@@ -1,6 +1,6 @@
 
 config ocserv 'config'
-	option port '4443'
+	option port '10443'
 	option dpd '60'
 	option max_clients '32'
 	option max_same '1'

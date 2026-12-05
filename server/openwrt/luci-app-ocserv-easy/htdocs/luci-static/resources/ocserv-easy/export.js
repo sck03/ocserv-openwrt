@@ -39,7 +39,7 @@ window.OcservEasyExport = function ({ t, element, field, options, mutationButton
       type: "text",
       required: true,
       maxLength: 512,
-      placeholder: "192.168.19.253:4443",
+      placeholder: "192.168.19.253:10443",
     });
     var trust = element("select", {}, [
       element("option", {
@@ -123,8 +123,8 @@ window.OcservEasyExport = function ({ t, element, field, options, mutationButton
         t("客户端实际连接的服务器地址", "Server address used by clients"),
         server,
         t(
-          "例如 vpn.example.com:4443 或 [2001:db8::1]:4443。外网请填写实际公网地址和外部端口。",
-          "For example vpn.example.com:4443 or [2001:db8::1]:4443. Remote clients need the actual public address and external port.",
+          "例如 vpn.example.com:10443 或 [2001:db8::1]:10443。外网请填写实际公网地址和外部端口。",
+          "For example vpn.example.com:10443 or [2001:db8::1]:10443. Remote clients need the actual public address and external port.",
         ),
       ),
       field(t("证书验证方式", "Certificate verification"), trust),

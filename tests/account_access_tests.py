@@ -254,6 +254,7 @@ class AccountAccessTests(unittest.TestCase):
                 files[runtime.root.."/"..id..".session"]="staff "..id.." 10.77.0.5 direct\n"
                 files[runtime.root.."/binding-direct-"..id.."-10.77.0.5.owners"]=id.."\n"
             end
+            files[runtime.root.."/session-count"]="4096\n"
             local storage=require "ocserv.storage";local read=storage.read;local count=0
             storage.read=function(path,...)
                 if path:match("%.session$") then count=count+1 end
@@ -269,7 +270,7 @@ class AccountAccessTests(unittest.TestCase):
         # Interrupt before and after every durable write/remove, across both add
         # and disconnect. The next hook repairs metadata under the same lock.
         for operation in ('connect', 'disconnect'):
-            for step in range(1, 5):
+            for step in range(1, 6):
                 for after in (False, True):
                     with self.subTest(operation=operation, step=step, after=after):
                         self.setUp()
@@ -312,6 +313,33 @@ class AccountAccessTests(unittest.TestCase):
             assert(files[runtime.root.."/1.session"] and files[runtime.root.."/binding-direct-10-10.77.0.5.owners"])
             fail_nft=false;event("1","vpns1","10.77.0.5","disconnect")
             assert(next(sets.direct)==nil and not files[runtime.root.."/binding-direct-10-10.77.0.5.owners"])
+        ''')
+
+    def test_connect_burst_does_not_enumerate_sessions(self):
+        self.events()
+        self.lua.execute(r'''
+            event("1","vpns1","10.77.0.5")
+            local fs=require "nixio.fs";local dir=fs.dir;local scans=0
+            fs.dir=function(path) if path==runtime.root then scans=scans+1 end;return dir(path) end
+            for n=2,256 do event(tostring(n),"vpns1","10.77.0.5") end
+            assert(scans==0,"normal additions must not enumerate the session directory")
+            assert(files[runtime.root.."/session-count"]=="256\n")
+            runtime.revoke("staff")
+            assert(files[runtime.root.."/session-count"]=="0\n")
+        ''')
+
+    def test_missing_or_corrupt_count_is_rebuilt_from_authoritative_records(self):
+        self.events()
+        self.lua.execute(r'''
+            event("1","vpns1","10.77.0.5")
+            files[runtime.root.."/session-count"]=nil
+            event("2","vpns1","10.77.0.5")
+            assert(files[runtime.root.."/session-count"]=="2\n")
+            files[runtime.root.."/session-count"]="invalid\n"
+            event("1","vpns1","10.77.0.5","disconnect")
+            assert(files[runtime.root.."/session-count"]=="1\n")
+            files[runtime.root.."/session-count"]="8192\n"
+            fails("access_state_invalid",function()event("3","vpns1","10.77.0.5")end)
         ''')
 
 

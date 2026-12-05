@@ -1,6 +1,6 @@
 # 域名与公网连接
 
-Windows 客户端支持 HTTPS 域名、IPv4 和方括号形式的 IPv6，例如 `vpn.example.com:4443`、`203.0.113.10:4443`、`[2001:db8::10]:4443`。省略协议时会补上 `https://`；中文域名会转为 DNS 使用的 Punycode。服务端管理页使用 ASCII 域名，中文域名请填写 Punycode。
+Windows 客户端支持 HTTPS 域名、IPv4 和方括号形式的 IPv6，例如 `vpn.example.com:10443`、`203.0.113.10:10443`、`[2001:db8::10]:10443`。省略协议时会补上 `https://`；中文域名会转为 DNS 使用的 Punycode。服务端管理页使用 ASCII 域名，中文域名请填写 Punycode。
 
 示例域名和地址需要换成实际值。Android/iOS 同样使用 OpenConnect 核心，具体认证限制见[移动端说明](https://github.com/sck03/ocserv-openwrt/blob/main/docs/MOBILE.md)。本次 Windows 回环与防火墙测试不能代替移动设备或真实公网验收。
 
@@ -20,7 +20,7 @@ IPv6 的 AAAA 记录应指向 **N1 自己的公网地址**，不是主路由的 
 ## N1 旁路由配置
 
 1. 保留已经在局域网验证成功的 VPN 地址池、DNS 和账号设置。
-2. 固定 N1 的 LAN 地址，例如 `192.168.19.253`，在主路由设置 TCP `4443 → N1:4443`、UDP `4443 → N1:4443`。更换端口时同步修改防火墙；DTLS 使用服务器通告的 UDP 端口，建议内外端口保持一致。
+2. 固定 N1 的 LAN 地址，例如 `192.168.19.253`，在主路由设置 TCP `10443 → N1:10443`、UDP `10443 → N1:10443`。更换端口时同步修改防火墙；DTLS 使用服务器通告的 UDP 端口，建议内外端口保持一致。
 3. IPv6 接入时在主路由放行到 N1 的相应 TCP/UDP 端口；通常不需要 IPv6 NAT。N1 本身仍须有可用的 IPv6 地址和默认路由。
 4. 在服务设置的“员工连接地址”填写公网 HTTPS 域名及端口，再到“客户端配置”下载配置。
 5. 切换到手机流量、另一处宽带等独立网络测试。同一 LAN 内连接公网域名，可能受主路由是否支持 NAT 回环影响，不能直接用来判断公网是否可用。
@@ -53,7 +53,7 @@ Windows 可先检查入口：
 
 ```powershell
 Resolve-DnsName vpn.example.com
-Test-NetConnection vpn.example.com -Port 4443
+Test-NetConnection vpn.example.com -Port 10443
 ```
 
 TCP 检查成功仅说明入口可达，不代表 VPN 登录、UDP 或隧道转发已通过。继续验证：登录和分配地址、DNS、网页与大文件传输、VPN 信息中的 TLS/DTLS、断网重连、退出后的网络恢复。UDP 不可达时核心可回退到 TLS，速度可能下降。出现“能登录但大包卡住”时检查 ICMP/ICMPv6 与路径 MTU，不要先全局降低 MTU 或开启压缩。

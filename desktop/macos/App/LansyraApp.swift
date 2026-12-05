@@ -10,6 +10,10 @@ final class DesktopVPN: NSObject, ObservableObject {
     @Published var profiles: [VPNProfile] = []
     @Published var draft = VPNProfile()
     @Published var password = ""
+    private var editedFields: Set<ProfileEditField> = []
+    func editUsername(_ value: String) { draft.username = value; editedFields.insert(.username) }
+    func editPassword(_ value: String) { password = value; editedFields.insert(.password) }
+    func editPin(_ value: String) { draft.pin = value; editedFields.insert(.pin) }
     @Published var status = "未连接"
     @Published var detail = ""
     @Published var busy = false
@@ -111,12 +115,14 @@ final class DesktopVPN: NSObject, ObservableObject {
         guard !busy, !storageBusy else { return }
         draft = profile
         password = ""
+        editedFields = []
         UserDefaults.standard.set(profile.id, forKey: "selected")
     }
     func newProfile() {
         guard !busy, !storageBusy else { return }
         draft = VPNProfile()
         password = ""
+        editedFields = []
     }
     private func write(_ values: [VPNProfile], credentialID: String, credential: String) async throws {
         guard storageReady else { throw ClientError.invalidStore }
@@ -133,19 +139,24 @@ final class DesktopVPN: NSObject, ObservableObject {
     private func saveDraft() async -> Bool {
         do {
             guard storageReady else { throw ClientError.invalidStore }
+            let previous = profiles.first(where: { $0.id == draft.id })
+            let prepared = ProfileEditPolicy.prepare(draft, previous: previous, password: password, edited: editedFields)
+            draft = prepared.profile
+            password = prepared.password
             let profile = try draft.validated()
             guard profiles.count < 128 || profiles.contains(where: { $0.id == profile.id }) else { throw ClientError.invalidStore }
-            let previous = profiles.first(where: { $0.id == profile.id })
             let sameOrigin = previous == nil || previous?.origin == profile.origin
             var credential = ""
             if profile.rememberPassword {
                 if !password.isEmpty { credential = password }
-                else if sameOrigin { credential = try await repository.credential(previous ?? profile) }
+                else if sameOrigin && !editedFields.contains(.password) { credential = try await repository.credential(previous ?? profile) }
             }
             guard credential.isEmpty || VPNCredentialValid(credential) else { throw ClientError.missingPassword }
             let values = ProfileFile.upsert(profile, in: profiles)
             try await write(values, credentialID: profile.id, credential: credential)
             draft = profiles.first { $0.id == profile.id } ?? profile
+            if profile.rememberPassword { password = "" }
+            editedFields = []
             UserDefaults.standard.set(profile.id, forKey: "selected")
             detail = "配置已保存"
             return true
@@ -168,6 +179,7 @@ final class DesktopVPN: NSObject, ObservableObject {
                 if UserDefaults.standard.string(forKey: "autoProfile") == id { await updateLogin(false) }
                 draft = profiles.first ?? VPNProfile()
                 password = ""
+                editedFields = []
             } catch { show(error) }
         }
     }
@@ -358,6 +370,7 @@ final class DesktopVPN: NSObject, ObservableObject {
             do {
                 draft = try await repository.importProfile(url)
                 password = ""
+                editedFields = []
                 detail = "已读取服务器配置；填写用户名和密码后保存。"
             } catch { show(error) }
         }
@@ -413,9 +426,9 @@ struct ConnectionView: View {
                 Form {
                     TextField("名称", text: $vpn.draft.name)
                     TextField("HTTPS 服务器", text: $vpn.draft.server)
-                    TextField("用户名", text: $vpn.draft.username)
-                    SecureField("密码", text: $vpn.password)
-                    TextField("pin-sha256 指纹", text: $vpn.draft.pin)
+                    TextField("用户名", text: Binding(get: { vpn.draft.username }, set: vpn.editUsername))
+                    SecureField("密码", text: Binding(get: { vpn.password }, set: vpn.editPassword))
+                    TextField("pin-sha256 指纹", text: Binding(get: { vpn.draft.pin }, set: vpn.editPin))
                     Toggle("在钥匙串中保存密码", isOn: $vpn.draft.rememberPassword)
                 }.disabled(vpn.busy || vpn.storageBusy)
                 Text("请使用管理员核实的服务器公钥指纹。支持 ocserv 用户名和密码认证。")

@@ -50,6 +50,7 @@ jobs:
           python tests/server_operation_tests.py
           node tests/server_operations_tests.js
           python tests/certificate_material_tests.py
+          python tests/server_certificate_tests.py
           python tests/server_maintenance_tests.py
           python tests/server_install_tests.py
           python tests/server_uninstall_tests.py
@@ -107,11 +108,11 @@ jobs:
         run: |
           python scripts/mobile-sources.py android --app-only
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.2' 'build-tools;37.0.0'
-      - name: Compile production Kotlin and Java
+      - name: Compile production Kotlin and Java and test application policies
         run: |
           version=$(python scripts/source-directory.py openconnect --mobile --version)
           cd build/mobile/android/app
-          bash gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac -Popenconnect.version="$version" --no-daemon --stacktrace
+          bash gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac :app:testDebugUnitTest -Popenconnect.version="$version" --no-daemon --stacktrace
   linux:
     runs-on: ubuntu-26.04
     timeout-minutes: 15

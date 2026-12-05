@@ -23,12 +23,15 @@ local function hash_password(password)
     return hashed
 end
 local function write_users(s,users)
-    local keep={}
+    local keep,previous={},{}
+    for _,user in ipairs(s.users) do previous[user.id]=user end
     for _,user in ipairs(users) do
         local id=user.id
         if not id then id=s.cursor:add("ocserv","ocservusers"); logic.require(id,"write_failed") end
         keep[id]=true
-        if user.name then
+        -- Preserve untouched malformed records so one account can be repaired
+        -- or deleted independently. Changed records always use strict validation.
+        if user.name and not logic.equal(user,previous[id]) then
             logic.require(s.cursor:set("ocserv",id,"name",user.name),"write_failed")
             logic.require(s.cursor:set("ocserv",id,"group",user.group or "*"),"write_failed")
             logic.require(s.cursor:set("ocserv",id,"password",user.password),"write_failed")
