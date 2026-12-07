@@ -21,7 +21,7 @@ python tests/router_account_tests.py --host 192.168.19.253 --proxy nikki \
 3. `tests/router_vpn_tests.py` 在管理电脑运行：通过 SSH 在路由器建立独立客户端网络命名空间，使用真正的 OpenConnect 客户端验证 TLS、DTLS、网关 ICMP、DNS、HTTPS、账号撤销与按连接断开。需要路由器已有 `openconnect`、完整 iproute2、nftables、curl 和 nslookup；管理电脑需要 `paramiko`。只给临时 veth 增加一条入站规则，不改管理电脑的路由。
 4. `tests/router_guard_tests.py` 使用已配置且运行的代理，验证开启/确认、普通 LAN 代理与 DNS 拦截、管理访问、网络设置锁定、隔离中的真实 VPN 流量及关闭恢复。`--unconfirmed-recovery` 额外等待实际确认期限，验证无人确认后的自动恢复；测试期间不要在另一个管理页确认该操作。
 
-接口和流量测试必须显式添加 `--exercise`：
+接口和流量测试必须显式添加 `--exercise`。API 测试的 `--server` 可指定证书覆盖的导出地址；默认使用已保存的公开入口，未配置时才使用管理地址。管理 IP 同时作为 VPN DNS 时不能作为隧道入口，CA 导出还要求证书匹配该名称。导出检查不会连接这个地址；不要为了测试更换现有证书或放松校验。MPTCP 开关会临时切换并恢复，分流检查临时关闭账号策略后恢复：
 
 ```sh
 python tests/router_api_tests.py --url http://192.168.1.1 --exercise

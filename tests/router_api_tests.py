@@ -86,6 +86,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', required=True)
     parser.add_argument('--username', default='root')
+    parser.add_argument('--server', help='Export endpoint covered by the installed certificate; no connection is made to this address')
     parser.add_argument('--exercise', action='store_true', help='Permit account/settings changes and VPN restarts')
     parser.add_argument('--output', type=Path, default=Path('test-results/router-api.json'))
     args = parser.parse_args()
@@ -101,7 +102,8 @@ def main():
     settings = copy.deepcopy(baseline['settings'])
     host = urllib.parse.urlsplit(args.url).hostname
     authority = '[' + host + ']' if ':' in host else host
-    server = f'https://{authority}:{settings["port"]}'
+    # Management, DNS and certificate identities need not share one address.
+    server = args.server or settings.get('easy_public_url') or f'https://{authority}:{settings["port"]}'
     name = 'lansyra_qa_' + secrets.token_hex(4)
     owned = {name, name + '_renamed'}
     secret = secrets.token_urlsafe(24)
@@ -186,8 +188,16 @@ def main():
         assert all(actual[key] == changed[key] for key in ('port', 'max_same', 'max_clients', 'udp'))
         api.settings(settings)
         passed('listener, UDP and client limits apply and restore with service restart')
+        mptcp = dict(settings, listen_mptcp='0' if settings['listen_mptcp']=='1' else '1')
+        assert api.settings(mptcp)['effect']=='restarted'
+        actual=api.data()
+        assert actual['settings']['listen_mptcp']==mptcp['listen_mptcp']
+        assert actual['settings']['udp']==settings['udp']
+        assert actual['transport']['mptcp_kernel'] in ('enabled','disabled','unavailable')
+        api.settings(settings)
+        passed('MPTCP applies and restores independently of UDP with kernel capability reporting')
         split = dict(settings, route_mode='split', routes=['192.168.19.0/24', '192.168.19.0/255.255.255.0'],
-                     dns=['1.1.1.1', '8.8.8.8'])
+                     dns=['1.1.1.1', '8.8.8.8'], account_policy='0')
         api.settings(split)
         assert len(api.data()['settings']['routes']) == 1
         api.settings(settings)
@@ -200,7 +210,7 @@ def main():
         for target in baseline['client_targets']:
             for mode in target['modes']:
                 status, raw = api.download(mode, server, target['id'])
-                assert status == 200, (target['id'], mode, status)
+                assert status == 200, (target['id'], mode, status, raw.decode(errors='replace'))
                 profile = configparser.ConfigParser(interpolation=None)
                 profile.read_string(raw.decode())
                 assert profile['VPN']['Version'] == '1' and profile['VPN']['Protocol'] == 'anyconnect'
