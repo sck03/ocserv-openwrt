@@ -721,7 +721,7 @@ void Application::tray_menu() {
 void Application::show_statistics(const Statistics &stats) {
     statistics_ = stats;
     const auto dtls = !stats.dtls_cipher.empty() ? stats.dtls_cipher :
-        stats.udp_disabled ? t(L"已关闭，使用 TLS/TCP", L"Disabled; using TLS/TCP") :
+        stats.tls_cipher.empty() ? std::wstring() : stats.udp_disabled ? t(L"已关闭，使用 TLS/TCP", L"Disabled; using TLS/TCP") :
         t(L"未建立，使用 TLS/TCP", L"Not established; using TLS/TCP");
     const std::wstring values[] = {stats.ipv4,           stats.ipv6,        stats.dns,
                                    stats.tls_cipher,     dtls, bytes(stats.downloaded),

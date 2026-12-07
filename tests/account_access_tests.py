@@ -72,6 +72,19 @@ class AccountAccessTests(unittest.TestCase):
             assert(proxy:find("dns = 10.78.0.1",1,true))
         ''')
 
+    def test_direct_dns_is_local_and_never_inherits_public_proxy_dns(self):
+        self.lua.execute('''
+            local s=settings()
+            s.home_network="192.168.18.0/23"
+            s.direct_gateway="192.168.18.18"; s.direct_dns="192.168.18.18"
+            local direct=access.profile(s,{access="direct"},{{ip="1.1.1.1"}})
+            assert(direct:find("dns = 192.168.18.18",1,true))
+            assert(not direct:find("1.1.1.1",1,true))
+            assert(access.nft(s,"br-lan"):find("th dport 53 dnat ip to 192.168.18.18",1,true))
+            s.direct_dns="1.1.1.1"
+            fails("access_invalid_gateway_dns",function()access.validate(s,"all")end)
+        ''')
+
     def acl(self, mode):
         self.lua.globals().acl_mode = mode
         self.lua.execute('''
