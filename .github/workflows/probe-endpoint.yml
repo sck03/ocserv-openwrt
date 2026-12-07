@@ -1,0 +1,42 @@
+name: Manual VPN endpoint connectivity probe
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: Authorized VPN hostname to test from outside the LAN
+        required: true
+        type: string
+      port:
+        description: VPN TCP and UDP port
+        default: '10443'
+        type: string
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 3
+    steps:
+      - name: Resolve and probe TLS and UDP ingress
+        env:
+          VPN_HOST: ${{ inputs.host }}
+          VPN_PORT: ${{ inputs.port }}
+        run: |
+          python3 - <<'PY'
+          import os, socket, ssl, re, json, hashlib
+          host, port = os.environ['VPN_HOST'], int(os.environ['VPN_PORT'])
+          assert re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,251}', host) and 1 <= port <= 65535
+          addresses = sorted({row[4][0] for row in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)})
+          result = {'host': host, 'port': port, 'ipv4': addresses}
+          try:
+              with socket.create_connection((host, port), timeout=10) as tcp:
+                  # Diagnostic only: capture the cert hash without sending credentials.
+                  with ssl._create_unverified_context().wrap_socket(tcp, server_hostname=host) as tls:
+                      result.update(tls=tls.version(), cipher=tls.cipher()[0], certificate_sha256=hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest())
+          except OSError as error:
+              result['tcp_error'] = str(error)
+          udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+          udp.sendto(b'LS', (addresses[0], port))
+          result['udp'] = 'Two-byte ingress marker sent; server capture required, no DTLS success implied'
+          print(json.dumps(result, indent=2))
+          PY
