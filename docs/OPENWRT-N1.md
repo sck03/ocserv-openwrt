@@ -17,7 +17,7 @@
 
 官方 SDK 默认自动选择 25.12 系列最新稳定补丁版，N1 这套固件的 `/etc/apk/arch` 为 `aarch64_generic`，应下载 `openwrt-25.12-aarch64_generic`，即使 CPU 型号是 Cortex-A53。`aarch64_cortex-a53` 套装使用 mediatek/filogic SDK，不能仅根据相同 CPU 核心选用。安装器优先读取 `/etc/apk/arch`；OPL 的 APK 工具仅报告 `aarch64` 时，缺少覆盖文件才使用该别名。APK、musl 和各用户态依赖必须匹配实际固件；先使用固件作者配置的软件源。**TUN 来自 OPL/Flippy 自己的内核**：本项目配方不依赖官方 SDK 的 kmod-tun，安装脚本要求现有 `/dev/net/tun` 可用。
 
-本次源码默认 TCP/UDP 均为 **10443**。上表保留之前的设备记录；2026-12-07 已在当前地址 `192.168.19.254:10443` 部署 r13 / 管理页 0.14.4-r1，并完成直连、代理、DNS 和 DTLS 实机测试。详见[验证记录](VALIDATION.md)。
+本次源码默认 TCP/UDP 均为 **10443**。上表保留之前的设备记录；2026-12-07 已在当前地址 `192.168.19.254:10443` 部署 r14 / 管理页 0.14.4-r1，并完成直连、代理、DNS 和 DTLS 实机测试。详见[验证记录](VALIDATION.md)。
 
 ## 全新安装：一个脚本
 
