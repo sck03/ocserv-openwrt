@@ -1,0 +1,569 @@
+{
+  "date": "2026-12-07",
+  "implementation_commit": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+  "acceptance_commit": "3ba46615fbc349d2bd5fa7bf8d2178ac772a31bf",
+  "ci": [
+    {
+      "id": 47787481033,
+      "path": ".github/workflows/build-desktop.yml",
+      "sha": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 47787476844,
+      "path": ".github/workflows/build-ios.yml",
+      "sha": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 47787473562,
+      "path": ".github/workflows/build-android.yml",
+      "sha": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 47787468388,
+      "path": ".github/workflows/build-client.yml",
+      "sha": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 47787392315,
+      "path": ".github/workflows/build-server.yml",
+      "sha": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 47787322784,
+      "path": ".github/workflows/regression.yml",
+      "sha": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 47794768829,
+      "path": ".github/workflows/regression.yml",
+      "sha": "3ba46615fbc349d2bd5fa7bf8d2178ac772a31bf",
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "local": {
+    "suites": [
+      {
+        "name": "build_config_tests",
+        "exit": 0,
+        "seconds": 0.2
+      },
+      {
+        "name": "client_build_tests",
+        "exit": 0,
+        "seconds": 1.8
+      },
+      {
+        "name": "mobile_build_tests",
+        "exit": 0,
+        "seconds": 2.8
+      },
+      {
+        "name": "linux_source_tests",
+        "exit": 0,
+        "seconds": 0.3
+      },
+      {
+        "name": "server_integration",
+        "exit": 0,
+        "seconds": 12.7
+      },
+      {
+        "name": "guard_integration",
+        "exit": 0,
+        "seconds": 0.9
+      },
+      {
+        "name": "process_tests",
+        "exit": 0,
+        "seconds": 0.1
+      },
+      {
+        "name": "occtl_runtime_tests",
+        "exit": 0,
+        "seconds": 4.2
+      },
+      {
+        "name": "proxy_runtime_tests",
+        "exit": 0,
+        "seconds": 0.8
+      },
+      {
+        "name": "account_access_tests",
+        "exit": 0,
+        "seconds": 1.4
+      },
+      {
+        "name": "account_routes_tests",
+        "exit": 0,
+        "seconds": 0.3
+      },
+      {
+        "name": "account_backend_tests",
+        "exit": 0,
+        "seconds": 0.8
+      },
+      {
+        "name": "server_config_tests",
+        "exit": 0,
+        "seconds": 0.2
+      },
+      {
+        "name": "server_controller_tests",
+        "exit": 0,
+        "seconds": 0.1
+      },
+      {
+        "name": "server_operation_tests",
+        "exit": 0,
+        "seconds": 0.5
+      },
+      {
+        "name": "server_maintenance_tests",
+        "exit": 0,
+        "seconds": 0.4
+      },
+      {
+        "name": "server_package_tests",
+        "exit": 0,
+        "seconds": 8
+      },
+      {
+        "name": "release_tests",
+        "exit": 0,
+        "seconds": 0.2
+      },
+      {
+        "name": "release_metadata_tests",
+        "exit": 0,
+        "seconds": 0.2
+      },
+      {
+        "name": "cleanup_tests",
+        "exit": 0,
+        "seconds": 35.7
+      },
+      {
+        "name": "client/tests/script_tests.js",
+        "exit": 0
+      },
+      {
+        "name": "tests/server_operations_tests.js",
+        "exit": 0
+      }
+    ],
+    "browser_checks": 169,
+    "browser_script_errors": 0,
+    "native_transport_and_lifecycle": "passed"
+  },
+  "deployment": {
+    "artifact_id": 16045794657,
+    "run": 47787392315,
+    "artifact_digest": "sha256:93854909df64b04adae3bcfd156787f0e804991c5d9dce390b65369eb05c6636",
+    "bundle_sha256": "c558b953d27014af21da3ac35ac1fd385f6c2a7392bab946e7f8e95407cf2363",
+    "bundle": "Lansyra-server-ocserv-1.6.1-r1-openwrt-25.12.6-aarch64_generic-ui-0.15.0-r1-20261207-171117.zip",
+    "verified_bundle_files": 29,
+    "verified_runtime_files": 70,
+    "configuration_and_certificate_preserved_during_upgrade": true,
+    "versions": {
+      "ocserv": "1.6.1-r1",
+      "ui": "0.15.0-r1"
+    },
+    "proxy": {
+      "name": "openclash",
+      "ready": true
+    }
+  },
+  "router": {
+    "api": {
+      "passed": 16,
+      "checks": [
+        "installed versions, certificate readiness and API contract",
+        "API version, stale revision and CSRF rejection",
+        "settings impact plan and background operation receipt, completion and duplicate suppression",
+        "create account without exposing password or hash",
+        "unchanged account is a no-op; duplicate account is rejected",
+        "disable, enable, rename, group and password changes",
+        "stop, start, restart and boot enable/disable",
+        "unchanged settings avoid writes; invalid port and JSON null are rejected",
+        "listener, UDP and client limits apply and restore with service restart",
+        "MPTCP applies and restores independently of UDP with kernel capability reporting",
+        "DNS, split routing and route deduplication",
+        "missing certificate rejects candidate and preserves running service",
+        "all five client targets, trust modes, public CA and idempotent certificate initialization",
+        "saved export settings and removed split-DNS field rejection",
+        "20 consecutive status requests return a running service",
+        "owned test accounts removed; original settings and service state restored"
+      ],
+      "errors": [],
+      "boundary": "Real LuCI HTTP API and installed router services; no browser automation or VPN client traffic.",
+      "status_latency_ms": {
+        "median": 182.825,
+        "max": 200.3,
+        "samples": [
+          188.04,
+          200.3,
+          199.02,
+          183.25,
+          171.68,
+          188.32,
+          181.49,
+          177.43,
+          177.22,
+          179.4,
+          182.78,
+          197.55,
+          190.64,
+          177.13,
+          189.7,
+          186.23,
+          182.87,
+          181.64,
+          179.55,
+          168.78
+        ]
+      }
+    },
+    "native_runtime_checks": 4,
+    "traffic": {
+      "boundary": "Real N1 namespace clients with stock OpenConnect 9.12; no external WAN/mobile/multiple-path performance claim",
+      "checks": [
+        "MPTCP-capable TCP handshake on the actual ocserv listener; default restored",
+        "direct account: DNS/pool, DTLS, fresh reconnect, TLS-only, management isolation and disabled-account rejection",
+        "proxy account: DNS/pool, DTLS, fresh reconnect, TLS-only, management isolation and disabled-account rejection",
+        "Original settings/accounts retained; temporary users and network objects removed"
+      ],
+      "results": [
+        {
+          "mode": "direct",
+          "cycle": 1,
+          "transport": "DTLS",
+          "address": "10.77.0.25",
+          "dns": "192.168.18.18",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "direct",
+          "cycle": 2,
+          "transport": "DTLS",
+          "address": "10.77.0.25",
+          "dns": "192.168.18.18",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "direct",
+          "cycle": 3,
+          "transport": "TLS",
+          "address": "10.77.0.25",
+          "dns": "192.168.18.18",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "proxy",
+          "cycle": 1,
+          "transport": "DTLS",
+          "address": "10.78.0.162",
+          "dns": "192.168.19.254",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.51.73"
+            },
+            {
+              "host": "www.google.com",
+              "status": "200",
+              "resolved": "198.18.0.244"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "proxy",
+          "cycle": 2,
+          "transport": "DTLS",
+          "address": "10.78.0.162",
+          "dns": "192.168.19.254",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.51.73"
+            },
+            {
+              "host": "www.google.com",
+              "status": "200",
+              "resolved": "198.18.0.244"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "proxy",
+          "cycle": 3,
+          "transport": "TLS",
+          "address": "10.78.0.162",
+          "dns": "192.168.19.254",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.51.73"
+            },
+            {
+              "host": "www.google.com",
+              "status": "200",
+              "resolved": "198.18.0.244"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        }
+      ],
+      "errors": [],
+      "mptcp": {
+        "curl_exit": 0,
+        "http_status": "200",
+        "counter_delta": {
+          "MPCapableSYNRX": 1,
+          "MPCapableSYNTX": 1,
+          "MPCapableSYNACKRX": 1,
+          "MPCapableACKRX": 1
+        }
+      },
+      "firewall_counters": "table inet unit_vpn_guard {\n\tchain input {\n\t\ttype filter hook input priority filter - 5; policy accept;\n\t\tip saddr 10.255.84.0/29 tcp dport 10443 counter packets 0 bytes 0 accept comment \"VPN transport only\"\n\t\tip saddr 10.255.84.0/29 udp dport 10443 counter packets 0 bytes 0 accept\n\t\tip saddr 10.255.84.0/29 counter packets 0 bytes 0 drop comment \"Never trust WAN NAT sources for management\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority filter - 5; policy accept;\n\t\tiifname \"vpns*\" ip daddr 192.168.18.18 meta l4proto { tcp, udp } th dport 53 counter packets 6 bytes 354 accept\n\t\tiifname \"vpns*\" ip daddr { 192.168.18.1, 192.168.18.2, 192.168.18.18 } counter packets 0 bytes 0 drop comment \"Protect network device management before VPN masquerade\"\n\t\tiifname \"vpns*\" ip daddr 10.255.84.0/29 counter packets 0 bytes 0 drop\n\t}\n\n\tchain before_proxy {\n\t\ttype filter hook prerouting priority -190; policy accept;\n\t\tiifname \"vpns*\" fib daddr type local jump vpn_local_services\n\t}\n\n\tchain vpn_local_services {\n\t\tmeta l4proto { tcp, udp } th dport 53 counter packets 12 bytes 714 return\n\t\tip protocol icmp counter packets 0 bytes 0 return\n\t\tcounter packets 15 bytes 900 drop comment \"VPN users cannot manage OpenWrt before proxy\"\n\t}\n}\n",
+      "passed": 4
+    },
+    "final": {
+      "installed_versions": {
+        "ocserv": "1.6.1-r1",
+        "management_ui": "0.15.0-r1"
+      },
+      "service": "running",
+      "autostart": true,
+      "test_packages_removed": true,
+      "package_set_restored": true,
+      "temporary_network_objects_removed": true,
+      "deleted": [
+        {
+          "path": "/root/lansyra-before-uninstall-kAnPLG",
+          "bytes": 146097
+        },
+        {
+          "path": "/root/lansyra-before-install-20261207-110119-6956",
+          "bytes": 23475
+        },
+        {
+          "path": "/root/lansyra-before-install-20261207-141342-12572",
+          "bytes": 56634
+        },
+        {
+          "path": "/root/lansyra-before-install-20261207-151334-12758",
+          "bytes": 56688
+        },
+        {
+          "path": "/etc/config/ocserv.apk-new",
+          "bytes": 308
+        },
+        {
+          "path": "/tmp/lansyra-update-161-20261207",
+          "bytes": 16509385
+        }
+      ],
+      "deleted_bytes": 16792587,
+      "resources": "Filesystem           1K-blocks      Used Available Use% Mounted on\n/dev/mmcblk2p2         2097152    675968   1211616  36% /\ntmpfs                   918260     15444    902816   2% /tmp\n              total        used        free      shared  buff/cache   available\nMem:        1836520      280736      710124       15780      845660     1431752\nSwap:             0           0           0\n",
+      "process": "Name:\tocserv-main\nVmSize:\t    4852 kB\nVmRSS:\t    3604 kB\nThreads:\t1\nFDs: 13\nName:\tocserv-sm\nVmSize:\t    4752 kB\nVmRSS:\t    2708 kB\nThreads:\t1\nFDs: 7\n",
+      "certificate_and_key_unchanged": true,
+      "protected_config_byte_equality": {
+        "etc/config/network": true,
+        "etc/config/openclash": true,
+        "etc/config/firewall": false
+      },
+      "protected_configuration_semantics": {
+        "etc/config/firewall": {
+          "semantic_equal": true
+        },
+        "etc/config/ocserv": {
+          "semantic_equal": false,
+          "original_account_sections_unchanged": true,
+          "section_types": [
+            "ocserv",
+            "ocservusers",
+            "dns"
+          ],
+          "changed_option_keys": [
+            "easy_client_platform",
+            "listen_mptcp",
+            "easy_cert_mode"
+          ],
+          "equivalent_after_explicit_defaults": true
+        }
+      },
+      "firewall_byte_difference": "UCI reordered the managed UDP entry section around NAT/forwarding sections and reordered its options; ordered sections within each type and their values are identical."
+    },
+    "browser": {
+      "method": "ego-browser DOM and control-state inspection",
+      "versions": {
+        "ui": "0.15.0-r1",
+        "ocserv": "1.6.1"
+      },
+      "service": "running",
+      "accounts": 1,
+      "online": 0,
+      "mptcp_checked": false,
+      "udp_checked": true,
+      "kernel_hint": "enabled; not proof of multiple paths",
+      "settings_visible": true,
+      "boundary": "Device DOM inspected; screenshot capture previously timed out. Local three-provider browser regression passed 169 checks."
+    }
+  },
+  "windows": {
+    "id": 16045962603,
+    "name": "windows-x64",
+    "digest": "sha256:76ee1991a02aea8717eef7976f2456f7a7fbb048d7fa8d57066e86f189dda090",
+    "run": 47787468388,
+    "commit": "521d2ae1502389132c4610b3e86e98e5a680c6e5",
+    "bundle": "Lansyra-20261207-171158-windows-x64.zip",
+    "bundle_sha256": "7cee5765bc857b5baadd4707e3cd50a4ff9dc51b2b255b66aafcb981885b1e26",
+    "version": "0.9.2",
+    "application": "E:/OpenVPN/dist/windows-x64/Lansyra.exe",
+    "userdata_files_preserved": 2,
+    "userdata_backups": [
+      "private-configs/recovery-20261207-refactor/windows-userdata",
+      "private-configs/recovery-20261207-refactor/windows-dist-userdata"
+    ],
+    "userdata_verified_after_cleanup": true
+  },
+  "boundaries": [
+    "Stock OpenConnect 9.12 router namespace client tests do not validate embedded client builds on physical mobile devices.",
+    "MPTCP counters prove negotiation on one loopback path, not simultaneous subflows or bandwidth gains.",
+    "No new external WAN, long-running load or battery measurement.",
+    "Existing certificate and CA verified; nonmatching hostnames remain rejected by CA export."
+  ],
+  "test_adjustments": [
+    "Export checks use --server https://OPLForN1:10443, matching the existing certificate; the management IP doubles as VPN DNS.",
+    "Temporary traffic harness re-reads anonymous UCI IDs before each deletion; after correction the entire traffic and cleanup run passed."
+  ],
+  "cleanup": {
+    "baseline_workspace_bytes": 285857376,
+    "verified_old_artifacts_deleted_bytes": 267096928,
+    "generated_cleanup": [
+      "test-results",
+      "scripts/__pycache__",
+      "tests/__pycache__"
+    ],
+    "databases_found": 0,
+    "retained": [
+      "current server bundle",
+      "current Windows program and userdata",
+      "private configurations",
+      "compact recovery backups",
+      "Git history"
+    ],
+    "workspace_after_bytes": 38690019,
+    "workspace_net_reduction_bytes": 247167357,
+    "workspace_reduction_percent": 86.465,
+    "snapshot_note": "Logical file sizes including .git, before the final documentation commit; final evidence and Git metadata add a small amount.",
+    "workspace_top_level_after": {
+      ".clang-format": 241,
+      ".gitattributes": 432,
+      ".gitignore": 486,
+      "CMakeLists.txt": 1088,
+      "LICENSE": 35149,
+      "README.md": 15450,
+      "THIRD-PARTY-NOTICES.md": 4221,
+      ".git": 2993213,
+      ".github": 44615,
+      "artifacts": 638164,
+      "client": 1517650,
+      "desktop": 124771,
+      "dist": 23026393,
+      "docs": 306146,
+      "mobile": 521032,
+      "private-configs": 8221326,
+      "resources": 37012,
+      "scripts": 130920,
+      "server": 399659,
+      "tests": 672051
+    },
+    "system_temp_cleanup": {
+      "status": "blocked_by_automatic_approval",
+      "reason": "blocked by policy",
+      "retained_bytes": 37088030,
+      "paths": [
+        "C:/Users/bridge/AppData/Local/Temp/lansyra-review-20261207/ocserv-1.6.1",
+        "C:/Users/bridge/AppData/Local/Temp/lansyra-review-20261207/openconnect-9.21",
+        "C:/Users/bridge/AppData/Local/Temp/lansyra-refactor-20261207"
+      ],
+      "action_replayed": false
+    }
+  }
+}
