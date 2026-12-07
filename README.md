@@ -2,7 +2,7 @@
 
 当前维护版本使用管理 API v7，配置读取与证书/隔离探测分开；不兼容旧管理接口。公共 `.vpn` 仍为 Version 1，CA 严格使用 PEM。模块边界见 [架构说明](docs/ARCHITECTURE.md)，平台支持与格式见 [公共配置契约](docs/CONNECTION-PROFILE.md)，验证范围见 [验证记录](docs/VALIDATION.md)。
 
-岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.1、macOS 13+ Universal 客户端 0.2.1 和 Linux amd64/arm64 桌面客户端 0.3.0，以及 Android 0.4.2 / iOS 0.3.0 移动客户端。配套 ocserv 1.6.0-r14 服务端和中文管理页 0.14.4-r1。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
+岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.2、macOS 13+ Universal 客户端 0.2.2 和 Linux amd64/arm64 桌面客户端 0.3.1，以及 Android 0.4.3 / iOS 0.3.1 移动客户端。配套 ocserv 1.6.1-r1 服务端和中文管理页 0.15.0-r1。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
 
 客户端界面名称统一为 **岚序 Lansyra**，Windows 程序为 `Lansyra.exe`，Linux 包和命令为 `lansyra`，Android / iOS 默认安装 ID 为 `io.github.sck03.lansyra`，macOS 为 `io.github.sck03.lansyra.macos`。本轮按未部署项目重构，不迁移旧客户端数据：Windows 使用 schema 3 与独立偏好文件，Android 使用 schema 4，macOS 使用 schema 2。请创建新配置或导入公共连接信息后重新填写凭据；Apple 签名描述文件须匹配应用标识。模块和存储契约见[架构说明](docs/ARCHITECTURE.md)。
 
@@ -29,7 +29,7 @@ Windows 客户端提供服务器配置列表、VPN 信息、独立日志、服�
 
 2026-12-04 修复源码包回归、页内操作恢复及能力页修订重载，按账号断开改用共享绑定索引；Android 策略依赖统一并新增生产源码编译检查。当前变更的验证范围与清理记录见[验证记录](docs/VALIDATION.md)。
 
-0.14.4 管理页使用接口 v7 与设置契约 5，隔离恢复记录为 schema 5，普通事务及路由记录为版本 2，按成套全新安装使用。CA 分发会校验实际服务端证书链、TLS 服务端用途和连接地址；更换外部证书后不会继续分发不匹配的初始 CA。Windows / Android / macOS 编辑器保留本次新输入，清除来自旧服务器的凭据；Windows HOTP 在生成验证码前持久预留计数，失败停止认证。
+0.15.0 管理页使用接口 v7 与设置契约 6，隔离恢复记录为 schema 5，普通事务及路由记录为版本 2，按成套全新安装使用。CA 分发会校验实际服务端证书链、TLS 服务端用途和连接地址；更换外部证书后不会继续分发不匹配的初始 CA。Windows / Android / macOS / iOS 编辑器保留本次新输入，清除来自旧服务器的凭据；Windows HOTP 在生成验证码前持久预留计数，失败停止认证。
 
 状态轮询返回小摘要，仅在账号页且在线内容版本变化时获取列表；摘要缓存命中无需解码完整会话列表；TTL 刷新但内容未变时不重新传输在线列表。Pin、CA 与地址模式分别报告能力和不可用原因。Windows / Linux 的连接控制独立于界面，Android 共用配置解析结果，并按界面、通知和小组件的实际需求请求统计。验证证据和实机边界见[验证记录](docs/VALIDATION.md)。
 
@@ -52,7 +52,7 @@ sh install.sh
 
 ## 账号代理权限与 VPN 专用代理开关
 
-管理页 **0.14.4 / API v7** 支持按账号选择 **主路由直连** 或 **允许代理**，适配 **OpenClash、Nikki、Momo**。两类账号都能通过 VPN 访问家庭局域网；直连账号通过指定主路由和 DNS 上网，授权账号按当前代理规则分流。默认关闭，使用两个独立 IPv4 地址池，连接时验证账号、来源地址与真实隧道接口。部署和切换代理步骤见[账号授权说明](docs/ACCOUNT-ACCESS.md)。 另提供“通用网关”模式：将授权账号送到另一台家庭网关及其 DNS，网关可运行其他代理软件。此模式不修改代理配置，HTTP/SOCKS 端口不能直接作为网关；未知本机透明代理需扩展适配器。
+管理页 **0.15.0 / API v7** 支持按账号选择 **主路由直连** 或 **允许代理**，适配 **OpenClash、Nikki、Momo**。两类账号都能通过 VPN 访问家庭局域网；直连账号通过指定主路由和 DNS 上网，授权账号按当前代理规则分流。默认关闭，使用两个独立 IPv4 地址池，连接时验证账号、来源地址与真实隧道接口。部署和切换代理步骤见[账号授权说明](docs/ACCOUNT-ACCESS.md)。 另提供“通用网关”模式：将授权账号送到另一台家庭网关及其 DNS，网关可运行其他代理软件。此模式不修改代理配置，HTTP/SOCKS 端口不能直接作为网关；未知本机透明代理需扩展适配器。
 
 管理页提供 **VPN 专用上网**，支持 **OpenClash、Nikki、Momo**，自动识别唯一启用的代理。默认关闭；代理由管理员先安装并配置。开启后自动处理 VPN 入口、DNS、访问控制、防火墙和标准流量卸载。普通 LAN 设备不能借 N1 的网关、DNS 或代理端口上网；通过主路由的普通上网保持原有行为。升级 Nikki/Momo 或切换代理前先关闭本开关。
 
@@ -73,7 +73,7 @@ sh install.sh
 - [macOS / Linux 桌面工作流](https://github.com/sck03/ocserv-openwrt/actions/workflows/build-desktop.yml)：macOS Universal 系统扩展编译，Linux 两种架构的原生构建、图形启动测试和 DEB 打包；使用方法见[桌面客户端说明](docs/DESKTOP.md)。
 - Windows 交叉编译、服务端和 Android 使用 `ubuntu-26.04`，iOS 使用 `macos-15`。Actions/管理页脚本检查使用 Node.js 26。运行器系统版本与 N1 固件版本是不同概念。
 - Windows 和服务端工作流均可填写 `release_version` 设置发行套装版本，留空使用北京时间日期和时分秒；标题始终显示真实构建时间。`publish_release=false` 可只构建，两端仅允许 main 发布。
-- Windows 和服务端切换官方源码时只需填写版本号，自动获取/验证官方校验值；服务端最低 1.6.0，按全新安装配置。IPv6 变更及客户端影响见 [上游说明](docs/UPSTREAM-UPDATES.md)。
+- Windows 和服务端切换官方源码时只需填写版本号，自动获取/验证官方校验值；服务端最低 1.6.1，按全新安装配置。IPv6 变更及客户端影响见 [上游说明](docs/UPSTREAM-UPDATES.md)。
 - Windows 和服务端手动工作流全部检查成功后发布独立 Pre-release；[Releases](https://github.com/sck03/ocserv-openwrt/releases) 附件长期保留，Actions artifacts 保留 7 天。移动端工作流目前仅上传 artifacts。
 - 客户端下载附件包含应用、必要运行文件、许可资料和少量版本/校验信息。Windows 包不再附带完整 `WAN.md`，使用说明提供在线文档链接；`BUILDINFO.json` 不参与运行，但保留用于核对组件和构建来源。`licenses/` 和第三方声明属于发行许可资料，不能当作无用代码删除。对应源码单独放在 `corresponding-source`（Windows）或 `linux-source`、`macos-source`、`android-source`、`ios-source` 附件中；测试程序和报告单独上传，安装时无需下载。再分发时仍须提供匹配的对应源码和许可证。
 - Linux DEB 使用系统 GTK、NetworkManager 和 OpenConnect 插件，包本身只有几十 KB 是正常的；首次安装所需依赖由 `apt` 下载。工作流检查真实 ELF、动态库依赖和安装内容，并在干净 Debian 13 / Ubuntu 26.04 环境验证两种架构的安装与启动。

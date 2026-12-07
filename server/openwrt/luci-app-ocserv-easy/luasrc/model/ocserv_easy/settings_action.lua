@@ -17,7 +17,7 @@ function M.new(context)
     local initcerts,restart,wait_running,wait_proxy=context.initcerts,context.restart,context.wait_running,context.wait_proxy
 local managed={}
 for _,key in ipairs({"tcp-port","udp-port","max-clients","max-same-clients","dpd","ipv4-network","ipv4-netmask","ipv6-network","dns","route","auth","compression","predictable-ips","cisco-client-compat","default-domain"}) do managed[key]=true end
-for _,key in ipairs({"server-cert","server-key","split-dns","tunnel-all-dns","ping-leases"}) do managed[key]=true end
+for _,key in ipairs({"server-cert","server-key","split-dns","tunnel-all-dns","ping-leases","listen-mptcp"}) do managed[key]=true end
 local function apply_settings(s,request)
     local values,dns,routes=logic.validate_settings(request.settings)
     for line in (s.extra.."\n"):gmatch("([^\n]*)\n") do

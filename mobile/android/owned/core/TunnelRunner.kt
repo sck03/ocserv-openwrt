@@ -67,11 +67,12 @@ class TunnelRunner(
     private val control = SessionControl<Session>()
     private val session: Session? get() = control.current()
     @Volatile private var tunFd: ParcelFileDescriptor? = null
-    @Volatile private var password: String = inputProfile.password
+    private val authentication = TunnelAuthentication(profile, inputProfile.password,
+        { disconnectRequested.get() || connectionFailure != null }, { userCancelled.set(true) })
 
     private var connectionFailure: String? = null
     init {
-        for (secret in listOf(profile.username, password, profile.authGroup, profile.tokenString)) VpnBus.remember(secret)
+        for (secret in listOf(profile.username, inputProfile.password, profile.authGroup, profile.tokenString)) VpnBus.remember(secret)
     }
 
     fun abort() {
@@ -79,8 +80,7 @@ class TunnelRunner(
         closeTun() // Break a stuck TUN read; the worker alone destroys the native core.
     }
 
-    private var passwordConsumed = false
-    private var authGroupApplied = false
+
 
     fun requestDisconnect() {
         if (disconnectRequested.compareAndSet(false, true)) {
@@ -112,7 +112,7 @@ class TunnelRunner(
             closeTun()
             control.close { runCatching { it.destroy() } }
             runCatching { certificates.close() }
-            password = ""
+            authentication.clear()
             host.onTunnelFinished(this, if (disconnectRequested.get()) null else connectionFailure ?: failure)
         }
     }
@@ -154,7 +154,7 @@ class TunnelRunner(
         }
 
         VpnBus.remember(lib.getCookie())
-        password = ""
+        authentication.clear()
         VpnBus.setStage(ConnectionStage.CONNECTING)
         val connectionResult = lib.makeCSTPConnection()
         connectionFailure?.let { return it }
@@ -388,7 +388,7 @@ class TunnelRunner(
     private inner class Callbacks : SessionCallbacks {
         private var acceptedPin = ""
         private var hotp = profile.tokenString
-        private var authAttempts = 0
+
         override fun onTokenLock(): Int {
             if (profile.softwareTokenMode != 3) return 0
             if (disconnectRequested.get() || connectionFailure != null || !sameServer()) return -1
@@ -509,126 +509,8 @@ class TunnelRunner(
             }
         }
 
-        override fun onProcessAuthForm(form: LibOpenConnect.AuthForm?): Int {
-            if (disconnectRequested.get() || connectionFailure != null) return LibOpenConnect.OC_FORM_RESULT_CANCELLED
-            form ?: return LibOpenConnect.OC_FORM_RESULT_ERR
-            form.opts.orEmpty().forEach { VpnBus.remember(it.value) }
-            if (++authAttempts > 64 || form.opts.orEmpty().size > 256 || !sameServer() || !certificateMatches()) {
-                userCancelled.set(true)
-                return LibOpenConnect.OC_FORM_RESULT_CANCELLED
-            }
-
-            form.banner?.trim()?.takeIf { it.isNotEmpty() }?.let { VpnBus.info(it) }
-            form.error?.trim()?.takeIf { it.isNotEmpty() }?.let { VpnBus.error(it) }
-
-            val groupOpt = form.authgroupOpt
-            if (groupOpt != null && profile.authGroup.isNotBlank() && !authGroupApplied) {
-                val match = matchChoice(groupOpt.choices, profile.authGroup)
-                if (match != null) {
-                    authGroupApplied = true
-                    if (groupOpt.value != match.name) {
-                        groupOpt.value = match.name
-                        VpnBus.info("Selected authentication group \u201c${match.label ?: match.name}\u201d")
-                        return LibOpenConnect.OC_FORM_RESULT_NEWGROUP
-                    }
-                }
-            }
-
-            val unfilled = mutableListOf<LibOpenConnect.FormOpt>()
-
-            for (opt in form.opts.orEmpty()) {
-                if (opt.flags and LibOpenConnect.OC_FORM_OPT_IGNORE.toLong() != 0L) continue
-                when (opt.type) {
-                    LibOpenConnect.OC_FORM_OPT_TEXT ->
-                        if (profile.username.isNotBlank() && looksLikeUsername(opt)) {
-                            VpnBus.remember(profile.username)
-                        opt.value = profile.username
-                        } else { unfilled += opt }
-
-                    LibOpenConnect.OC_FORM_OPT_PASSWORD ->
-                        if (password.isNotEmpty() && !passwordConsumed && !looksLikeToken(opt)) {
-                            VpnBus.remember(password)
-                        opt.value = password
-                            passwordConsumed = true
-                        } else { unfilled += opt }
-
-                    LibOpenConnect.OC_FORM_OPT_SELECT -> {
-                        val choices = opt.choices.orEmpty()
-                        val match = profile.authGroup.takeIf { it.isNotBlank() }
-                            ?.let { matchChoice(opt.choices, it) }
-                        when {
-                            match != null       -> opt.value = match.name
-                            choices.size == 1   -> opt.value = choices[0].name
-                            else                -> unfilled += opt
-                        }
-                    }
-                    else -> Unit
-                }
-            }
-
-            if (unfilled.isEmpty()) return LibOpenConnect.OC_FORM_RESULT_OK
-            if (disconnectRequested.get()) return LibOpenConnect.OC_FORM_RESULT_CANCELLED
-
-            val prompt = UserPrompt.Auth(
-                id      = Interaction.nextId(),
-                title   = form.authID?.trim()?.takeIf { it.isNotEmpty() } ?: "Sign in",
-                banner  = form.banner?.trim()?.takeIf { it.isNotEmpty() },
-                message = form.message?.trim()?.takeIf { it.isNotEmpty() },
-                error   = form.error?.trim()?.takeIf { it.isNotEmpty() },
-                fields  = unfilled.map { opt -> toPromptField(opt) },
-            )
-
-            return when (val result = Interaction.await(prompt) { disconnectRequested.get() }) {
-                is PromptResult.Values -> {
-                    for (opt in unfilled) {
-                        val value = result.values[opt.name] ?: continue
-                        VpnBus.remember(value)
-                        opt.value = value
-                        if (opt.type == LibOpenConnect.OC_FORM_OPT_PASSWORD) {
-                            password = value
-                            passwordConsumed = true
-                        }
-                    }
-                    LibOpenConnect.OC_FORM_RESULT_OK
-                }
-                else -> {
-                    userCancelled.set(true)
-                    LibOpenConnect.OC_FORM_RESULT_CANCELLED
-                }
-            }
-        }
-
-        private fun toPromptField(opt: LibOpenConnect.FormOpt) = PromptField(
-            name   = opt.name.orEmpty(),
-            label  = opt.label?.trim()?.removeSuffix(":")?.takeIf { it.isNotEmpty() } ?: opt.name.orEmpty(),
-            type   = when (opt.type) {
-                LibOpenConnect.OC_FORM_OPT_PASSWORD -> PromptFieldType.PASSWORD
-                LibOpenConnect.OC_FORM_OPT_SELECT   -> PromptFieldType.SELECT
-                else                                -> PromptFieldType.TEXT
-            },
-            prefill = if (opt.type == LibOpenConnect.OC_FORM_OPT_TEXT && looksLikeUsername(opt)) profile.username else "",
-            choices = opt.choices.orEmpty().map { PromptChoice(it.name.orEmpty(), it.label ?: it.name.orEmpty()) },
-        )
-
-        private fun matchChoice(choices: List<LibOpenConnect.FormChoice>?, wanted: String): LibOpenConnect.FormChoice? =
-            choices.orEmpty().firstOrNull {
-                it.name.equals(wanted, ignoreCase = true) || it.label.equals(wanted, ignoreCase = true)
-            }
-
-        private fun looksLikeUsername(opt: LibOpenConnect.FormOpt): Boolean {
-            val name  = opt.name.orEmpty().lowercase()
-            val label = opt.label.orEmpty().lowercase()
-            return name.contains("user") || name.contains("uname") || name.contains("login") ||
-                name == "id" || label.contains("user") || label.contains("login") || label.contains("email")
-        }
-
-        private fun looksLikeToken(opt: LibOpenConnect.FormOpt): Boolean {
-            val text = (opt.name.orEmpty() + " " + opt.label.orEmpty()).lowercase()
-            return text.contains("token") || text.contains("otp") ||
-                text.contains("one-time") || text.contains("secondary") ||
-                text.contains("verification") || text.contains("passcode") ||
-                text.contains("second password")
-        }
+        override fun onProcessAuthForm(form: LibOpenConnect.AuthForm?): Int =
+            authentication.process(form, sameServer() && certificateMatches())
     }
 
     private val defaultUserAgent: String

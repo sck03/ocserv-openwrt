@@ -11,10 +11,7 @@ struct VPNProfile: Codable, Identifiable, Equatable, Sendable {
     var rememberPassword = false
     var credentialReference = ""
     var credentialKey: String { credentialReference.isEmpty ? "" : id + "/" + origin + "/" + credentialReference }
-    var origin: String {
-        guard let url = VPNServerURL(server) else { return "" }
-        return (url.host?.lowercased() ?? "") + ":" + String(url.port ?? 443)
-    }
+    var origin: String { CredentialOriginPolicy.origin(server) }
 
     func validated() throws -> VPNProfile {
         guard let url = VPNServerURL(server), !name.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -27,7 +24,6 @@ struct VPNProfile: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
-enum ProfileEditField { case username, password, pin }
 
 // Editor intent is transient. Secrets and trust inherited from a saved origin
 // cannot follow a changed server unless the user explicitly entered them.
@@ -36,10 +32,11 @@ enum ProfileEditPolicy {
                         edited: Set<ProfileEditField>) -> (profile: VPNProfile, password: String) {
         guard let previous, previous.origin != candidate.origin else { return (candidate, password) }
         var profile = candidate
-        if !edited.contains(.username) { profile.username = "" }
-        if !edited.contains(.pin) { profile.pin = "" }
+        let clear = CredentialOriginPolicy.inheritedFields(from: previous.server, to: candidate.server, edited: edited)
+        if clear.contains(.username) { profile.username = "" }
+        if clear.contains(.pin) { profile.pin = "" }
         profile.credentialReference = ""
-        return (profile, edited.contains(.password) ? password : "")
+        return (profile, clear.contains(.password) ? "" : password)
     }
 }
 

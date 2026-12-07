@@ -96,6 +96,17 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(self.render(config), baseline)
             self.assertEqual(directives(self.startup([config])[0]), directives(baseline))
 
+    def test_mptcp_is_default_off_and_independent_of_dtls(self):
+        for enabled in ("0", "1"):
+            for udp in ("0", "1"):
+                config = dict(self.defaults, listen_mptcp=enabled, udp=udp)
+                rendered, = self.startup([config])
+                self.assertIn("listen-mptcp = " + ("true" if enabled == "1" else "false"), directives(rendered))
+                self.assertEqual(any(line.startswith("udp-port =") for line in directives(rendered)), udp == "1")
+        status = self.lua.eval('require("ocserv.transport")').mptcp_kernel
+        for raw, expected in (("1\n", "enabled"), ("0\n", "disabled"), (None, "unavailable"), ("invalid", "unavailable")):
+            self.assertEqual(status(raw), expected)
+
     def test_ipv6_toggle_does_not_inherit_disabled_state(self):
         dual = dict(self.defaults, ip6addr="fd77::/64")
         configs = [self.defaults, dual, self.defaults, dual]

@@ -184,8 +184,8 @@
         "Another operation is in progress. Try again shortly.",
       ),
       upgrade_required: t(
-        "请先升级到 ocserv 1.6.0 或后续版本。",
-        "Upgrade to ocserv 1.6.0 or later first.",
+        "请先升级到 ocserv 1.6.1 或后续版本。",
+        "Upgrade to ocserv 1.6.1 or later first.",
       ),
       version_unavailable: t(
         "暂时无法读取 ocserv 版本。请稍后刷新重试，或运行诊断脚本检查服务。",

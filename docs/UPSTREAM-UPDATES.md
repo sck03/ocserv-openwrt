@@ -6,7 +6,7 @@
 
 | 组件 | 当前版本 | 官方依据 |
 |---|---|---|
-| OpenConnect / ocserv | 9.21 / 1.6.0 | [OpenConnect 下载](https://www.infradead.org/openconnect/download.html)、[ocserv 归档](https://www.infradead.org/ocserv/download/) |
+| OpenConnect / ocserv | 9.21 / 1.6.1（2026-12-07 更新） | [OpenConnect 下载](https://www.infradead.org/openconnect/download.html)、[ocserv 归档](https://www.infradead.org/ocserv/download/) |
 | OpenSSL | 4.1.0 | [正式发布](https://github.com/openssl/openssl/releases/tag/openssl-4.1.0)，Apache-2.0；取代此前的 3.5 LTS 选择 |
 | GnuTLS / GMP | 3.8.13 / 6.3.0 | [GnuTLS 归档](https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/)、[GMP 归档](https://ftp.gnu.org/gnu/gmp/) |
 | Nettle / stoken | 4.0 / 0.93 | [Nettle 正式归档](https://ftp.gnu.org/gnu/nettle/)、[stoken 正式标签](https://github.com/stoken-dev/stoken/tree/v0.93) |
@@ -19,9 +19,9 @@ Android 直接依赖以 Google Maven / Maven Central 的正式版本元数据核
 
 下面 2026-11-10 的记录说明历史决策；当前清单以上表为准。构建与回归结果见 [验证记录](VALIDATION.md)，编译通过不代表实际设备的耗电、吞吐或长期重连已经测量。
 
-Windows 协议核心默认 OpenConnect 9.21，服务端默认且最低为 ocserv 1.6.0。手动 Actions 只需填写正式源码版本号：ocserv 自动读取官网对应 `.tar.xz.sha256sum`；OpenConnect 自动下载归档及分离签名，使用固定官方主密钥指纹 `BE07D9FD54809AB2C4B0FF5F63762CDA67E2F359` 校验后计算 SHA-256。默认版本复用仓库锁定值。解析只在验证任务中执行一次，构建与源码包共用结果，实际下载仍校验摘要。不存在、预发布、低于最低版本或签名不匹配的源码不会进入编译。
+Windows 协议核心默认 OpenConnect 9.21，服务端默认且最低为 ocserv 1.6.1。切换版本时，ocserv 验证 `.tar.xz.sig`，固定主密钥指纹 `1F42418905D8206AA754CCDC29EE58B996865171`；OpenConnect 验证 `.tar.gz.asc`，固定主密钥指纹 `BE07D9FD54809AB2C4B0FF5F63762CDA67E2F359`。只有 GnuPG 成功且唯一有效签名归属于对应主密钥，才计算 SHA-256。默认版本复用锁定值，解析结果供构建和源码包共用，归档下载仍检查摘要。
 
-本地可运行 `python3 scripts/prepare-build.py server --version 1.6.0` 或 `python3 scripts/prepare-build.py client --version 9.21`。脚本修改当前检出的配方/源码清单；切换其他 OpenConnect 版本需要 GnuPG。内部参数 `--resolved-sha256` 仅供同一工作流的后续任务复用已解析结果。
+本地可运行 `python3 scripts/prepare-build.py server --version 1.6.1` 或 `python3 scripts/prepare-build.py client --version 9.21`。脚本修改当前检出的配方/源码清单；切换上游版本需要 GnuPG。内部参数 `--resolved-sha256` 仅供同一工作流的后续任务复用已解析结果。
 
 ## ocserv 1.6.0 基线
 
@@ -67,7 +67,7 @@ python3 scripts/package-server.py /tmp/sdk-25.12
 
 以下保留当时的选择依据；当前版本以上方 2026-11-17 清单为准，OpenSSL 已升级至 4.1.0 并通过跨平台构建与自动化回归。
 
-[OpenConnect 9.21](https://www.infradead.org/openconnect/download/) 和 [ocserv 1.6.0](https://www.infradead.org/ocserv/download/) 仍为官方最新正式版。OpenTunnel 最新提交仍为清单锁定的 `0535533`。[OpenWrt SDK](https://downloads.openwrt.org/releases/) 的 25.12 系列最新稳定版为 25.12.6，工作流继续在每次运行时解析该系列。GnuTLS 正式标签仍为 3.8.13；开发分支已移除内置 libtasn1 等构建选项，不能直接将未发布分支代入现有配方。
+以下是 2026-11-17 的历史核对记录，ocserv 已在 2026-12-07 升级至 1.6.1。[OpenConnect 9.21](https://www.infradead.org/openconnect/download/) 和 [ocserv 1.6.0](https://www.infradead.org/ocserv/download/) 为当时核对的正式版。OpenTunnel 最新提交仍为清单锁定的 `0535533`。[OpenWrt SDK](https://downloads.openwrt.org/releases/) 的 25.12 系列最新稳定版为 25.12.6，工作流继续在每次运行时解析该系列。GnuTLS 正式标签仍为 3.8.13；开发分支已移除内置 libtasn1 等构建选项，不能直接将未发布分支代入现有配方。
 
 | 组件 | 本轮调整 | 相关修复与适用范围 |
 |---|---|---|

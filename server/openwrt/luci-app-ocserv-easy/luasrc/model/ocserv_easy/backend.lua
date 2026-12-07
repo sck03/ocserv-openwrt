@@ -3,7 +3,7 @@ local nixio = require "nixio"
 local fs = require "nixio.fs"
 local uci = require "luci.model.uci"
 local logic = require "ocserv.logic"
-logic.require(logic.settings_contract==5,"interface_mismatch")
+logic.require(logic.settings_contract==6,"interface_mismatch")
 local access=require "ocserv.access"
 local access_proxy=require "ocserv.access_proxy"
 local guard = require "luci.model.ocserv_easy.guard"
@@ -95,6 +95,7 @@ function M.data(admin,permissions)
     state.firewall_sync=s.firewall_loaded and s.firewall_raw~=nil
     state.users=logic.public_users(s.users)
     state.settings=logic.settings(s.config,s.dns,s.routes)
+    state.transport={mptcp_kernel=require("ocserv.transport").mptcp_kernel(read("/proc/sys/net/mptcp/enabled",16))}
     state.settings_supported=(s.config.auth or "plain")=="plain" and s.config.proxy_arp~="1"
     state.autostart=run({"/etc/init.d/ocserv","enabled"},1)==0
     state.installation_pending=fs.access("/etc/ocserv/easy-install-pending")==true

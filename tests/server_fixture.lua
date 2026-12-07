@@ -34,7 +34,7 @@ local function set_running(value)
 end
 local function reset()
     local cfg=logic.validate_settings(fixture_settings());cfg[".name"]="config";cfg[".type"]="ocserv"
-    S={files={},dirs={},history={},commands={},disk_events={},version="1.6.0",counter=0,online={},sessions={}}
+    S={files={},dirs={},history={},commands={},disk_events={},version="1.6.1",counter=0,online={},sessions={}}
     S.db={cfg,{[".name"]="employee",[".type"]="ocservusers",name="employee01",group="*",password=old_hash},
         {[".name"]="dns1",[".type"]="dns",ip="10.77.0.1"}}
     S.firewall={

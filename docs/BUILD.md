@@ -19,7 +19,7 @@ macOS / Linux 桌面工作流的 `platform` 可选 `all`（默认）、`linux` �
 
 服务端同样提供 `release_version` 和 `publish_release`，关闭后只生成构建附件；发布仅在 main 上执行。`build_jobs=auto` 通过 nproc 使用可用 CPU，GNU Make 和 SDK 的 Ninja 共用额度。`sdk_version` 默认 `auto`，在参数检查阶段解析为 25.12 系列最新稳定补丁版，后续全部架构使用同一版本。SDK 放在 Git 仓库之外，仅构建 ocserv 和独立中文管理页两个 APK。详见 [上游更新](UPSTREAM-UPDATES.md)。
 
-服务端的 `ocserv_version` 默认 `1.6.0`，只需填写正式版本号，脚本自动读取官网对应归档的 SHA-256。Windows 客户端也只需填写 `openconnect_version`；其他版本先通过固定官方签名密钥验证，再计算 SHA-256。默认版本复用仓库锁定值。验证任务解析一次校验值，编译和对应源码任务使用同一结果；下载归档时仍验证摘要，无需手填校验值。
+服务端的 `ocserv_version` 默认 `1.6.1`。Windows 客户端的 `openconnect_version` 默认 `9.21`。切换正式版本时，两者均使用固定官方主密钥验证归档的分离签名，再计算 SHA-256；默认版本复用仓库已验证的锁定值。验证任务只解析一次，编译和对应源码任务使用同一摘要，下载时仍验证摘要。ocserv 使用 `.sig`，OpenConnect 使用 `.asc`，无需依赖不存在的 `.sha256sum`。
 
 服务端按 SDK 版本、目标及解析配方缓存下载归档，每次取用仍校验官方 SHA-256；解压和构建继续使用独立干净目录。Windows 构建在耗时编译前检查 Python 版本及认证测试依赖，缺失时给出安装命令。
 

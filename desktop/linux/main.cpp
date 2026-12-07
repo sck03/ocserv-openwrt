@@ -1,4 +1,5 @@
 #include "connection_controller.h"
+#include "core_diagnostics.h"
 #include "profile_editor.h"
 #include "preferences.h"
 #include "protocol.h"
@@ -407,6 +408,8 @@ public:
             std::ostringstream report;
             report << "Lansyra " LANSYRA_VERSION "\nPlatform: Linux\nNetworkManager: "
                    << (client ? nm_client_get_version(client) : "unavailable")
+                   << "\nInstalled OpenConnect library: " << system_core_version()
+                   << "\nCore ownership: system NetworkManager plugin; Lansyra embedded patches do not apply"
                    << "\nSession: " << session_id() << "\nGeneration: " << stateGeneration
                    << "\nState: " << state << "\nError: " << error
                    << "\nAttempt: " << (connection ? connection->state().attempt : 0) << "\n\n";

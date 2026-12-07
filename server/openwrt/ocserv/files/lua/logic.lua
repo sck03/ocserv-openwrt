@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Pure policy and rendering shared by service startup and management.
 local M = {}
-M.settings_contract = 5
+M.settings_contract = 6
 local access = require "ocserv.access"
 
 function M.fail(code) error({ code = code }, 0) end
@@ -41,8 +41,9 @@ function M.equal(a,b)
 end
 function M.supported_version(value)
     if type(value)~="string" then return false end
-    local major,minor=value:match("^(%d+)%.(%d+)%.%d+")
-    return major~=nil and (tonumber(major)>1 or tonumber(major)==1 and tonumber(minor)>=6)
+    local major,minor,patch=value:match("^(%d+)%.(%d+)%.(%d+)")
+    return major~=nil and (tonumber(major)>1 or tonumber(major)==1 and
+        (tonumber(minor)>6 or tonumber(minor)==6 and tonumber(patch)>=1))
 end
 function M.text(value, limit)
     return type(value) == "string" and #value <= (limit or 1024) and not value:find("[%z\1-\31\127]")
@@ -239,12 +240,12 @@ function M.change_user(users, request, hash_password)
     return copy, revoke
 end
 
-M.defaults = { port="10443", udp_port="", max_clients="32", max_same="1", dpd="60", udp="1", compression="0",
+M.defaults = { port="10443", udp_port="", max_clients="32", max_same="1", dpd="60", udp="1", compression="0", listen_mptcp="0",
     cisco_compat="1", predictable_ips="1", ipaddr="10.77.0.0", netmask="255.255.255.0", ip6addr="", default_domain="", easy_public_url="",
     ping_leases="0",server_cert="/etc/ocserv/server-cert.pem",server_key="/etc/ocserv/server-key.pem" }
 for key,value in pairs(access.defaults) do M.defaults[key]=value end
 local numbers={port={1,65535},max_clients={1,4096},max_same={1,64},dpd={10,3600}}
-local flags={udp=true,compression=true,cisco_compat=true,predictable_ips=true,ping_leases=true}
+local flags={udp=true,compression=true,cisco_compat=true,predictable_ips=true,ping_leases=true,listen_mptcp=true}
 local certificate_modes={pin=true,address=true,profile=true}
 function M.validate_client_profile(server,cert_mode)
     M.require(M.text(server,512),"invalid_url")
@@ -373,7 +374,7 @@ function M.render(template, extra, config, dns, routes, context)
     M.require(domain=="" or M.domain(domain), "invalid_domain")
     local values={ PORT=value("port"), UDP_PORT=value("udp_port")~="" and value("udp_port") or value("port"),
         MAX_CLIENTS=value("max_clients"), MAX_SAME=value("max_same"), DPD=value("dpd"),
-        AUTH="plain[passwd=/var/etc/ocpasswd]", DYNDNS="true",
+        AUTH="plain[passwd=/var/etc/ocpasswd]", DYNDNS="true", LISTEN_MPTCP=flag("listen_mptcp"),
         PREDICTABLE_IPS=flag("predictable_ips"), DEFAULT_DOMAIN=domain, ENABLE_DEFAULT_DOMAIN=domain~="" and "" or "#",
         CISCO_COMPAT=flag("cisco_compat"),
         PING_LEASES=flag("ping_leases"), UDP=value("udp")=="1" and "" or "#", COMPRESSION=value("compression")=="1" and "" or "#",

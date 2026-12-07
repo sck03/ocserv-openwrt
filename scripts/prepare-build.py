@@ -13,6 +13,7 @@ import urllib.request
 from build_common import ROOT
 
 OPENCONNECT_SIGNER = "BE07D9FD54809AB2C4B0FF5F63762CDA67E2F359"
+OCSERV_SIGNER = "1F42418905D8206AA754CCDC29EE58B996865171"
 
 
 def fetch(url, limit):
@@ -34,34 +35,34 @@ def fetch(url, limit):
 def official_checksum(component, version):
     if component == "server":
         name = f"ocserv-{version}.tar.xz"
-        url = f"https://www.infradead.org/ocserv/download/{name}.sha256sum"
-        value = fetch(url, 4096).decode("ascii").strip()
-        match = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?" + re.escape(name), value)
-        if not match:
-            raise ValueError("No unique SHA-256 for the selected release in the official checksum file")
-        return match[1].lower()
-    # OpenConnect publishes detached signatures rather than SHA256SUMS.
-    # Verify the official release signer before deriving the archive digest.
+        url = f"https://www.infradead.org/ocserv/download/{name}"
+        suffix, fingerprint = ".sig", OCSERV_SIGNER
+        key_url = "https://ocserv.openconnect-vpn.net/assets/keys/96865171.asc"
+    else:
+        name = f"openconnect-{version}.tar.gz"
+        url = f"https://www.infradead.org/openconnect/download/{name}"
+        suffix, fingerprint = ".asc", OPENCONNECT_SIGNER
+        key_url = "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x" + fingerprint
+    # Both upstreams publish detached signatures. Derive the digest only after
+    # verifying the pinned primary key, including signatures made by a subkey.
     gpg = shutil.which("gpg")
     if not gpg:
-        raise ValueError("Install GnuPG (gpg) to verify a different OpenConnect release")
-    name = f"openconnect-{version}.tar.gz"
-    url = f"https://www.infradead.org/openconnect/download/{name}"
-    with tempfile.TemporaryDirectory(prefix="openconnect-verify-") as temporary:
+        raise ValueError("Install GnuPG (gpg) to verify a different upstream release")
+    with tempfile.TemporaryDirectory(prefix=f"{component}-verify-") as temporary:
         work = Path(temporary)
         (work / "gnupg").mkdir(mode=0o700)
-        archive, signature, key = (work / item for item in (name, name + ".asc", "signer.asc"))
+        archive, signature, key = (work / item for item in (name, name + suffix, "signer.asc"))
         archive.write_bytes(fetch(url, 64 * 1024 * 1024))
-        signature.write_bytes(fetch(url + ".asc", 65536))
-        key.write_bytes(fetch("https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x" + OPENCONNECT_SIGNER, 1024 * 1024))
+        signature.write_bytes(fetch(url + suffix, 65536))
+        key.write_bytes(fetch(key_url, 1024 * 1024))
         command = [gpg, "--no-options", "--homedir", "gnupg", "--batch", "--no-auto-key-retrieve"]
         subprocess.run([*command, "--import-options", "import-minimal", "--import", key.name],
                        cwd=work, check=True, capture_output=True, timeout=30)
         result = subprocess.run([*command, "--status-fd", "1", "--verify", signature.name, archive.name],
                                 cwd=work, capture_output=True, text=True, timeout=30)
         signatures = [line.split()[2:] for line in result.stdout.splitlines() if line.startswith("[GNUPG:] VALIDSIG ")]
-        if result.returncode or len(signatures) != 1 or signatures[0][-1] != OPENCONNECT_SIGNER:
-            raise ValueError("OpenConnect signature is invalid or does not match the pinned official signer")
+        if result.returncode or len(signatures) != 1 or not signatures[0] or signatures[0][-1] != fingerprint:
+            raise ValueError("Release signature is invalid or does not match the pinned official signer")
         with archive.open("rb") as source:
             return hashlib.file_digest(source, "sha256").hexdigest()
 
@@ -109,7 +110,7 @@ def prepare_server(version, checksum=""):
     recipe = path.read_text(encoding="utf-8")
     current = re.search(r"(?m)^PKG_VERSION:=(\S+)$", recipe).group(1)
     current_hash = re.search(r"(?m)^PKG_HASH:=([0-9a-f]{64})$", recipe).group(1)
-    version, checksum = selected(current, current_hash, version, checksum, (1, 6, 0), "server")
+    version, checksum = selected(current, current_hash, version, checksum, (1, 6, 1), "server")
     recipe = re.sub(r"(?m)^PKG_VERSION:=\S+$", "PKG_VERSION:=" + version, recipe)
     recipe = re.sub(r"(?m)^PKG_HASH:=\S+$", "PKG_HASH:=" + checksum, recipe)
     path.write_text(recipe, encoding="utf-8")

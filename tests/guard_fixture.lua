@@ -153,7 +153,7 @@ end
 local function run(args,timeout,consume)
     local command=table.concat(args," "); S.commands[#S.commands+1]=command
     if command==S.fail_command then S.fail_command=nil; return 1,"failure" end
-    if command=="/usr/sbin/ocserv --version" then return 0,"OpenConnect VPN Server 1.6.0\n" end
+    if command=="/usr/sbin/ocserv --version" then return 0,"OpenConnect VPN Server 1.6.1\n" end
     if command=="/usr/bin/occtl --help" then return 0,"terminate user" end
     if command=="/usr/bin/occtl -j show users" then
         if consume then consume("[]"); return 0,"" end

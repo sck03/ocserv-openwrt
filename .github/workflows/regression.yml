@@ -145,7 +145,7 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          swiftc -import-objc-header client/apple/ServerAddress.h -framework Foundation -framework Security client/apple-app/ConnectionFile.swift desktop/macos/App/ProfilePersistence.swift tests/apple_storage_tests.swift -o /tmp/apple-storage-tests
+          swiftc -import-objc-header client/apple/ServerAddress.h -framework Foundation -framework Security client/apple-app/ConnectionFile.swift client/apple-app/CredentialOriginPolicy.swift desktop/macos/App/ProfilePersistence.swift tests/apple_storage_tests.swift -o /tmp/apple-storage-tests
           /tmp/apple-storage-tests client/tests/public-profiles
           swiftc -parse-as-library -framework Foundation -framework NetworkExtension client/apple-app/TunnelDiagnostics.swift tests/apple_diagnostics_tests.swift -o /tmp/apple-diagnostics-tests
           /tmp/apple-diagnostics-tests

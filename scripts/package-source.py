@@ -18,7 +18,7 @@ def main():
         "package-source.py", "package.ps1", "prepare-build.py", "publish-release.sh", "release_metadata.py",
         "sdk_config.py", "source-directory.py", "sources.json", "test-client.py",
     )
-    tests = ("transport_patch_tests.py", "transport_fixture.c", "build_config_tests.py", "cleanup_tests.py", "client_build_tests.py", "release_tests.py", "release_metadata_tests.py")
+    tests = ("transport_patch_tests.py", "transport_fixture.c", "core_lifecycle_fixture.c", "build_config_tests.py", "cleanup_tests.py", "client_build_tests.py", "release_tests.py", "release_metadata_tests.py")
     files = source_files(ROOT, ("client", "resources", "docs"), (
         "CMakeLists.txt", "README.md", "LICENSE", "THIRD-PARTY-NOTICES.md",
         ".gitignore", ".gitattributes", ".clang-format",

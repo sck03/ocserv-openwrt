@@ -46,8 +46,8 @@ test("JSON null scanning handles large snapshots and every escaped quote boundar
     check(logic.json_has_null(snapshot..',"files":[null]}'))
 end)
 test("1.6 minimum and future versions",function()
-    for _,v in ipairs({"1.6.0","1.6.0-r1","1.7.0","2.0.0"}) do check(logic.supported_version(v)) end
-    for _,v in ipairs({"1.5.0","1.5.9","unknown","1.6","invalid"}) do check(not logic.supported_version(v)) end
+    for _,v in ipairs({"1.6.1","1.6.1-r1","1.7.0","2.0.0"}) do check(logic.supported_version(v)) end
+    for _,v in ipairs({"1.5.0","1.5.9","1.6.0","1.6.0-r14","unknown","1.6","invalid"}) do check(not logic.supported_version(v)) end
 end)
 test("revision respects OpenWrt signed 32-bit formatting",function()
     local native_format=string.format
@@ -612,7 +612,7 @@ test("repeated refresh and invalidation leave bounded runtime files",function()
     check(count==2)
 end)
 test("the official ocserv version banner enables the page",function()
-    reset();check(backend.data().supported and backend.data().version=="1.6.0")
+    reset();check(backend.data().supported and backend.data().version=="1.6.1")
 end)
 test("temporary capability query failures are not cached as an obsolete server",function()
     reset();S.capabilities_timeout=true
@@ -1121,10 +1121,11 @@ test("installed package version and advanced fields have one runtime contract",f
     S.files["/lib/apk/db/installed"]="P:unrelated\nV:1.0\n\nP:luci-app-ocserv-easy\nV:9.2.1-r3\n"
     check(backend.data().ui_version=="9.2.1-r3")
     local settings=fixture_settings()
-    settings.default_domain="vpn.example.com";settings.ping_leases="1"
+    settings.default_domain="vpn.example.com";settings.ping_leases="1";settings.listen_mptcp="1"
     request({action="settings",settings=settings,allow_restart=true})
     check(backend.data().settings.split_dns==nil and S.candidate:find("ping-leases = true",1,true))
     check(S.candidate:find("tunnel-all-dns = true",1,true))
+    check(backend.data().settings.listen_mptcp=="1" and S.candidate:find("listen-mptcp = true",1,true))
     check(backend.export("pin","vpn.example.com","android"))
 end)
 test("a reachable DNS family is required before restarting",function()

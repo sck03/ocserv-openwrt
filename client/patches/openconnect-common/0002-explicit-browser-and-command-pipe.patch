@@ -1,0 +1,30 @@
+From: Lansyra maintainers
+Subject: Require browser opt-in and initialize both command pipe descriptors
+
+The embedded library must not launch a server-provided URI through the OS
+without an application browser callback. Keep the callback API available.
+An uncreated command pipe must not close descriptor zero during cleanup.
+
+--- a/library.c
++++ b/library.c
+@@ -96,11 +96,8 @@
+ 	vpninfo->try_http_auth = 1;
+ 	vpninfo->proxy_auth[AUTH_TYPE_BASIC].state = AUTH_DEFAULT_DISABLED;
+ 	vpninfo->http_auth[AUTH_TYPE_BASIC].state = AUTH_DEFAULT_DISABLED;
+-#if defined(DEFAULT_EXTERNAL_BROWSER)
+-	vpninfo->external_browser = DEFAULT_EXTERNAL_BROWSER;
+-#else
++	/* Embedded clients opt in through an explicit browser callback. */
+ 	vpninfo->external_browser = NULL;
+-#endif
+ 	vpninfo->localname = NULL;
+ 	vpninfo->unique_hostname = NULL;
+ 	vpninfo->port = 443;
+@@ -196,6 +193,7 @@
+ 	vpninfo->dtls_fd = -1;
+ 	vpninfo->need_poll_cmd_fd = -1;
+ 	vpninfo->cmd_fd = -1;
++	vpninfo->cmd_fd_write = -1;
+ 	init_pkt_queue(&vpninfo->free_queue);
+ 	init_pkt_queue(&vpninfo->incoming_queue);
+ 	init_pkt_queue(&vpninfo->outgoing_queue);

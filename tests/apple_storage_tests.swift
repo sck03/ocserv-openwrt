@@ -62,6 +62,9 @@ struct StorageTests {
         var changedOrigin = referenced
         changedOrigin.server = "https://other.example.com"
         precondition(referenced.credentialKey != changedOrigin.credentialKey)
+        precondition(CredentialOriginPolicy.origin("https://VPN.example.com") == CredentialOriginPolicy.origin("https://vpn.example.com:443/group"))
+        precondition(CredentialOriginPolicy.inheritedFields(from: valid.server, to: "https://other.example.com", edited: [.password]) == [.username, .pin])
+        precondition(CredentialOriginPolicy.inheritedFields(from: "https://vpn.example.com", to: "https://vpn.example.com:10443", edited: []).count == 3)
         let inherited = ProfileEditPolicy.prepare(changedOrigin, previous: referenced,
             password: "stale saved input", edited: [])
         precondition(inherited.password.isEmpty && inherited.profile.pin.isEmpty && inherited.profile.username.isEmpty)

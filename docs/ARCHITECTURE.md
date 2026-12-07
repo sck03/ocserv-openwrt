@@ -12,7 +12,7 @@
 
 公共 `.vpn` 与管理接口的字段、版本和平台能力见 [CONNECTION-PROFILE.md](CONNECTION-PROFILE.md)。公共连接信息与平台私有设置分离，新增字段先定义支持范围，再接通校验、持久化、执行和界面。
 
-当前版本使用管理接口 v7、设置契约 5、隔离记录 schema 5 和可丢弃查询缓存格式 3。公共 `.vpn` 仍为版本 1；Windows schema 3、Android schema 4、macOS schema 2 的文件结构未改变，不新增旧版本迁移层。管理端统一下发隧道 DNS，代理端负责后续 DNS/代理分流。
+当前版本使用管理接口 v7、设置契约 6、隔离记录 schema 5 和可丢弃查询缓存格式 3。公共 `.vpn` 仍为版本 1；Windows schema 3、Android schema 4、macOS schema 2 的文件结构未改变，不新增旧版本迁移层。管理端统一下发隧道 DNS，代理端负责后续 DNS/代理分流。
 
 按账号授权分为纯策略 `ocserv.access`、会话与路由执行 `access_runtime`/`access_routes`、代理调度 `access_proxy` 三层。OpenClash 独立适配，Nikki/Momo 共用 `access_ucode`；`proxy_registry` 和 `proxy_template` 放在核心共享模块中。管理后台负责事务、服务顺序和回滚，不让核心依赖 LuCI。账号变更、命令行和 LuCI 使用同一写入入口。网络配置、代理 UCI、入口模板和单账号派生配置纳入持久恢复，失败时先恢复代理，再恢复 VPN。
 

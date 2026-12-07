@@ -5,6 +5,7 @@ auth = "|AUTH|"
 banner = "Welcome to OpenWRT"
 # Re-resolve the hostname on reconnect, including DDNS managed upstream.
 listen-host-is-dyndns = |DYNDNS|
+listen-mptcp = |LISTEN_MPTCP|
 max-clients = |MAX_CLIENTS|
 rate-limit-ms = 100
 max-same-clients = |MAX_SAME|

@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 发布版本号（如 1.6.0）；留空使用北京时间日期和时分秒
+        description: 发布版本号（如 1.6.1）；留空使用北京时间日期和时分秒
         type: string
         default: ""
       ocserv_version:
-        description: ocserv 官方源码版本（至少 1.6.0；自动获取官方 SHA-256）
+        description: ocserv 官方源码版本（至少 1.6.1；自动获取官方 SHA-256）
         type: string
-        default: "1.6.0"
+        default: "1.6.1"
       sdk_version:
         description: OpenWrt 25.12.x SDK 版本；填 auto 选择 25.12 系列最新稳定版
         type: string

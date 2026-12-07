@@ -9,6 +9,7 @@ config ocserv 'config'
 	option netmask '255.255.255.0'
 	option proxy_arp '0'
 	option udp '1'
+	option listen_mptcp '0'
 	option compression '0'
 
 config dns

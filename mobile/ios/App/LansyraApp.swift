@@ -155,6 +155,7 @@ struct ConnectionView: View {
     @AppStorage("username") private var username = ""
     @AppStorage("pin") private var pin = ""
     @State private var password = ""
+    @State private var edited: Set<ProfileEditField> = []
     @State private var importing = false
     @State private var importBusy = false
     @State private var importError: String?
@@ -167,13 +168,19 @@ struct ConnectionView: View {
             Form {
                 Section(header: Text("服务器")) {
                     Button("导入 .vpn 公共配置…") { importing = true }
-                    TextField("vpn.example.com:10443", text: $server)
+                    TextField("vpn.example.com:10443", text: Binding(get: { server }, set: { value in
+                        let clear = CredentialOriginPolicy.inheritedFields(from: server, to: value, edited: edited)
+                        if clear.contains(.username) { username = "" }
+                        if clear.contains(.password) { password = "" }
+                        if clear.contains(.pin) { pin = "" }
+                        server = value
+                    }))
                         .keyboardType(.URL).textInputAutocapitalization(.never).disableAutocorrection(true)
-                    TextField("用户名", text: $username).textInputAutocapitalization(.never).disableAutocorrection(true)
-                    SecureField("密码（不保存）", text: $password)
+                    TextField("用户名", text: credential($username, .username)).textInputAutocapitalization(.never).disableAutocorrection(true)
+                    SecureField("密码（不保存）", text: credential($password, .password))
                 }.disabled(vpn.busy || vpn.connected || vpn.disconnecting)
                 Section(header: Text("服务器证书"), footer: Text("向管理员核实完整公钥指纹。指纹不匹配时拒绝提交账号密码。")) {
-                    TextField("pin-sha256:…", text: $pin)
+                    TextField("pin-sha256:…", text: credential($pin, .pin))
                         .textInputAutocapitalization(.never).disableAutocorrection(true)
                 }
                 Section {
@@ -186,6 +193,7 @@ struct ConnectionView: View {
                             Task {
                                 await vpn.connect(server: server, username: username, password: password, pin: pin)
                                 password = ""
+                                edited = []
                             }
                         }.disabled(vpn.busy || vpn.disconnecting)
                     }
@@ -214,6 +222,7 @@ struct ConnectionView: View {
                             }.value
                             guard !vpn.connected && !vpn.disconnecting else { return }
                             server = value.server; pin = value.pin; username = ""; password = ""
+                            edited = []
                         } catch { importError = error.localizedDescription }
                     }
                 }
@@ -228,6 +237,12 @@ struct ConnectionView: View {
                     Button("关闭") { importError = nil }
                 } message: { Text(importError ?? "") }
         }
+    }
+    private func credential(_ value: Binding<String>, _ field: ProfileEditField) -> Binding<String> {
+        Binding(get: { value.wrappedValue }, set: { next in
+            edited.insert(field)
+            value.wrappedValue = next
+        })
     }
 }
 

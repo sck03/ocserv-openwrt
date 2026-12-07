@@ -121,6 +121,13 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
     var advanced = element("details", {}, [
       element("summary", { text: t("更多设置", "More settings") }),
       element("div", { className: "easy-fields" }, [
+        flag("listen_mptcp", t("启用 MPTCP 监听", "Enable MPTCP listener"),
+          t("默认关闭，仅作用于 TCP/TLS；UDP/DTLS 不受影响。客户端、内核与路径配置均需支持，普通客户端仍使用 TCP。", "Off by default. Applies to TCP/TLS only; UDP/DTLS is unchanged. Requires client, kernel and path support; ordinary clients continue over TCP.") + " " +
+          ((state.transport || {}).mptcp_kernel === "enabled"
+            ? t("内核已允许 MPTCP；这不代表当前连接已协商多路径。", "The kernel permits MPTCP; this does not prove multipath negotiation.")
+            : (state.transport || {}).mptcp_kernel === "disabled"
+              ? t("内核已禁用 MPTCP，当前会回退普通 TCP。", "MPTCP is disabled in the kernel; ordinary TCP will be used.")
+              : t("无法读取内核 MPTCP 能力；不支持时回退普通 TCP。", "Kernel MPTCP capability is unavailable; unsupported systems fall back to TCP."))),
         flag(
           "udp",
           t("启用 UDP 加速（推荐）", "Enable UDP acceleration (recommended)"),
