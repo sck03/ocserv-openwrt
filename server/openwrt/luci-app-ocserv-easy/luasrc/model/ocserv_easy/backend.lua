@@ -273,8 +273,9 @@ function M.sync_proxy()
             logic.require(access_proxy.matches(s.cursor,plan),"access_proxy_acl_conflict")
             return proxy.ready(selected,true) and {effect="unchanged",proxy=selected} or false
         end
-        if not selected or selected=="openclash" then return {effect="unchanged"} end
+        if not selected then return {effect="unchanged"} end
         logic.require(proxy.supports(selected),"guard_proxy_unsupported")
+        if not proxy.needs_ingress(selected) then return {effect="unchanged"} end
         local detected,name=pcall(proxy.detect,s.cursor)
         if not detected then
             -- Enabled but not running yet is transient, not successful sync.

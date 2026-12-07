@@ -238,6 +238,7 @@ function M.status(admin,probe)
     if not ok then return {phase="recovery_failed",enabled=true,reason="guard_state_invalid"} end
     if state then
         if state.admin~=admin then state.token=nil end
+        state.proxy_label=proxy.label(state.proxy)
         return state
     end
     -- The frequent status endpoint only needs transaction state. Full page
@@ -248,6 +249,7 @@ function M.status(admin,probe)
     if success then result.proxy=info.proxy; result.lan=info.lan; result.admin=info.admin; result.pool=info.pool.."/"..info.prefix; if not result.available then result.reason="guard_requires_ocserv" end
     else result.reason=type(info)=="table" and info.code or "guard_unavailable" end
     local last=read(root.."/result.json"); last=last and json.parse(last)
+    result.proxy_label=proxy.label(result.proxy)
     if type(last)=="table" then result.last=last end
     return result
 end

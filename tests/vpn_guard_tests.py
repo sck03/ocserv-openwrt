@@ -43,7 +43,8 @@ def response(label, peer):
 def serve(role):
     ports = ({22: "ssh", 443: "luci", 10443: "ocserv", 53: "dns",
               7890: "http-proxy", 7892: "redirect", 9090: "controller",
-              23456: "custom-proxy"} if role == "router" else {9099: "upstream"})
+              23456: "custom-proxy", 15053: "dns", 18553: "dns", 28053: "dns"}
+             if role == "router" else {9099: "upstream"})
     sockets = []
 
     def connection(conn, peer, label):
@@ -326,6 +327,30 @@ table inet simulated_openclash {
     def test_vpn_transparent_tcp_and_udp_proxy_work(self):
         self.allowed("vpn", "203.0.113.11", 80, "redirect")
         self.allowed("vpn", "203.0.113.11", 443, "tproxy", "udp")
+
+    def test_changed_proxy_ports_preserve_dns_and_management_isolation(self):
+        # The guard sees the original destination before proxy DNAT/TPROXY.
+        # Neither its DNS allowance nor its management denial uses core ports.
+        nsrun(self.router, "nft", "delete", "table", "inet", "simulated_openclash")
+        try:
+            for provider, dns in (("openclash", 18553), ("nikki", 15053), ("momo", 28053)):
+                with self.subTest(provider=provider, dns_port=dns):
+                    rules = self.proxy_rules.replace("simulated_openclash", provider)
+                    rules = rules.replace("redirect to :53", f"redirect to :{dns}")
+                    rules = rules.replace("redirect to :7892", "redirect to :23456")
+                    nsrun(self.router, "nft", "-f", "-", input=rules)
+                    try:
+                        for protocol in ("tcp", "udp"):
+                            self.allowed("vpn", "10.77.0.1", 53, "dns", protocol)
+                            self.denied("vpn", "192.168.19.254", dns, protocol)
+                        self.allowed("vpn", "203.0.113.11", 80, "custom-proxy")
+                        self.allowed("vpn", "203.0.113.11", 443, "tproxy", "udp")
+                        for port in (22, 443, 9090, 23456):
+                            self.denied("vpn", "192.168.19.254", port)
+                    finally:
+                        nsrun(self.router, "nft", "delete", "table", "inet", provider)
+        finally:
+            nsrun(self.router, "nft", "-f", "-", input=self.proxy_rules)
 
     def test_vpn_direct_traffic_is_natted_and_replies_work(self):
         for protocol in ("tcp", "udp"):

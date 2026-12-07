@@ -117,16 +117,11 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
               ),
             );
           if (p.tcp_mode || p.udp_mode) lines.push("TCP: " + p.tcp_mode + "; UDP: " + p.udp_mode);
-          [
-            ["lan_dns_hijack", "DNS"],
-            ["openclash_dns_redirect", "DNS"],
-            ["lan_redirect", "Redirect"],
-            ["lan_tproxy", "TPROXY"],
-          ].forEach(function (item) {
-            var target = (p.targets || {})[item[0]];
+          Object.keys(p.targets || {}).sort().forEach(function (name) {
+            var target = p.targets[name];
             if (!target) return;
             lines.push(
-              item[1] + t(" 规则：", " rules: ") + status(target.available),
+              (target.label || name) + t(" 规则：", " rules: ") + status(target.available),
             );
             array(target.ports).forEach(function (port) {
               lines.push(
@@ -181,9 +176,7 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
         restoring: t("正在恢复…", "Restoring…"),
         recovery_failed: t("恢复需要重试", "Restoration needs a retry"),
       };
-    var proxyName = { openclash: "OpenClash", nikki: "Nikki", momo: "Momo" }[
-      g.proxy
-    ];
+    var proxyName = g.proxy_label || g.proxy;
     var switching = ["queued", "applying", "pending", "restoring"].includes(
       g.phase,
     );

@@ -44,14 +44,16 @@ if command -v lua >/dev/null 2>&1; then
 local ok,err=pcall(function()
     local c=require("luci.model.uci").cursor()
     local proxy=require "luci.model.ocserv_easy.proxy"
+    local registry=require "ocserv.proxy_registry"
     local detected,name=pcall(proxy.detect,c)
     print("Proxy selection: "..(detected and name or type(name)=="table" and name.code or "unavailable"))
-    for _,provider in ipairs({"openclash","nikki","momo"}) do
-        if c:get(provider,"config",provider=="openclash" and "enable" or "enabled")=="1" then
+    for _,provider in ipairs(registry.names(true)) do
+        if c:get(provider,"config",registry.get(provider).option)=="1" then
             local state=proxy.diagnostics(c,provider)
             print(provider..": running="..tostring(state.running).."; VPN ingress="..tostring(state.ingress_ready))
             if state.tcp_mode then print("  TCP="..state.tcp_mode.."; UDP="..tostring(state.udp_mode)) end
-            for _,chain in ipairs({"lan_dns_hijack","lan_redirect","lan_tproxy"}) do
+            local chains={}; for chain in pairs(state.targets) do chains[#chains+1]=chain end; table.sort(chains)
+            for _,chain in ipairs(chains) do
                 local target=state.targets[chain]
                 if target then
                     print("  "..chain..": rules="..tostring(target.available).."; targets="..#target.ports)

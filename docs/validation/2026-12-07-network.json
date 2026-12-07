@@ -1,0 +1,273 @@
+{
+  "date": "2026-12-07",
+  "versions": {
+    "windows": "0.9.1",
+    "ocserv": "1.6.0-r13",
+    "ui": "0.14.3-r1"
+  },
+  "router": {
+    "address": "192.168.19.254",
+    "home_network": "192.168.18.0/23",
+    "main_gateway": "192.168.18.18",
+    "direct_dns": "192.168.18.18",
+    "proxy_dns": "192.168.19.254",
+    "account_policy": true,
+    "certificate_der_sha256": "558ff8d535c76525b5364b29210f3f84b8f5b6c5edc47922d645821e5314a43c",
+    "wan_certificate_matches": true
+  },
+  "transport": {
+    "boundary": "Real router namespace clients; OpenConnect 9.12; not Windows or external WAN",
+    "checks": [
+      "direct pool, direct/side DNS, DTLS and reconnect",
+      "proxy pool, direct/side DNS, DTLS and reconnect"
+    ],
+    "results": [
+      {
+        "mode": "direct",
+        "cycle": 1,
+        "address": "10.77.0.125",
+        "dns": "192.168.18.18",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.77.0.125, with SSL connected and DTLS connected"
+        ]
+      },
+      {
+        "mode": "direct",
+        "cycle": 2,
+        "address": "10.77.0.125",
+        "dns": "192.168.18.18",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.77.0.125, with SSL connected and DTLS connected"
+        ]
+      },
+      {
+        "mode": "proxy",
+        "cycle": 1,
+        "address": "10.78.0.48",
+        "dns": "192.168.19.254",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.78.0.48, with SSL connected and DTLS connected"
+        ],
+        "proxy_destination": "www.google.com",
+        "proxy_destination_ip": "198.18.0.244",
+        "proxy_https_status": "200"
+      },
+      {
+        "mode": "proxy",
+        "cycle": 2,
+        "address": "10.78.0.48",
+        "dns": "192.168.19.254",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.78.0.48, with SSL connected and DTLS connected"
+        ],
+        "proxy_destination": "www.google.com",
+        "proxy_destination_ip": "198.18.0.244",
+        "proxy_https_status": "200"
+      }
+    ],
+    "firewall_counters": "table inet unit_vpn_guard {\n\tchain input {\n\t\ttype filter hook input priority filter - 5; policy accept;\n\t\tip saddr 10.255.84.0/29 tcp dport 10443 counter packets 0 bytes 0 accept comment \"VPN transport only\"\n\t\tip saddr 10.255.84.0/29 udp dport 10443 counter packets 0 bytes 0 accept\n\t\tip saddr 10.255.84.0/29 counter packets 0 bytes 0 drop comment \"Never trust WAN NAT sources for management\"\n\t\tiifname \"vpns*\" meta l4proto { tcp, udp } th dport 53 counter packets 0 bytes 0 accept\n\t\tiifname \"vpns*\" ip protocol icmp counter packets 0 bytes 0 accept\n\t\tiifname \"vpns*\" ip saddr 10.78.0.0/24 ct status dnat tcp dport 7892 counter packets 121 bytes 7642 accept comment \"VPN proxy REDIRECT ingress\"\n\t\tiifname \"vpns*\" ip saddr 10.78.0.0/24 meta mark 0x00000162 meta l4proto udp counter packets 0 bytes 0 accept comment \"VPN proxy TPROXY ingress\"\n\t\tiifname \"vpns*\" ip saddr 10.78.0.0/24 ct status dnat meta l4proto { tcp, udp } th dport 7874 counter packets 12 bytes 712 accept comment \"VPN proxy DNS REDIRECT ingress\"\n\t\tiifname \"vpns*\" counter packets 0 bytes 0 drop comment \"VPN users cannot manage OpenWrt\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority filter - 5; policy accept;\n\t\tiifname \"vpns*\" ip daddr 192.168.18.18 meta l4proto { tcp, udp } th dport 53 counter packets 8 bytes 472 accept\n\t\tiifname \"vpns*\" ip daddr { 192.168.18.1, 192.168.18.2, 192.168.18.18 } counter packets 0 bytes 0 drop comment \"Protect network device management before VPN masquerade\"\n\t\tiifname \"vpns*\" ip daddr 10.255.84.0/29 counter packets 0 bytes 0 drop\n\t}\n}\n"
+  },
+  "windows_authentication": [
+    {
+      "mode": "direct",
+      "terminal": "idle",
+      "elapsed_ms": 184,
+      "error_category": "none",
+      "boundary": "Native Windows client TLS authentication only; nonadministrator local session"
+    },
+    {
+      "mode": "proxy",
+      "terminal": "idle",
+      "elapsed_ms": 208,
+      "error_category": "none",
+      "boundary": "Native Windows client TLS authentication only; nonadministrator local session"
+    }
+  ],
+  "ci": {
+    "server": 47757514686,
+    "windows": 47762759808,
+    "regression": 47762755432,
+    "wan_probe": 47760021546
+  },
+  "windows_ci": {
+    "commit": "8adb923283d102aac44d28a41b10d88492986bdc",
+    "passed": true,
+    "tests": {
+      "crypto": {
+        "passed": 3
+      },
+      "storage": {},
+      "connections": {
+        "passed": 61
+      },
+      "profiles": {
+        "passed": 131
+      },
+      "ui": {
+        "passed": 51
+      },
+      "script_runner": {
+        "passed": 7
+      },
+      "route_recovery": {},
+      "resources": {
+        "passed": 9,
+        "events": 600000,
+        "handles_before": 118,
+        "handles_after": 118,
+        "private_bytes_before": 2117632,
+        "private_bytes_after": 2117632
+      },
+      "proxy": {},
+      "dpi": {},
+      "authentication": {
+        "passed": 35,
+        "total": 35
+      },
+      "network_policy": {
+        "passed": 4
+      },
+      "tunnel": {
+        "passed": 8,
+        "total": 8
+      }
+    },
+    "boundary": "Isolated Windows Wintun/CSTP and 198.18.0.0/24 route tests; no real VPN server."
+  },
+  "limits": [
+    "No local elevated Windows full-tunnel test",
+    "Legacy Fake-IP host route removal denied by Windows; journal retained",
+    "WAN probe verifies TLS and UDP arrival, not WAN DTLS establishment",
+    "No long-duration throughput or device power measurement"
+  ],
+  "cleanup": {
+    "temporary_accounts_removed": false,
+    "router_test_packages_removed": [],
+    "temporary_namespaces_removed": true,
+    "test_transport_exemption_removed": true,
+    "router_uploads_removed_bytes_estimate": 32925286,
+    "active_openclash_database_retained": true,
+    "existing_windows_data_copied_to_current_package": true
+  },
+  "port_independent_guard": {
+    "boundary": "Real router namespace clients; OpenConnect 9.12; not Windows or external WAN",
+    "checks": [
+      "direct pool, direct/side DNS, DTLS and reconnect",
+      "proxy pool, direct/side DNS, DTLS and reconnect"
+    ],
+    "results": [
+      {
+        "mode": "direct",
+        "cycle": 1,
+        "address": "10.77.0.125",
+        "dns": "192.168.18.18",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.77.0.125, with SSL connected and DTLS connected"
+        ],
+        "local_management_denied": [
+          22,
+          80,
+          443,
+          7890,
+          9090
+        ]
+      },
+      {
+        "mode": "direct",
+        "cycle": 2,
+        "address": "10.77.0.125",
+        "dns": "192.168.18.18",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.77.0.125, with SSL connected and DTLS connected"
+        ],
+        "local_management_denied": [
+          22,
+          80,
+          443,
+          7890,
+          9090
+        ]
+      },
+      {
+        "mode": "proxy",
+        "cycle": 1,
+        "address": "10.78.0.48",
+        "dns": "192.168.19.254",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.78.0.48, with SSL connected and DTLS connected"
+        ],
+        "local_management_denied": [
+          22,
+          80,
+          443,
+          7890,
+          9090
+        ],
+        "proxy_destination": "www.google.com",
+        "proxy_destination_ip": "198.18.0.244",
+        "proxy_https_status": "200"
+      },
+      {
+        "mode": "proxy",
+        "cycle": 2,
+        "address": "10.78.0.48",
+        "dns": "192.168.19.254",
+        "dns_ok": true,
+        "https_exit": 0,
+        "https_status": "200",
+        "transport": [
+          "Established DTLS connection (using GnuTLS). Ciphersuite (DTLS1.2)-(PSK)-(AES-256-GCM).",
+          "Configured as 10.78.0.48, with SSL connected and DTLS connected"
+        ],
+        "local_management_denied": [
+          22,
+          80,
+          443,
+          7890,
+          9090
+        ],
+        "proxy_destination": "www.google.com",
+        "proxy_destination_ip": "198.18.0.244",
+        "proxy_https_status": "200"
+      }
+    ],
+    "firewall_counters": "table inet unit_vpn_guard {\n\tchain input {\n\t\ttype filter hook input priority filter - 5; policy accept;\n\t\tip saddr 10.255.84.0/29 tcp dport 10443 counter packets 0 bytes 0 accept comment \"VPN transport only\"\n\t\tip saddr 10.255.84.0/29 udp dport 10443 counter packets 0 bytes 0 accept\n\t\tip saddr 10.255.84.0/29 counter packets 0 bytes 0 drop comment \"Never trust WAN NAT sources for management\"\n\t}\n\n\tchain forward {\n\t\ttype filter hook forward priority filter - 5; policy accept;\n\t\tiifname \"vpns*\" ip daddr 192.168.18.18 meta l4proto { tcp, udp } th dport 53 counter packets 4 bytes 236 accept\n\t\tiifname \"vpns*\" ip daddr { 192.168.18.1, 192.168.18.2, 192.168.18.18 } counter packets 0 bytes 0 drop comment \"Protect network device management before VPN masquerade\"\n\t\tiifname \"vpns*\" ip daddr 10.255.84.0/29 counter packets 0 bytes 0 drop\n\t}\n\n\tchain before_proxy {\n\t\ttype filter hook prerouting priority -190; policy accept;\n\t\tiifname \"vpns*\" fib daddr type local jump vpn_local_services\n\t}\n\n\tchain vpn_local_services {\n\t\tmeta l4proto { tcp, udp } th dport 53 counter packets 8 bytes 476 return\n\t\tip protocol icmp counter packets 0 bytes 0 return\n\t\tcounter packets 20 bytes 1200 drop comment \"VPN users cannot manage OpenWrt before proxy\"\n\t}\n}\n"
+  },
+  "generic_proxy_tests": {
+    "runtime": 24,
+    "guard_transactions": 113,
+    "lifecycle": 6,
+    "ui_each_provider": 33,
+    "table": 20,
+    "polling": 39,
+    "online": 8
+  }
+}

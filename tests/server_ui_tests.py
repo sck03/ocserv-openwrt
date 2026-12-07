@@ -139,6 +139,18 @@ with sync_playwright() as pw:
             expect(dialog).to_contain_text('VPN 流量尚未接入代理')
         dialog.get_by_role('button',name='关闭',exact=True).click()
         checks.append('on-demand diagnostics distinguish a running proxy from missing VPN ingress')
+        def custom_diagnostics(route):
+            response=route.fetch(); payload=response.json()
+            payload['data']['targets']={'fixture_chain':{'label':'Custom transport','available':True,
+                'ports':[{'port':26553,'tcp':True,'udp':False}]}}
+            route.fulfill(response=response,json=payload)
+        page.route('**/easy/proxy-status',custom_diagnostics,times=1)
+        page.get_by_role('button',name='检查代理',exact=True).click()
+        dialog=page.get_by_role('dialog')
+        expect(dialog).to_contain_text('Custom transport')
+        expect(dialog).to_contain_text('26553')
+        dialog.get_by_role('button',name='关闭',exact=True).click()
+        checks.append('diagnostics render provider-declared targets without frontend chain names')
         expect(page.get_by_text('已关闭',exact=True)).to_be_visible()
         page.screenshot(path=str(args.output/'vpn-only-disabled.png'),full_page=True)
         checks.append('optional guard starts disabled with detected LAN information')

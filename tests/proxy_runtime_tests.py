@@ -91,6 +91,8 @@ class ProxyRuntimeTests(unittest.TestCase):
                                         (SERVICE / "storage.lua").read_text(encoding="utf-8"))
         self.lua.execute('package.loaded["ocserv.proxy_registry"]=assert(loadstring(...))()',
                          (ROOT / "server/openwrt/ocserv/files/lua/proxy_registry.lua").read_text(encoding="utf-8"))
+        self.lua.execute('package.loaded["ocserv.proxy_runtime"]=assert(loadstring(...))()',
+                         (SERVICE / "proxy_runtime.lua").read_text(encoding="utf-8"))
         self.proxy = self.lua.execute((MODEL / "proxy.lua").read_text(encoding="utf-8"))
 
     def target(self, name, table, port, kind="redirect"):
@@ -131,6 +133,43 @@ class ProxyRuntimeTests(unittest.TestCase):
         self.assertFalse(state.targets.openclash_dns_redirect.available)
         self.assertEqual(len(state.targets.openclash_dns_redirect.ports), 0)
         self.assertEqual(self.opened, [])
+
+    def test_openclash_custom_transport_ports_are_reported_with_semantic_labels(self):
+        self.target("fw4", "openclash_dns_redirect", 18553)
+        self.target("fw4", "openclash", 28091)
+        self.target("fw4", "openclash_mangle", 32092, "tproxy")
+        self.files["/proc/net/tcp"] = socket_row(18553) + socket_row(28091)
+        self.files["/proc/net/udp"] = socket_row(18553, "07") + socket_row(32092, "07")
+        state = self.proxy.diagnostics(self.lua.globals().cursor, "openclash")
+        self.assertEqual(state.targets.openclash.label, "Redirect")
+        self.assertEqual(state.targets.openclash_mangle.label, "TPROXY")
+        self.assertEqual(state.targets.openclash_dns_redirect.label, "DNS")
+        self.assertEqual(state.targets.openclash.ports[1].port, 28091)
+        self.assertTrue(state.targets.openclash.ports[1].tcp)
+        self.assertTrue(state.targets.openclash_mangle.ports[1].udp)
+
+    def test_runtime_uses_declared_capabilities_for_new_provider_identity(self):
+        self.lua.execute('''
+            local registry=require "ocserv.proxy_registry"
+            local previous=registry.get
+            registry.get=function(name)
+                if name=="fixture" then return {name=name,label="Fixture Proxy",adapter="ucode",
+                    runtime={table="custom_table",dns="custom_dns",redirect="custom_redirect",
+                        ingress="custom_ingress",modes=false}} end
+                return previous(name)
+            end
+        ''')
+        self.target("custom_table", "custom_dns", 26553)
+        self.target("custom_table", "custom_redirect", 26091)
+        self.files["/proc/net/tcp"] = socket_row(26553) + socket_row(26091)
+        self.files["/proc/net/udp"] = socket_row(26553, "07")
+        state = self.proxy.diagnostics(self.lua.globals().cursor, "fixture")
+        self.assertEqual(state.label, "Fixture Proxy")
+        self.assertTrue(state.ingress_ready)
+        self.assertTrue(self.proxy.needs_ingress("fixture"))
+        self.assertTrue(self.proxy.ready("fixture", True))
+        self.assertEqual(state.targets.custom_dns.ports[1].port, 26553)
+        self.assertTrue(state.targets.custom_redirect.ports[1].tcp)
 
     def test_tproxy_uses_its_generated_port_and_udp_listener(self):
         self.settings[("proxy", "udp_mode")] = "tproxy"
