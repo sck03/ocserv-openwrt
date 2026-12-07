@@ -75,10 +75,21 @@
  		return -EINVAL;
 --- a/mainloop.c
 +++ b/mainloop.c
-@@ -199,6 +199,14 @@
+@@ -179,6 +179,9 @@
+ 	if (vpninfo->cmd_fd >= 0) {
+ 		monitor_fd_new(vpninfo, cmd);
+ 		monitor_read_fd(vpninfo, cmd);
++		/* Internal command polling may have been cleared before PAUSE.
++		 * A queued CANCEL must be seen before reconnect on re-entry. */
++		poll_cmd_fd(vpninfo, 0);
+ 	}
+ 
+ 	while (!vpninfo->quit_reason) {
+@@ -198,6 +201,14 @@
+ 			timeout = INT_MAX;
  		else
  			timeout = 1000;
- 
++
 +		/* A caller may resume only to cancel. Consume commands before
 +		 * touching a paused transport or configuring an adapter. */
 +		if (vpninfo->need_poll_cmd_fd)
@@ -86,11 +97,10 @@
 +		if ((vpninfo->got_cancel_cmd || vpninfo->got_pause_cmd) &&
 +		    vpninfo->delay_close == NO_DELAY_CLOSE)
 +			goto process_commands;
-+
+ 
  		if (!tun_is_up(vpninfo)) {
  			if (vpninfo->delay_tunnel_reason) {
- 				vpn_progress(vpninfo, PRG_TRACE, _("Delaying tunnel with reason: %s\n"),
-@@ -213,6 +221,15 @@
+@@ -213,6 +224,15 @@
  			}
  		}
  
@@ -106,7 +116,7 @@
  		if (vpninfo->dtls_state > DTLS_DISABLED) {
  			ret = vpninfo->proto->udp_mainloop(vpninfo, &timeout, udp_r);
  			if (vpninfo->quit_reason)
-@@ -220,10 +237,6 @@
+@@ -220,10 +240,6 @@
  			did_work += ret;
  		}
  
@@ -117,7 +127,7 @@
  
  
  		/* Tun must be last because it will set/clear its bit
-@@ -250,6 +263,7 @@
+@@ -250,6 +266,7 @@
  		if (vpninfo->need_poll_cmd_fd)
  			poll_cmd_fd(vpninfo, 0);
  

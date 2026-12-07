@@ -109,7 +109,7 @@ int main(void) {
     free(v.dtls_addr);
     memset(&v,0,sizeof(v));
     struct protocol proto={tcp,udp,close_udp,NULL};
-    v.proto=&proto; v.tun_fd=1; v.cmd_fd=1; v.dtls_state=1; v.need_poll_cmd_fd=1; v.cancel_type=OC_CMD_CANCEL;
+    v.proto=&proto; v.tun_fd=1; v.cmd_fd=1; v.dtls_state=1; v.need_poll_cmd_fd=0; v.cancel_type=OC_CMD_CANCEL;
     pending_cancel=1;
     assert(openconnect_mainloop(&v,10,1)==-EINTR);
     assert(tcp_calls==0 && udp_calls==0 && setup_calls==0 && shutdown_calls==1);

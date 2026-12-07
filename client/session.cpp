@@ -173,7 +173,7 @@ void Session::progress_callback(void *context, int level, const char *format, ..
         int code = va_arg(failure, int);
         va_end(failure);
         self->tun_failed_ = true;
-        if (self->cleaning_ || (reason && strcmp(reason, "disconnect") == 0))
+        if (reason && strcmp(reason, "disconnect") == 0)
             self->cleanup_failed_ = true;
         self->fail(ErrorCategory::Adapter, code);
     }
