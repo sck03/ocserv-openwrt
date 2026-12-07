@@ -149,7 +149,7 @@ private:
     bool tun_failed_ = false;
     bool tun_ready_ = false;
     bool authentication_rejected_ = false;
-    bool cleaning_ = false, cleanup_failed_ = false;
+    bool cleanup_failed_ = false;
     bool mainloop_finished_ = false;
     std::unique_lock<std::mutex> script_environment_lock_;
     std::filesystem::path script_log_;

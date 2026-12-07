@@ -358,11 +358,9 @@ void Session::cleanup() noexcept {
     if (vpn_ && tun_ready_ && !mainloop_finished_) {
         // PAUSE retains the adapter. Re-enter with CANCEL so the core runs its
         // disconnect script and closes Wintun before vpninfo_free releases data.
-        cleaning_ = true;
         send(OC_CMD_CANCEL);
         openconnect_mainloop(vpn_, 0, RECONNECT_INTERVAL_MIN);
         mainloop_finished_ = true;
-        cleaning_ = false;
     }
     statistics_pending_.store(false);
     {
@@ -370,11 +368,9 @@ void Session::cleanup() noexcept {
         command_ = INVALID_SOCKET;
     }
     if (vpn_) {
-        cleaning_ = true;
         openconnect_clear_cookie(vpn_);
         openconnect_vpninfo_free(vpn_);
         vpn_ = nullptr;
-        cleaning_ = false;
     }
     try {
         read_script_log();
