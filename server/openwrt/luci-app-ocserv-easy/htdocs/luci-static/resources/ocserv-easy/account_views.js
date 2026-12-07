@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mutationButton, confirm, editUser }) {
+window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mutationButton, confirm, editUser, openSettings }) {
   var state, content, accountList = null, onlineList = null, onlineError = null;
   var listViews = { users: { query: "", page: 0 }, online: { query: "", page: 0 } };
   var onlineCounts = Object.create(null);
@@ -74,6 +74,12 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
   }
   function renderUsers() {
     updateOnlinePresence();
+    if (state.settings.account_policy !== "1")
+      content.appendChild(element("section", { className: "easy-card", role: "status" }, [
+        element("p", { text: t("按账号控制尚未启用。下方上网方式仅为已保存的选择，当前连接使用统一网络和 DNS。",
+          "Account policy is off. Access modes below are saved choices; connections currently use shared network and DNS settings.") }),
+        element("button", { type: "button", className: "cbi-button", text: t("配置账号上网策略", "Configure account access"), onClick: openSettings }),
+      ]));
     accountList = createList(
       listViews.users,
       [
@@ -125,7 +131,9 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
         return element("tr", {}, [
           element("td", { text: user.name }),
           element("td", { text: user.group }),
-          element("td", { text: user.invalid_access ? t("权限无效，请修改", "Invalid policy; edit account") : user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router") }),
+          element("td", { text: user.invalid_access ? t("权限无效，请修改", "Invalid policy; edit account") :
+            (user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router")) +
+            (state.settings.account_policy === "1" ? "" : t("（未生效）", " (inactive)")) }),
           element("td", {
             className: user.needs_password || user.invalid_access
               ? "easy-bad"

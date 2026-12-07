@@ -93,6 +93,11 @@ patched_source_for() {
     if [[ ! -d "$destination" ]]; then
         stage=$(mktemp -d "$work/$name-source.XXXXXX") || return
         cp -a "$source/." "$stage/" || return
+        if [[ "$name" == openconnect ]]; then
+            for patchfile in "$root/client/patches/openconnect-common/"*.patch; do
+                patch --batch --forward --fuzz=0 -d "$stage" -p1 < "$patchfile" >&2 || return
+            done
+        fi
         for patchfile in "$root/client/patches/$name/"*.patch; do
             patch --batch --forward --fuzz=0 -d "$stage" -p1 < "$patchfile" >&2 || return
         done

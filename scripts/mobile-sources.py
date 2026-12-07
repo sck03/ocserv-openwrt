@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import tarfile
 import importlib.util
+import subprocess
 from build_common import ROOT, download_verified
 
 MANIFEST = ROOT / "mobile/sources.json"
@@ -62,6 +63,9 @@ def prepare(platform, *, app_only=False):
     else:
         for key in selected:
             unpack(archives[key], work, entries[key]["directory"])
+        for patch in sorted((ROOT / "client/patches/openconnect-common").glob("*.patch")):
+            subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i", str(patch)],
+                           cwd=work / entries["openconnect"]["directory"], check=True)
     (work / "BUILDINFO.json").write_text(json.dumps(
         {key: entries[key] for key in selected}, indent=2) + "\n", encoding="utf-8")
 

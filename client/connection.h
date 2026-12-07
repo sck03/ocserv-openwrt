@@ -6,6 +6,7 @@ enum class State {
     Idle,
     Connecting,
     Authenticating,
+    Negotiating,
     Configuring,
     Connected,
     Reconnecting,
@@ -38,6 +39,7 @@ struct SessionStatus {
 };
 struct Statistics {
     std::wstring ipv4, ipv6, dns, tls_cipher, dtls_cipher;
+    bool udp_disabled = false;
     uint64_t downloaded = 0, uploaded = 0;
 };
 inline constexpr unsigned RetryLimit = 3;

@@ -204,7 +204,7 @@ with sync_playwright() as pw:
     dialog = page.get_by_role('dialog')
     dialog.get_by_label('登录账号', exact=True).focus()
     page.keyboard.press('Shift+Tab')
-    expect(dialog.get_by_role('button', name='保存并生效', exact=True)).to_be_focused()
+    expect(dialog.get_by_role('button', name='保存账号', exact=True)).to_be_focused()
     page.keyboard.press('Tab')
     expect(dialog.get_by_label('登录账号', exact=True)).to_be_focused()
     page.keyboard.press('Escape')

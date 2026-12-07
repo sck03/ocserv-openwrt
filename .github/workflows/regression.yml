@@ -31,6 +31,7 @@ jobs:
           python tests/build_config_tests.py
           python tests/client_build_tests.py
           node client/tests/script_tests.js
+          python tests/transport_patch_tests.py
           python tests/mobile_build_tests.py
           python tests/linux_source_tests.py
       - name: Backend and access policy regressions

@@ -2,6 +2,7 @@
 #include "profile.h"
 #include "diagnostics.h"
 #include "network_policy.h"
+#include "route_recovery.h"
 #include <openconnect.h>
 #include <atomic>
 #include <functional>
@@ -116,6 +117,7 @@ private:
     bool send(char command);
     void persist(const std::function<void(Profile &)> &change);
     std::wstring current_origin() const;
+    RouteRecovery route_recovery_;
     Profile profile_;
     ProfileStore *store_;
     Language language_;

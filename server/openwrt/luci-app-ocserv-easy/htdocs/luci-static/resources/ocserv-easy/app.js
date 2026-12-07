@@ -192,8 +192,8 @@
       ),
     );
   }
-  var editUser = window.OcservEasyAccounts({ t, element, field, showModal, complete });
-  var accountViews = window.OcservEasyAccountViews({ t, element, array, accountButton, mutationButton, confirm, editUser });
+  var editUser = window.OcservEasyAccounts({ t, element, field, showModal, complete, getSettings: function () { return state.settings; } });
+  var accountViews = window.OcservEasyAccountViews({ t, element, array, accountButton, mutationButton, confirm, editUser, openSettings: function () { selectTab("settings"); } });
   var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, errors, confirm, request, notice, errorText });
   var renderGuard = window.OcservEasyGuard({ t, element, array, errors, showReader, button, mutationButton, complete, notice, errorText, confirm, writable });
   var renderExport = window.OcservEasyExport({ t, element, field, options, mutationButton, button, complete, notice, errorText });

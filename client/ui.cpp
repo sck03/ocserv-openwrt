@@ -243,6 +243,8 @@ std::wstring state_text(State state, Language language) {
         return tr(language, L"正在连接…", L"Connecting…");
     case State::Authenticating:
         return tr(language, L"正在验证身份…", L"Authenticating…");
+    case State::Negotiating:
+        return tr(language, L"正在协商 UDP 加密通道…", L"Negotiating encrypted UDP transport…");
     case State::Configuring:
         return tr(language, L"正在配置 VPN 网络…", L"Configuring VPN network…");
     case State::Connected:

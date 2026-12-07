@@ -66,6 +66,7 @@ function echo(level, msg)
 
 function run(cmd, optional)
 {
+    var started = new Date().getTime();
     var fullCmd = comspec + " /C \"" + cmd + "\" 2>&1";
     echo(DEBUG, "-> " + fullCmd);
     var oExec = ws.Exec(fullCmd);
@@ -83,6 +84,7 @@ function run(cmd, optional)
     }
     echo((exitCode != 0 ? (optional ? INFO : ERROR) : TRACE), "   stdout+stderr dump: " + s);
 
+    echo(DEBUG, "Command completed in " + (new Date().getTime() - started) + " ms");
     return s;
 }
 

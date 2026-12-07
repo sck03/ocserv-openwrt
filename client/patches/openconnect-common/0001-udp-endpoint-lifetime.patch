@@ -1,0 +1,127 @@
+--- a/ssl.c
++++ b/ssl.c
+@@ -1081,7 +1081,15 @@
+ 
+ int udp_sockaddr(struct openconnect_info *vpninfo, int port)
+ {
++	/* The UDP endpoint is a snapshot, independent of TCP/DDNS retries. */
+ 	free(vpninfo->dtls_addr);
++	vpninfo->dtls_addr = NULL;
++	if (!vpninfo->peer_addr ||
++	    !((vpninfo->peer_addr->sa_family == AF_INET &&
++	       vpninfo->peer_addrlen == sizeof(struct sockaddr_in)) ||
++	      (vpninfo->peer_addr->sa_family == AF_INET6 &&
++	       vpninfo->peer_addrlen == sizeof(struct sockaddr_in6))))
++		return -EINVAL;
+ 	vpninfo->dtls_addr = malloc(vpninfo->peer_addrlen);
+ 	if (!vpninfo->dtls_addr)
+ 		return -ENOMEM;
+@@ -1118,8 +1126,20 @@
+ int udp_connect(struct openconnect_info *vpninfo)
+ {
+ 	int fd, sndbuf;
+-
+-	fd = socket(vpninfo->peer_addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
++	socklen_t addrlen;
++
++	/* A failed TCP reconnect may have freed peer_addr. Do not borrow its
++	 * family or length for an already negotiated UDP endpoint. */
++	if (!vpninfo->dtls_addr)
++		return -EINVAL;
++	if (vpninfo->dtls_addr->sa_family == AF_INET)
++		addrlen = sizeof(struct sockaddr_in);
++	else if (vpninfo->dtls_addr->sa_family == AF_INET6)
++		addrlen = sizeof(struct sockaddr_in6);
++	else
++		return -EINVAL;
++
++	fd = socket(vpninfo->dtls_addr->sa_family, SOCK_DGRAM, IPPROTO_UDP);
+ 	if (fd < 0) {
+ 		vpn_perror(vpninfo, _("Open UDP socket"));
+ 		return -EINVAL;
+@@ -1147,13 +1167,13 @@
+ 		int dtls_bind_addrlen;
+ 		memset(&dtls_bind_addr, 0, sizeof(dtls_bind_addr));
+ 
+-		if (vpninfo->peer_addr->sa_family == AF_INET) {
++		if (vpninfo->dtls_addr->sa_family == AF_INET) {
+ 			struct sockaddr_in *addr = &dtls_bind_addr.in;
+ 			dtls_bind_addrlen = sizeof(*addr);
+ 			addr->sin_family = AF_INET;
+ 			addr->sin_addr.s_addr = INADDR_ANY;
+ 			addr->sin_port = htons(vpninfo->dtls_local_port);
+-		} else if (vpninfo->peer_addr->sa_family == AF_INET6) {
++		} else if (vpninfo->dtls_addr->sa_family == AF_INET6) {
+ 			struct sockaddr_in6 *addr = &dtls_bind_addr.in6;
+ 			dtls_bind_addrlen = sizeof(*addr);
+ 			addr->sin6_family = AF_INET6;
+@@ -1162,7 +1182,7 @@
+ 		} else {
+ 			vpn_progress(vpninfo, PRG_ERR,
+ 				     _("Unknown protocol family %d. Cannot use UDP transport\n"),
+-				     vpninfo->peer_addr->sa_family);
++				     vpninfo->dtls_addr->sa_family);
+ 			vpninfo->dtls_attempt_period = 0;
+ 			closesocket(fd);
+ 			return -EINVAL;
+@@ -1175,7 +1195,7 @@
+ 		}
+ 	}
+ 
+-	if (connect(fd, vpninfo->dtls_addr, vpninfo->peer_addrlen)) {
++	if (connect(fd, vpninfo->dtls_addr, addrlen)) {
+ 		vpn_perror(vpninfo, _("Connect UDP socket"));
+ 		closesocket(fd);
+ 		return -EINVAL;
+--- a/mainloop.c
++++ b/mainloop.c
+@@ -199,6 +199,14 @@
+ 		else
+ 			timeout = 1000;
+ 
++		/* A caller may resume only to cancel. Consume commands before
++		 * touching a paused transport or configuring an adapter. */
++		if (vpninfo->need_poll_cmd_fd)
++			poll_cmd_fd(vpninfo, 0);
++		if ((vpninfo->got_cancel_cmd || vpninfo->got_pause_cmd) &&
++		    vpninfo->delay_close == NO_DELAY_CLOSE)
++			goto process_commands;
++
+ 		if (!tun_is_up(vpninfo)) {
+ 			if (vpninfo->delay_tunnel_reason) {
+ 				vpn_progress(vpninfo, PRG_TRACE, _("Delaying tunnel with reason: %s\n"),
+@@ -213,6 +221,15 @@
+ 			}
+ 		}
+ 
++		ret = vpninfo->proto->tcp_mainloop(vpninfo, &timeout, tcp_r);
++		if (vpninfo->quit_reason)
++			break;
++		did_work += ret;
++		/* Reconnect can stop for PAUSE without restoring the TCP peer. */
++		if ((vpninfo->got_cancel_cmd || vpninfo->got_pause_cmd) &&
++		    vpninfo->delay_close == NO_DELAY_CLOSE)
++			goto process_commands;
++
+ 		if (vpninfo->dtls_state > DTLS_DISABLED) {
+ 			ret = vpninfo->proto->udp_mainloop(vpninfo, &timeout, udp_r);
+ 			if (vpninfo->quit_reason)
+@@ -220,10 +237,6 @@
+ 			did_work += ret;
+ 		}
+ 
+-		ret = vpninfo->proto->tcp_mainloop(vpninfo, &timeout, tcp_r);
+-		if (vpninfo->quit_reason)
+-			break;
+-		did_work += ret;
+ 
+ 
+ 		/* Tun must be last because it will set/clear its bit
+@@ -250,6 +263,7 @@
+ 		if (vpninfo->need_poll_cmd_fd)
+ 			poll_cmd_fd(vpninfo, 0);
+ 
++process_commands:
+ 		if (vpninfo->got_cancel_cmd) {
+ 			if (vpninfo->delay_close != NO_DELAY_CLOSE) {
+ 				if (vpninfo->delay_close == DELAY_CLOSE_IMMEDIATE_CALLBACK) {

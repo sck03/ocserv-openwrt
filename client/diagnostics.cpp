@@ -14,6 +14,8 @@ const char *state_name(State state) {
         return "connecting";
     case State::Authenticating:
         return "authenticating";
+    case State::Negotiating:
+        return "negotiating";
     case State::Configuring:
         return "configuring";
     case State::Connected:

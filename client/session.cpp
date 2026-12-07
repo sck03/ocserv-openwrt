@@ -223,6 +223,7 @@ void Session::statistics_callback(void *context, const oc_stats *stats) {
         }
         event.statistics.tls_cipher = safe(openconnect_get_cstp_cipher(self->vpn_));
         event.statistics.dtls_cipher = safe(openconnect_get_dtls_cipher(self->vpn_));
+        event.statistics.udp_disabled = self->profile_.disable_udp;
         self->emit(std::move(event));
     } catch (...) {
     }
@@ -309,16 +310,12 @@ bool Session::prepare_script_log() {
             tr(language_, L"当前实例已有一个 VPN 连接。", L"This instance already has a VPN connection.");
         return false;
     }
-    wchar_t temporary[32768]{};
-    DWORD length = GetTempPathW(32768, temporary);
-    if (!length || length >= 32768) {
-        error_ = system_error(GetLastError());
+    if (!route_recovery_.acquire(error_))
         return false;
-    }
     auto id = random_id();
     if (id.empty())
         return false;
-    script_log_ = std::filesystem::path(temporary) / (L"Lansyra-" + wide(id) + L".log");
+    script_log_ = route_recovery_.directory() / (wide(id) + L".log");
     if (!write_atomic(script_log_, "", error_))
         return false;
     DWORD needed = GetEnvironmentVariableW(L"VPN_SCRIPT_LOG", nullptr, 0);
@@ -404,6 +401,7 @@ void Session::cleanup() noexcept {
     }
     if (script_environment_lock_.owns_lock())
         script_environment_lock_.unlock();
+    route_recovery_.reset();
     previous_script_log_.clear();
     script_log_read_ = 0;
     tun_ready_ = false;
@@ -635,11 +633,18 @@ bool Session::run_attempt() {
             fail(connection_error(result, ErrorCategory::Network), result);
         return false;
     }
+    IN_ADDR endpoint{};
+    const char *peer = openconnect_get_hostname(vpn_);
+    if (peer && InetPtonA(AF_INET, peer, &endpoint) == 1 &&
+        (ntohl(endpoint.s_addr) & 0xfffe0000u) == 0xc6120000u)
+        log(PRG_ERR, utf8(tr(language_,
+            L"VPN 入口解析到了 198.18.0.0/15 测试地址段，可能是代理 Fake-IP。请将 VPN 域名排除 Fake-IP 并直连，否则 DTLS 可能不可用。",
+            L"The VPN endpoint resolves into 198.18.0.0/15, possibly a proxy Fake-IP. Exclude the VPN hostname from Fake-IP and route it directly; DTLS may otherwise fail.")));
     if (!profile_.disable_udp && openconnect_setup_dtls(vpn_, profile_.dtls_period) < 0)
         log(PRG_INFO, utf8(tr(language_, L"UDP 暂不可用，继续使用 TLS 连接。",
                               L"UDP is unavailable; continuing with the TLS connection.")));
     if (!tun_ready_)
-        state(State::Configuring);
+        state(profile_.disable_udp ? State::Configuring : State::Negotiating);
     while (!stopped()) {
         if (!wait_until_resumed())
             break;

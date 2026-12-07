@@ -50,6 +50,16 @@ def prepare(app, root):
                  '| grep "Java_org_infradead_libopenconnect_LibOpenConnect_mainloop" >/dev/null; then')
     value = once(value, 'LDFLAGS="-L$PREFIX/lib -Wl,--gc-sections"',
                  'LDFLAGS="-L$PREFIX/lib -Wl,--gc-sections -Wl,-z,max-page-size=16384"')
+    # Apply shared transport fixes once, after extracting a verified build copy.
+    shutil.copytree(root / "client/patches/openconnect-common", app / "native/transport-patches")
+    value = once(value, 'OC_SRC="$BUILD_DIR/src/openconnect-$OPENCONNECT_VER"',
+                 'OC_SRC="$BUILD_DIR/src/openconnect-$OPENCONNECT_VER"\n'
+                 'if [[ ! -f "$OC_SRC/.lansyra-transport" ]]; then\n'
+                 '  for fix in "$(dirname "$0")"/transport-patches/*.patch; do\n'
+                 '    patch --batch --forward --fuzz=0 -d "$OC_SRC" -p1 < "$fix"\n'
+                 '  done\n'
+                 '  touch "$OC_SRC/.lansyra-transport"\n'
+                 'fi')
     native.write_text(value, encoding="utf-8")
     net_test = app / "app/src/test/java/dev/opentunnel/vpn/NetTest.kt"
     value = once(net_test.read_text(encoding="utf-8"), 'import dev.opentunnel.vpn.util.Net',

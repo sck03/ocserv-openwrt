@@ -54,7 +54,7 @@ const char *prompt_name(Prompt::Kind kind) {
 }
 } // namespace
 int wmain(int argc, wchar_t **argv) {
-    if (argc != 2) {
+    if (argc != 2 && !(argc == 3 && wcscmp(argv[2], L"--allow-network-changes") == 0)) {
         std::cerr << "Usage: native_session_tests <synthetic-loopback-fixture.json>\n";
         return 2;
     }
@@ -72,9 +72,10 @@ int wmain(int argc, wchar_t **argv) {
         profile.name = L"Synthetic loopback test";
         profile.gateway = wide(input.at("gateway").get<std::string>());
         std::wstring normalized, origin;
+        const bool real_router = argc == 3;
         if (!normalize_gateway(profile.gateway, normalized, &origin) ||
-            !(origin.rfind(L"https://127.0.0.1:", 0) == 0 || origin.rfind(L"https://localhost:", 0) == 0 ||
-              origin.rfind(L"https://[::1]:", 0) == 0))
+            (!real_router && !(origin.rfind(L"https://127.0.0.1:", 0) == 0 || origin.rfind(L"https://localhost:", 0) == 0 ||
+              origin.rfind(L"https://[::1]:", 0) == 0)))
             throw std::runtime_error("Only loopback fixture gateways are allowed");
         auto directory = std::filesystem::u8path(input.at("directory").get<std::string>());
         ProfileStore store(directory);
@@ -101,6 +102,8 @@ int wmain(int argc, wchar_t **argv) {
             profile.certificate_file = wide(input.value("certificate_file", std::string()));
             profile.key_file = wide(input.value("key_file", std::string()));
             profile.disable_udp = input.value("disable_udp", false);
+            if (real_router && !profile.fixed_pin)
+                throw std::runtime_error("Real-router tests require an independently verified fixed pin");
             profile.script = wide(input.value("script", std::string()));
             profile.reconnect_timeout = 5;
             if (!store.save(profile, error))
@@ -207,6 +210,9 @@ int wmain(int argc, wchar_t **argv) {
                     final_statistics = event.statistics;
                     output["statistics"] = {{"ipv4", utf8(event.statistics.ipv4)},
                                             {"ipv6", utf8(event.statistics.ipv6)},
+                                            {"dns", utf8(event.statistics.dns)},
+                                            {"dtls_cipher", utf8(event.statistics.dtls_cipher)},
+                                            {"tls_cipher", utf8(event.statistics.tls_cipher)},
                                             {"downloaded", event.statistics.downloaded},
                                             {"uploaded", event.statistics.uploaded}};
                 } else if (event.kind == Event::Kind::Prompt) {

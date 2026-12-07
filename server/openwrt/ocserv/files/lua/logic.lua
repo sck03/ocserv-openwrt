@@ -380,8 +380,8 @@ function M.render(template, extra, config, dns, routes, context)
         IPV4ADDR=value("ipaddr"), NETMASK=value("netmask"), IPV6ADDR=value("ip6addr"),
         ENABLE_IPV6=value("ip6addr")~="" and "" or "#",
         SERVER_CERT=value("server_cert"), SERVER_KEY=value("server_key"),
-        USER_CONFIG=config.account_policy=="1" and access.directory or "/etc/ocserv/config-per-user/",
-        GROUP_CONFIG=config.account_policy=="1" and "#" or "" }
+        USER_CONFIG=access.directory,
+        USER_CONFIG_PREFIX=config.account_policy=="1" and "" or "#" }
     for _,value in pairs(values) do M.require(M.text(value,512) and not value:find("[~&]"), "unsafe_config_value") end
     local output={template:gsub("|([A-Z0-9_]+)|",function(key) M.require(values[key]~=nil,"unknown_template"); return values[key] end),
         "\n",extra or "","\n"}

@@ -11,7 +11,7 @@ target_link_options(client_model INTERFACE -static -static-libgcc -static-libstd
     -Wl,--major-os-version,10 -Wl,--minor-os-version,0
     -Wl,--major-subsystem-version,6 -Wl,--minor-subsystem-version,2)
 target_link_libraries(client_model PUBLIC ws2_32 winhttp crypt32 bcrypt advapi32 user32 shell32 ole32 gdi32 comctl32 comdlg32 normaliz fwpuclnt)
-add_library(client_session STATIC session.cpp session_auth.cpp certificates.cpp)
+add_library(client_session STATIC session.cpp session_auth.cpp certificates.cpp route_recovery.cpp)
 target_include_directories(client_session PUBLIC "${VPN_DEPS}/include")
 target_link_libraries(client_session PUBLIC
     -Wl,--start-group client_model
@@ -77,6 +77,9 @@ if(BUILD_TESTING)
     target_link_libraries(native_session_tests PRIVATE client_session)
     target_link_options(native_session_tests PRIVATE -municode)
     set_target_properties(native_session_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    add_executable(native_route_recovery_tests tests/route_recovery_tests.cpp)
+    target_link_libraries(native_route_recovery_tests PRIVATE client_session)
+    add_test(NAME native_route_recovery COMMAND native_route_recovery_tests)
     add_executable(native_script_tests tests/script_runner_tests.cpp)
     target_link_libraries(native_script_tests PRIVATE client_session)
     target_link_options(native_script_tests PRIVATE -municode)

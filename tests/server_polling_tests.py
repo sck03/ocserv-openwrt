@@ -49,7 +49,7 @@ with sync_playwright() as pw:
         pending_data.append(route)
         page.evaluate('window.savedSnapshotWaiting = true')
     page.route('**/easy/data', capture_saved_snapshot)
-    dialog.get_by_role('button', name='保存并生效', exact=True).click()
+    dialog.get_by_role('button', name='保存账号', exact=True).click()
     expect(dialog.get_by_label('登录账号', exact=True)).to_be_disabled()
     expect(dialog.get_by_label('密码', exact=True)).to_be_disabled()
     expect(page.get_by_role('button', name='刷新', exact=True)).to_be_disabled()
@@ -59,7 +59,7 @@ with sync_playwright() as pw:
         pending_actions[0].fulfill(response=pending_actions[0].fetch())
     page.wait_for_function('window.savedSnapshotWaiting === true')
     assert len(pending_data) == 1
-    expect(dialog.get_by_role('button', name='保存并生效', exact=True)).to_be_disabled()
+    expect(dialog.get_by_role('button', name='保存账号', exact=True)).to_be_disabled()
     expect(dialog.get_by_role('button', name='取消', exact=True)).to_be_disabled()
     page.clock.run_for(12000)
     assert len(pending_actions) == len(pending_data) == 1
@@ -273,7 +273,7 @@ with sync_playwright() as pw:
     dialog.get_by_label('密码', exact=True).fill('FixturePassword123')
     dialog.get_by_label('再次输入密码', exact=True).fill('FixturePassword123')
     with page.expect_response('**/easy/action'):
-        dialog.get_by_role('button', name='保存并生效', exact=True).click()
+        dialog.get_by_role('button', name='保存账号', exact=True).click()
     older[0][0].fulfill(response=older[0][1])
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(page.get_by_role('cell', name='refresh-race', exact=True)).to_have_count(1)
@@ -287,7 +287,7 @@ with sync_playwright() as pw:
     dialog.get_by_label('登录账号', exact=True).fill('refresh-error-race')
     dialog.get_by_label('密码', exact=True).fill('FixturePassword123')
     dialog.get_by_label('再次输入密码', exact=True).fill('FixturePassword123')
-    dialog.get_by_role('button', name='保存并生效', exact=True).click()
+    dialog.get_by_role('button', name='保存账号', exact=True).click()
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(page.get_by_role('cell', name='refresh-error-race', exact=True)).to_have_count(1)
     older[0][0].abort()

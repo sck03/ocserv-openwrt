@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }) {
+window.OcservEasyAccounts = function ({ t, element, field, showModal, complete, getSettings }) {
   function editUser(user) {
+    var policyEnabled = getSettings().account_policy === "1";
     var name = element("input", {
       value: user ? user.name : "",
       maxlength: 64,
@@ -64,8 +65,11 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
       ),
       field(t("再次输入密码", "Confirm password"), repeat),
       field(t("上网方式", "Internet access"), access,
-        t("在服务设置开启按账号控制后生效。两种方式都能访问家庭局域网；直连账号使用主路由和指定 DNS。",
-          "Applies when account access control is enabled in service settings. Both modes reach the home LAN; direct accounts use the main router and its specified DNS.")),
+        policyEnabled
+          ? t("账号策略已启用。直连使用主路由和直连 DNS；代理使用代理连接的 DNS。已在线的账号需重新连接。",
+              "Account policy is enabled. Direct access uses the main router and direct DNS; proxy access uses proxy DNS. Active accounts must reconnect.")
+          : t("当前未启用按账号控制：此选择仅保存，连接仍使用统一网络和 DNS。请先在服务设置填写家庭网段、主路由和直连 DNS，再启用账号策略。",
+              "Account policy is off: this choice is saved only; connections use shared network and DNS settings. Configure the home LAN, main router and direct DNS in Service settings, then enable account policy.")),
       element("div", { className: "easy-field wide" }, [
         element("label", { className: "easy-check" }, [
           enabled,
@@ -117,7 +121,7 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete }
         });
         password.value = repeat.value = "";
       },
-      t("保存并生效", "Save and activate"),
+      t("保存账号", "Save account"),
     );
   }
   return editUser;
