@@ -77,6 +77,14 @@ struct StorageTests {
         sameOrigin.server += "/new-group"
         let sameOriginEdit = ProfileEditPolicy.prepare(sameOrigin, previous: referenced, password: "session input", edited: [])
         precondition(sameOriginEdit.password == "session input" && sameOriginEdit.profile.pin == referenced.pin)
+        var editor = ProfileEditingState()
+        editor.select(referenced, password: "inherited")
+        editor.profile.server = changedOrigin.server
+        editor.editPassword("explicit new password")
+        editor.prepare(previous: referenced)
+        precondition(editor.password == "explicit new password" && editor.profile.username.isEmpty && editor.profile.pin.isEmpty)
+        editor.select(valid)
+        precondition(editor.fields.isEmpty && editor.password.isEmpty && editor.profile == valid)
         let decoded = try JSONDecoder().decode(ProfileFile.self, from: data)
         precondition(decoded.schema == 2)
         let attributes = try FileManager.default.attributesOfItem(atPath: path.path)

@@ -61,8 +61,6 @@ import dev.opentunnel.vpn.ui.components.SectionCard
 import dev.opentunnel.vpn.util.HapticHelper
 import dev.opentunnel.vpn.util.RememberScrollHaptic
 import dev.opentunnel.vpn.util.Strings
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 private val REPORTED_OS = listOf(
     "android" to "Android",
@@ -102,61 +100,26 @@ fun ProfileScreen(
 ) {
     val lang = appLanguage
     val context = LocalContext.current
-    var draft by remember(profile.id) { mutableStateOf(profile) }
-    var dnsText by remember(profile.id) { mutableStateOf(profile.customDnsServers.joinToString("\n")) }
-    var baseline by remember(profile.id) { mutableStateOf(profile) }
-    var editedFields by remember(profile.id) { mutableStateOf(emptySet<ProfileField>()) }
-    var busy by remember(profile.id) { mutableStateOf(false) }
-    var operationError by remember(profile.id) { mutableStateOf<String?>(null) }
+    val editor = remember(profile.id) { ProfileEditor(profile) }
     val scope = rememberCoroutineScope()
     var showPassword by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
-    var triedSaving by remember { mutableStateOf(false) }
 
     val scrollState = rememberScrollState()
     RememberScrollHaptic(scrollState, hapticFeedbackEnabled)
 
-    // Form Validation Rules
-    val nameError = draft.name.trim().isBlank()
-    val serverError = draft.server.trim().isBlank()
-    val mtuError = draft.mtu > 0 && draft.mtu !in 576..1500
-    val dpdError = draft.overrideDpdTimeout && draft.dpdSeconds !in 1..86400
-    val dnsError = draft.customDnsServers.size > 3 || draft.customDnsServers.any { !dev.opentunnel.vpn.util.Net.isValidIp(it) }
-
-    val isFormValid = !nameError && !serverError && !mtuError && !dpdError && !dnsError
-
-    val handleSaveAndExit = {
-        triedSaving = true
-        if (isFormValid && !busy) {
-            HapticHelper.performClick(context, hapticFeedbackEnabled)
-            val submitted = draft
-            busy = true
-            operationError = null
-            scope.launch {
-                try {
-                    val saved = onSave(ProfileEdit(submitted.copy(name = submitted.name.trim(), server = submitted.server.trim()), editedFields))
-                    val unchanged = draft == submitted
-                    baseline = saved
-                    draft = if (unchanged) saved else draft.copy(id = saved.id,
-                        caCertPath = if (draft.caCertPath == submitted.caCertPath) saved.caCertPath else draft.caCertPath,
-                        userCertPath = if (draft.userCertPath == submitted.userCertPath) saved.userCertPath else draft.userCertPath,
-                        privateKeyPath = if (draft.privateKeyPath == submitted.privateKeyPath) saved.privateKeyPath else draft.privateKeyPath)
-                    if (unchanged) onBack()
-                } catch (error: CancellationException) { throw error }
-                catch (error: Exception) { operationError = Strings.profileSaveFailed(lang) }
-                finally { busy = false }
-            }
-        }
+    val handleSaveAndExit: () -> Unit = {
+        if (editor.save(scope, onSave, onBack)) HapticHelper.performClick(context, hapticFeedbackEnabled)
     }
 
     val handleBackNavigation = {
-        if (busy) {
+        if (editor.busy) {
             Unit
-        } else if (draft == baseline) {
+        } else if (!editor.changed) {
             onBack()
-        } else if (isFormValid) {
+        } else if (editor.valid) {
             handleSaveAndExit()
         } else {
             showDiscardConfirm = true
@@ -166,22 +129,22 @@ fun ProfileScreen(
     BackHandler(onBack = handleBackNavigation)
 
     val caCertLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { editedFields += setOf(ProfileField.CA, ProfileField.PIN); draft = draft.copy(caCertPath = it.toString(), trustedCertificate = "") }
+        uri?.let { editor.editedFields += setOf(ProfileField.CA, ProfileField.PIN); editor.draft = editor.draft.copy(caCertPath = it.toString(), trustedCertificate = "") }
     }
     val userCertLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { editedFields += ProfileField.CERTIFICATE; draft = draft.copy(userCertPath = it.toString()) }
+        uri?.let { editor.editedFields += ProfileField.CERTIFICATE; editor.draft = editor.draft.copy(userCertPath = it.toString()) }
     }
     val privateKeyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { editedFields += ProfileField.KEY; draft = draft.copy(privateKeyPath = it.toString()) }
+        uri?.let { editor.editedFields += ProfileField.KEY; editor.draft = editor.draft.copy(privateKeyPath = it.toString()) }
     }
 
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text(Strings.editProfileTitle(lang, draft.name)) },
+                title = { Text(Strings.editProfileTitle(lang, editor.draft.name)) },
                 navigationIcon = {
-                    IconButton(onClick = handleBackNavigation, enabled = !busy) {
+                    IconButton(onClick = handleBackNavigation, enabled = !editor.busy) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -189,8 +152,8 @@ fun ProfileScreen(
                     containerColor = Color.Transparent,
                 ),
                 actions = {
-                    if (draft.id.isNotBlank() && onDelete != null) {
-                        IconButton(onClick = { showDeleteConfirm = true }, enabled = !busy) {
+                    if (editor.draft.id.isNotBlank() && onDelete != null) {
+                        IconButton(onClick = { showDeleteConfirm = true }, enabled = !editor.busy) {
                             Icon(
                                 Icons.Rounded.Delete,
                                 contentDescription = Strings.delete(lang),
@@ -200,7 +163,7 @@ fun ProfileScreen(
                     }
                     TextButton(
                         onClick = handleSaveAndExit,
-                        enabled = !busy && (isFormValid || !triedSaving),
+                        enabled = !editor.busy && (editor.valid || !editor.triedSaving),
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(6.dp))
@@ -218,7 +181,14 @@ fun ProfileScreen(
                 .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            operationError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            editor.failure?.let { failure ->
+                val message = when (failure) {
+                    ProfileEditor.Failure.SAVE -> Strings.profileSaveFailed(lang)
+                    ProfileEditor.Failure.DELETE -> Strings.deleteProfileFailed(lang)
+                    ProfileEditor.Failure.FORGET_CERTIFICATE -> Strings.forgetCertificateFailed(lang)
+                }
+                Text(message, color = MaterialTheme.colorScheme.error)
+            }
             // ── Section 1: Essential Connection Information ──────────────────
             SectionCard(title = Strings.essentialConnection(lang)) {
                 Column(
@@ -226,14 +196,14 @@ fun ProfileScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     OutlinedTextField(
-                        value = draft.name,
-                        enabled = !busy,
-                        onValueChange = { draft = draft.copy(name = it) },
+                        value = editor.draft.name,
+                        enabled = !editor.busy,
+                        onValueChange = { editor.draft = editor.draft.copy(name = it) },
                         label = { Text(Strings.profileName(lang)) },
                         placeholder = { Text(Strings.profileNameExample(lang)) },
                         singleLine = true,
-                        isError = triedSaving && nameError,
-                        supportingText = if (triedSaving && nameError) {
+                        isError = editor.triedSaving && editor.nameError,
+                        supportingText = if (editor.triedSaving && editor.nameError) {
                             { Text(Strings.fieldRequired(lang), color = MaterialTheme.colorScheme.error) }
                         } else null,
                         shape = MaterialTheme.shapes.small,
@@ -241,14 +211,14 @@ fun ProfileScreen(
                     )
 
                     OutlinedTextField(
-                        value = draft.server,
-                        enabled = !busy,
-                        onValueChange = { draft = draft.copy(server = it) },
+                        value = editor.draft.server,
+                        enabled = !editor.busy,
+                        onValueChange = { editor.draft = editor.draft.copy(server = it) },
                         label = { Text(Strings.serverAddress(lang)) },
                         placeholder = { Text("vpn.example.com") },
                         singleLine = true,
-                        isError = triedSaving && serverError,
-                        supportingText = { Text(if (triedSaving && serverError) Strings.fieldRequired(lang) else Strings.serverCredentials(lang)) },
+                        isError = editor.triedSaving && editor.serverError,
+                        supportingText = { Text(if (editor.triedSaving && editor.serverError) Strings.fieldRequired(lang) else Strings.serverCredentials(lang)) },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Next,
@@ -259,10 +229,10 @@ fun ProfileScreen(
 
                     ProfileDropdown(
                         label = Strings.vpnProtocol(lang),
-                        enabled = !busy,
+                        enabled = !editor.busy,
                         options = PROTOCOLS,
-                        selected = draft.protocol,
-                        onSelected = { draft = draft.copy(protocol = it) },
+                        selected = editor.draft.protocol,
+                        onSelected = { editor.draft = editor.draft.copy(protocol = it) },
                     )
                 }
             }
@@ -274,9 +244,9 @@ fun ProfileScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     OutlinedTextField(
-                        value = draft.username,
-                        enabled = !busy,
-                        onValueChange = { editedFields += ProfileField.USERNAME; draft = draft.copy(username = it) },
+                        value = editor.draft.username,
+                        enabled = !editor.busy,
+                        onValueChange = { editor.editedFields += ProfileField.USERNAME; editor.draft = editor.draft.copy(username = it) },
                         label = { Text(Strings.username(lang)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
@@ -285,9 +255,9 @@ fun ProfileScreen(
                     )
 
                     OutlinedTextField(
-                        value = draft.authGroup,
-                        enabled = !busy,
-                        onValueChange = { editedFields += ProfileField.GROUP; draft = draft.copy(authGroup = it) },
+                        value = editor.draft.authGroup,
+                        enabled = !editor.busy,
+                        onValueChange = { editor.editedFields += ProfileField.GROUP; editor.draft = editor.draft.copy(authGroup = it) },
                         label = { Text(Strings.authGroup(lang)) },
                         singleLine = true,
                         shape = MaterialTheme.shapes.small,
@@ -295,9 +265,9 @@ fun ProfileScreen(
                     )
 
                     OutlinedTextField(
-                        value = draft.password,
-                        enabled = !busy,
-                        onValueChange = { editedFields += ProfileField.PASSWORD; draft = draft.copy(password = it) },
+                        value = editor.draft.password,
+                        enabled = !editor.busy,
+                        onValueChange = { editor.editedFields += ProfileField.PASSWORD; editor.draft = editor.draft.copy(password = it) },
                         label = { Text(Strings.password(lang)) },
                         supportingText = { Text(Strings.savedPasswordHint(lang)) },
                         singleLine = true,
@@ -308,8 +278,8 @@ fun ProfileScreen(
                         ),
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (draft.password.isNotEmpty()) {
-                                    IconButton(onClick = { draft = draft.copy(password = "") }, enabled = !busy) {
+                                if (editor.draft.password.isNotEmpty()) {
+                                    IconButton(onClick = { editor.draft = editor.draft.copy(password = "") }, enabled = !editor.busy) {
                                         Icon(
                                             imageVector = Icons.Rounded.Clear,
                                             contentDescription = Strings.clearPassword(lang),
@@ -330,17 +300,17 @@ fun ProfileScreen(
 
                     ProfileDropdown(
                         label = Strings.softwareToken(lang),
-                        enabled = !busy,
+                        enabled = !editor.busy,
                         options = SOFTWARE_TOKENS,
-                        selected = draft.softwareTokenMode.toString(),
-                        onSelected = { draft = draft.copy(softwareTokenMode = it.toIntOrNull() ?: 0) },
+                        selected = editor.draft.softwareTokenMode.toString(),
+                        onSelected = { editor.draft = editor.draft.copy(softwareTokenMode = it.toIntOrNull() ?: 0) },
                     )
 
-                    if (draft.softwareTokenMode > 0) {
+                    if (editor.draft.softwareTokenMode > 0) {
                         OutlinedTextField(
-                            value = draft.tokenString,
-                            enabled = !busy,
-                            onValueChange = { editedFields += ProfileField.TOKEN; draft = draft.copy(tokenString = it) },
+                            value = editor.draft.tokenString,
+                            enabled = !editor.busy,
+                            onValueChange = { editor.editedFields += ProfileField.TOKEN; editor.draft = editor.draft.copy(tokenString = it) },
                             label = { Text(Strings.tokenString(lang)) },
                             supportingText = { Text(Strings.savedTokenHint(lang)) },
                             singleLine = true,
@@ -349,20 +319,20 @@ fun ProfileScreen(
                         )
                     }
 
-                    ProfileCertificateField(lang, Strings.caCertificate(lang), draft.caCertPath.isNotEmpty(), !busy,
-                        onSelect = { caCertLauncher.launch("*/*") }, onClear = { editedFields += ProfileField.CA; draft = draft.copy(caCertPath = "") })
-                    ProfileCertificateField(lang, Strings.userCertificate(lang), draft.userCertPath.isNotEmpty(), !busy,
-                        onSelect = { userCertLauncher.launch("*/*") }, onClear = { editedFields += ProfileField.CERTIFICATE; draft = draft.copy(userCertPath = "") })
-                    ProfileCertificateField(lang, Strings.privateKey(lang), draft.privateKeyPath.isNotEmpty(), !busy,
-                        onSelect = { privateKeyLauncher.launch("*/*") }, onClear = { editedFields += ProfileField.KEY; draft = draft.copy(privateKeyPath = "") })
+                    ProfileCertificateField(lang, Strings.caCertificate(lang), editor.draft.caCertPath.isNotEmpty(), !editor.busy,
+                        onSelect = { caCertLauncher.launch("*/*") }, onClear = { editor.editedFields += ProfileField.CA; editor.draft = editor.draft.copy(caCertPath = "") })
+                    ProfileCertificateField(lang, Strings.userCertificate(lang), editor.draft.userCertPath.isNotEmpty(), !editor.busy,
+                        onSelect = { userCertLauncher.launch("*/*") }, onClear = { editor.editedFields += ProfileField.CERTIFICATE; editor.draft = editor.draft.copy(userCertPath = "") })
+                    ProfileCertificateField(lang, Strings.privateKey(lang), editor.draft.privateKeyPath.isNotEmpty(), !editor.busy,
+                        onSelect = { privateKeyLauncher.launch("*/*") }, onClear = { editor.editedFields += ProfileField.KEY; editor.draft = editor.draft.copy(privateKeyPath = "") })
 
                     ProfileCheckboxLine(
                         title = Strings.savePassword(lang),
-                        enabled = !busy,
+                        enabled = !editor.busy,
                         subtitle = Strings.savePasswordHint(lang),
-                        checked = draft.savePassword,
+                        checked = editor.draft.savePassword,
                         hapticEnabled = hapticFeedbackEnabled,
-                        onCheckedChange = { draft = draft.copy(savePassword = it) },
+                        onCheckedChange = { editor.draft = editor.draft.copy(savePassword = it) },
                     )
                 }
             }
@@ -390,24 +360,24 @@ fun ProfileScreen(
                         Column(Modifier.padding(vertical = 4.dp)) {
                             ProfileToggleLine(
                                 title = Strings.useDtls(lang),
-                                enabled = !busy,
+                                enabled = !editor.busy,
                                 subtitle = Strings.useDtlsHint(lang),
-                                checked = draft.enableDtls,
-                                onCheckedChange = { draft = draft.copy(enableDtls = it) },
+                                checked = editor.draft.enableDtls,
+                                onCheckedChange = { editor.draft = editor.draft.copy(enableDtls = it) },
                             )
                             ProfileToggleLine(
                                 title = Strings.enableIpv6(lang),
-                                enabled = !busy,
+                                enabled = !editor.busy,
                                 subtitle = Strings.enableIpv6Hint(lang),
-                                checked = draft.enableIpv6,
-                                onCheckedChange = { draft = draft.copy(enableIpv6 = it) },
+                                checked = editor.draft.enableIpv6,
+                                onCheckedChange = { editor.draft = editor.draft.copy(enableIpv6 = it) },
                             )
                             ProfileToggleLine(
                                 title = Strings.allowLegacyCiphers(lang),
-                                enabled = !busy,
+                                enabled = !editor.busy,
                                 subtitle = Strings.legacyCiphersHint(lang),
-                                checked = draft.allowInsecureCrypto,
-                                onCheckedChange = { draft = draft.copy(allowInsecureCrypto = it) },
+                                checked = editor.draft.allowInsecureCrypto,
+                                onCheckedChange = { editor.draft = editor.draft.copy(allowInsecureCrypto = it) },
                             )
 
                             Column(
@@ -415,22 +385,22 @@ fun ProfileScreen(
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 OutlinedTextField(
-                                    value = dnsText,
-                                    enabled = !busy,
-                                    onValueChange = { text -> dnsText = text; draft = draft.copy(customDnsServers = text.lines().map(String::trim).filter(String::isNotEmpty)) },
-                                    isError = triedSaving && dnsError,
+                                    value = editor.dnsText,
+                                    enabled = !editor.busy,
+                                    onValueChange = editor::editDns,
+                                    isError = editor.triedSaving && editor.dnsError,
                                     label = { Text(Strings.customDns(lang)) },
                                     supportingText = { Text(Strings.customDnsHint(lang)) },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 ProfileNumberField(
                                     label = "MTU override (576 - 1500)",
-                                    enabled = !busy,
-                                    value = draft.mtu,
+                                    enabled = !editor.busy,
+                                    value = editor.draft.mtu,
                                     placeholder = "Automatic",
-                                    isError = mtuError,
-                                    supportingText = if (mtuError) Strings.invalidMtuRange(lang) else null,
-                                    onValueChange = { draft = draft.copy(mtu = it) },
+                                    isError = editor.mtuError,
+                                    supportingText = if (editor.mtuError) Strings.invalidMtuRange(lang) else null,
+                                    onValueChange = { editor.draft = editor.draft.copy(mtu = it) },
                                 )
                             }
                         }
@@ -443,55 +413,55 @@ fun ProfileScreen(
                         ) {
                             ProfileDropdown(
                                 label = Strings.reportedOs(lang),
-                                enabled = !busy,
+                                enabled = !editor.busy,
                                 options = REPORTED_OS,
-                                selected = draft.reportedOs,
-                                onSelected = { draft = draft.copy(reportedOs = it) },
+                                selected = editor.draft.reportedOs,
+                                onSelected = { editor.draft = editor.draft.copy(reportedOs = it) },
                             )
 
                             ProfileCheckboxLine(
                                 title = Strings.disableXmlPost(lang),
-                                enabled = !busy,
+                                enabled = !editor.busy,
                                 subtitle = Strings.disableXmlPostSub(lang),
-                                checked = draft.disableXmlPost,
+                                checked = editor.draft.disableXmlPost,
                                 hapticEnabled = hapticFeedbackEnabled,
-                                onCheckedChange = { draft = draft.copy(disableXmlPost = it) },
+                                onCheckedChange = { editor.draft = editor.draft.copy(disableXmlPost = it) },
                             )
 
                             ProfileCheckboxLine(
                                 title = Strings.requirePfs(lang),
-                                enabled = !busy,
+                                enabled = !editor.busy,
                                 subtitle = Strings.requirePfsSub(lang),
-                                checked = draft.requirePfs,
+                                checked = editor.draft.requirePfs,
                                 hapticEnabled = hapticFeedbackEnabled,
-                                onCheckedChange = { draft = draft.copy(requirePfs = it) },
+                                onCheckedChange = { editor.draft = editor.draft.copy(requirePfs = it) },
                             )
 
                             ProfileCheckboxLine(
                                 title = Strings.overrideDpdTimeout(lang),
-                                enabled = !busy,
+                                enabled = !editor.busy,
                                 subtitle = Strings.overrideDpdTimeoutSub(lang),
-                                checked = draft.overrideDpdTimeout,
+                                checked = editor.draft.overrideDpdTimeout,
                                 hapticEnabled = hapticFeedbackEnabled,
-                                onCheckedChange = { draft = draft.copy(overrideDpdTimeout = it) },
+                                onCheckedChange = { editor.draft = editor.draft.copy(overrideDpdTimeout = it) },
                             )
 
-                            if (draft.overrideDpdTimeout) {
+                            if (editor.draft.overrideDpdTimeout) {
                                 ProfileNumberField(
                                     label = Strings.dpdSeconds(lang),
-                                    enabled = !busy,
-                                    value = draft.dpdSeconds,
+                                    enabled = !editor.busy,
+                                    value = editor.draft.dpdSeconds,
                                     placeholder = "30",
-                                    isError = dpdError,
-                                    supportingText = if (dpdError) "Use 1 to 86400 seconds" else null,
-                                    onValueChange = { draft = draft.copy(dpdSeconds = it) },
+                                    isError = editor.dpdError,
+                                    supportingText = if (editor.dpdError) "Use 1 to 86400 seconds" else null,
+                                    onValueChange = { editor.draft = editor.draft.copy(dpdSeconds = it) },
                                 )
                             }
 
                             OutlinedTextField(
-                                value = draft.userAgent,
-                                enabled = !busy,
-                                onValueChange = { draft = draft.copy(userAgent = it) },
+                                value = editor.draft.userAgent,
+                                enabled = !editor.busy,
+                                onValueChange = { editor.draft = editor.draft.copy(userAgent = it) },
                                 label = { Text(Strings.userAgentOverride(lang)) },
                                 singleLine = true,
                                 shape = MaterialTheme.shapes.small,
@@ -502,44 +472,32 @@ fun ProfileScreen(
 
                     SectionCard(title = Strings.serverPin(lang)) {
                         OutlinedTextField(
-                            value = draft.trustedCertificate,
-                            enabled = !busy,
+                            value = editor.draft.trustedCertificate,
+                            enabled = !editor.busy,
                             singleLine = true,
                             onValueChange = { pin ->
-                                editedFields += setOf(ProfileField.PIN, ProfileField.CA)
-                                draft = draft.copy(trustedCertificate = pin.trim(), caCertPath = if (pin.isBlank()) draft.caCertPath else "")
+                                editor.editedFields += setOf(ProfileField.PIN, ProfileField.CA)
+                                editor.draft = editor.draft.copy(trustedCertificate = pin.trim(), caCertPath = if (pin.isBlank()) editor.draft.caCertPath else "")
                             },
                             label = { Text("pin-sha256:…") },
                             supportingText = { Text(Strings.serverPinHint(lang)) },
                             modifier = Modifier.padding(16.dp).fillMaxWidth(),
                         )
                     }
-                    if (draft.trustedCertificate.isNotBlank()) {
+                    if (editor.draft.trustedCertificate.isNotBlank()) {
                         SectionCard(title = Strings.pinnedCertificate(lang)) {
                             Column(Modifier.padding(16.dp)) {
                                 Text(
-                                    text = draft.trustedCertificate,
+                                    text = editor.draft.trustedCertificate,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Button(
                                     onClick = {
-                                        busy = true
-                                        operationError = null
-                                        val id = profile.id
-                                        val server = profile.server
-                                        scope.launch {
-                                            try {
-                                                onForgetCertificate(id, server)
-                                                draft = draft.copy(trustedCertificate = "")
-                                                baseline = baseline.copy(trustedCertificate = "")
-                                            } catch (error: CancellationException) { throw error }
-                                            catch (error: Exception) { operationError = Strings.forgetCertificateFailed(lang) }
-                                            finally { busy = false }
-                                        }
+                                        editor.forgetCertificate(scope, onForgetCertificate)
                                     },
-                                    enabled = !busy,
+                                    enabled = !editor.busy,
                                     shape = MaterialTheme.shapes.small,
                                 ) {
                                     Text(Strings.forgetCertificate(lang))
@@ -558,18 +516,11 @@ fun ProfileScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text(Strings.delete(lang)) },
-            text = { Text(Strings.deleteProfileConfirm(lang, draft.displayName)) },
+            text = { Text(Strings.deleteProfileConfirm(lang, editor.draft.displayName)) },
             confirmButton = {
                 TextButton(onClick = {
-                    busy = true
-                    operationError = null
                     showDeleteConfirm = false
-                    scope.launch {
-                        try { onDelete(draft.id); onBack() }
-                        catch (error: CancellationException) { throw error }
-                        catch (error: Exception) { operationError = Strings.deleteProfileFailed(lang) }
-                        finally { busy = false }
-                    }
+                    editor.delete(scope, onDelete, onBack)
                 }) {
                     Text(Strings.delete(lang), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
                 }

@@ -98,3 +98,4 @@ def prepare(app, root):
             shutil.copy2(path, target)
     shutil.copy2(root / "mobile/android/AppTrafficCollector.kt", app / "app/src/main/java/dev/opentunnel/vpn/core/AppTrafficCollector.kt")
     shutil.copy2(root / "mobile/android/AppTrafficCollectorTest.kt", app / "app/src/test/java/dev/opentunnel/vpn/AppTrafficCollectorTest.kt")
+    shutil.copy2(root / "mobile/android/ProfileEditorTest.kt", app / "app/src/test/java/dev/opentunnel/vpn/ProfileEditorTest.kt")

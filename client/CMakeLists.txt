@@ -24,7 +24,7 @@ target_link_libraries(client_session PUBLIC
     "${VPN_DEPS}/lib/libnettle.a"
     "${VPN_DEPS}/lib/libgmp.a"
     -Wl,--end-group ncrypt secur32 iphlpapi)
-add_library(client_ui STATIC application.cpp connection_controller.cpp ui.cpp dialogs.cpp storage_operation.cpp)
+add_library(client_ui STATIC application.cpp application_commands.cpp connection_controller.cpp connection_presentation.cpp ui.cpp dialogs.cpp storage_operation.cpp)
 target_link_libraries(client_ui PUBLIC client_session)
 add_executable(Lansyra WIN32 main.cpp "${PROJECT_SOURCE_DIR}/resources/app.rc")
 set_source_files_properties("${PROJECT_SOURCE_DIR}/resources/app.rc" PROPERTIES

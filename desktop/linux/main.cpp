@@ -1,6 +1,7 @@
 #include "connection_controller.h"
 #include "core_diagnostics.h"
 #include "profile_editor.h"
+#include "profile_repository.h"
 #include "preferences.h"
 #include "protocol.h"
 #include "profile_settings.h"
@@ -234,64 +235,11 @@ public:
             edit_profile(GTK_WINDOW(window), remote ? NM_CONNECTION(remote) : nullptr, imported.get());
         if (!draft)
             return;
-        auto *connection = profile_candidate(remote ? NM_CONNECTION(remote) : nullptr, draft->name,
-                                             draft->server, draft->username, draft->ca);
-        const char *uuid = nm_connection_get_uuid(connection);
-        const std::string previousID = selectedID;
-        selectedID = uuid;
-        if (imported && draft->ca != imported->ca)
-            imported.reset();
         ++pending;
-        struct SaveOperation {
-            Application *self;
-            std::string previousID, id, ca;
-            std::shared_ptr<ImportedProfile> imported;
-            void finish(bool ok) {
-                if (ok && imported)
-                    imported->retained = true;
-                if (!ok)
-                    self->selectedID = previousID;
-                if (ok)
-                    prune_profile_certificates(nm_client_get_connections(self->client), id, ca);
-                auto *owner = self;
-                delete this;
-                owner->saved(ok);
-            }
-        };
-        auto *operation = new SaveOperation{this, previousID, uuid, draft->ca, std::move(imported)};
-        if (remote) {
-            // Send an immutable candidate. Failed authorization must not mutate
-            // the cached remote connection the UI will use for its next attempt.
-            GVariant *settings = nm_connection_to_dbus(connection, NM_CONNECTION_SERIALIZE_ALL);
-            nm_remote_connection_update2(
-                remote, settings, NM_SETTINGS_UPDATE2_FLAG_TO_DISK, nullptr, nullptr,
-                [](GObject *object, GAsyncResult *result, gpointer data) {
-                    auto *operation = static_cast<SaveOperation *>(data);
-                    GError *failure = nullptr;
-                    GVariant *reply =
-                        nm_remote_connection_update2_finish(NM_REMOTE_CONNECTION(object), result, &failure);
-                    bool ok = reply != nullptr;
-                    if (reply)
-                        g_variant_unref(reply);
-                    g_clear_error(&failure);
-                    operation->finish(ok);
-                },
-                operation);
-            g_variant_unref(settings);
-        } else
-            nm_client_add_connection_async(
-                client, connection, TRUE, nullptr,
-                [](GObject *object, GAsyncResult *result, gpointer data) {
-                    auto *operation = static_cast<SaveOperation *>(data);
-                    GError *failure = nullptr;
-                    auto *profile = nm_client_add_connection_finish(NM_CLIENT(object), result, &failure);
-                    bool ok = profile != nullptr;
-                    g_clear_object(&profile);
-                    g_clear_error(&failure);
-                    operation->finish(ok);
-                },
-                operation);
-        g_object_unref(connection);
+        save_profile(client, remote, *draft, std::move(imported), [this](bool ok, const std::string &id) {
+            if (ok) selectedID = id;
+            saved(ok);
+        });
         update();
     }
     void saved(bool ok) {
@@ -369,32 +317,16 @@ public:
         if (!confirmed)
             return;
         ++pending;
-        struct Deletion {
-            Application *self;
-            std::string id;
-        };
-        auto *operation = new Deletion{this, nm_connection_get_uuid(NM_CONNECTION(profile))};
-        nm_remote_connection_delete_async(
-            profile, nullptr,
-            [](GObject *object, GAsyncResult *result, gpointer data) {
-                auto *operation = static_cast<Deletion *>(data);
-                auto *self = operation->self;
-                GError *failure = nullptr;
-                bool ok = nm_remote_connection_delete_finish(NM_REMOTE_CONNECTION(object), result, &failure);
-                if (ok)
-                    prune_profile_certificates(nm_client_get_connections(self->client), operation->id);
-                if (ok && self->autoID == operation->id) {
-                    self->autoID.clear();
-                    self->savePreferences();
-                    self->refreshing = true;
-                    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(self->login), FALSE);
-                    self->refreshing = false;
-                }
-                g_clear_error(&failure);
-                delete operation;
-                self->saved(ok);
-            },
-            operation);
+        delete_profile(client, profile, [this](bool ok, const std::string &id) {
+            if (ok && autoID == id) {
+                autoID.clear();
+                savePreferences();
+                refreshing = true;
+                gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(login), FALSE);
+                refreshing = false;
+            }
+            saved(ok);
+        });
         update();
     }
     void exportDiagnostics() {

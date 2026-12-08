@@ -8,12 +8,10 @@ import UniformTypeIdentifiers
 @MainActor
 final class DesktopVPN: NSObject, ObservableObject {
     @Published var profiles: [VPNProfile] = []
-    @Published var draft = VPNProfile()
-    @Published var password = ""
-    private var editedFields: Set<ProfileEditField> = []
-    func editUsername(_ value: String) { draft.username = value; editedFields.insert(.username) }
-    func editPassword(_ value: String) { password = value; editedFields.insert(.password) }
-    func editPin(_ value: String) { draft.pin = value; editedFields.insert(.pin) }
+    @Published var editor = ProfileEditingState()
+    func editUsername(_ value: String) { editor.editUsername(value) }
+    func editPassword(_ value: String) { editor.editPassword(value) }
+    func editPin(_ value: String) { editor.editPin(value) }
     @Published var status = "未连接"
     @Published var detail = ""
     @Published var busy = false
@@ -66,7 +64,7 @@ final class DesktopVPN: NSObject, ObservableObject {
         Task {
             do {
                 profiles = try await repository.load()
-                draft = profiles.first(where: { $0.id == UserDefaults.standard.string(forKey: "selected") }) ?? profiles.first ?? VPNProfile()
+                editor.profile = profiles.first(where: { $0.id == UserDefaults.standard.string(forKey: "selected") }) ?? profiles.first ?? VPNProfile()
                 storageReady = true
             } catch { show(error) }
             storageBusy = false
@@ -105,7 +103,7 @@ final class DesktopVPN: NSObject, ObservableObject {
                 busy = false
                 if loginEnabled && storageReady,
                    let profile = profiles.first(where: { $0.id == UserDefaults.standard.string(forKey: "autoProfile") }) {
-                    draft = profile
+                    editor.profile = profile
                     connect()
                 }
             }
@@ -113,16 +111,12 @@ final class DesktopVPN: NSObject, ObservableObject {
     }
     func select(_ profile: VPNProfile) {
         guard !busy, !storageBusy else { return }
-        draft = profile
-        password = ""
-        editedFields = []
+        editor.select(profile)
         UserDefaults.standard.set(profile.id, forKey: "selected")
     }
     func newProfile() {
         guard !busy, !storageBusy else { return }
-        draft = VPNProfile()
-        password = ""
-        editedFields = []
+        editor.select(VPNProfile())
     }
     private func write(_ values: [VPNProfile], credentialID: String, credential: String) async throws {
         guard storageReady else { throw ClientError.invalidStore }
@@ -139,32 +133,18 @@ final class DesktopVPN: NSObject, ObservableObject {
     private func saveDraft() async -> Bool {
         do {
             guard storageReady else { throw ClientError.invalidStore }
-            let previous = profiles.first(where: { $0.id == draft.id })
-            let prepared = ProfileEditPolicy.prepare(draft, previous: previous, password: password, edited: editedFields)
-            draft = prepared.profile
-            password = prepared.password
-            let profile = try draft.validated()
-            guard profiles.count < 128 || profiles.contains(where: { $0.id == profile.id }) else { throw ClientError.invalidStore }
-            let sameOrigin = previous == nil || previous?.origin == profile.origin
-            var credential = ""
-            if profile.rememberPassword {
-                if !password.isEmpty { credential = password }
-                else if sameOrigin && !editedFields.contains(.password) { credential = try await repository.credential(previous ?? profile) }
-            }
-            guard credential.isEmpty || VPNCredentialValid(credential) else { throw ClientError.missingPassword }
-            let values = ProfileFile.upsert(profile, in: profiles)
-            try await write(values, credentialID: profile.id, credential: credential)
-            draft = profiles.first { $0.id == profile.id } ?? profile
-            if profile.rememberPassword { password = "" }
-            editedFields = []
-            UserDefaults.standard.set(profile.id, forKey: "selected")
+            editor.prepare(previous: profiles.first { $0.id == editor.profile.id })
+            let saved = try await repository.save(editor)
+            profiles = saved.profiles
+            editor.select(saved.profile, password: saved.password)
+            UserDefaults.standard.set(saved.profile.id, forKey: "selected")
             detail = "配置已保存"
             return true
         } catch { show(error); return false }
     }
     func remove() {
         guard !busy, !storageBusy else { return }
-        let id = draft.id
+        let id = editor.profile.id
         storageBusy = true
         Task {
             defer { storageBusy = false }
@@ -177,9 +157,7 @@ final class DesktopVPN: NSObject, ObservableObject {
                 }
                 try await write(profiles.filter { $0.id != id }, credentialID: id, credential: "")
                 if UserDefaults.standard.string(forKey: "autoProfile") == id { await updateLogin(false) }
-                draft = profiles.first ?? VPNProfile()
-                password = ""
-                editedFields = []
+                editor.select(profiles.first ?? VPNProfile())
             } catch { show(error) }
         }
     }
@@ -194,13 +172,13 @@ final class DesktopVPN: NSObject, ObservableObject {
     private func updateLogin(_ enabled: Bool) async {
         do {
             if enabled {
-                guard await saveDraft(), draft.rememberPassword,
-                      !(try await repository.credential(draft)).isEmpty else { throw ClientError.login }
+                guard await saveDraft(), editor.profile.rememberPassword,
+                      !(try await repository.credential(editor.profile)).isEmpty else { throw ClientError.login }
                 try SMAppService.mainApp.register()
             } else { try await SMAppService.mainApp.unregister() }
             loginEnabled = enabled
             UserDefaults.standard.set(enabled, forKey: "autoConnect")
-            UserDefaults.standard.set(enabled ? draft.id : "", forKey: "autoProfile")
+            UserDefaults.standard.set(enabled ? editor.profile.id : "", forKey: "autoProfile")
             if enabled && SMAppService.mainApp.status == .requiresApproval {
                 detail = "请在系统设置的“登录项”中允许 Lansyra。"
             }
@@ -217,7 +195,7 @@ final class DesktopVPN: NSObject, ObservableObject {
           guard await saveDraft() else { if request == epoch { busy = false }; return }
           guard request == epoch else { return }
           do {
-            let credential = password.isEmpty && draft.rememberPassword ? try await repository.credential(draft) : password
+            let credential = editor.password.isEmpty && editor.profile.rememberPassword ? try await repository.credential(editor.profile) : editor.password
             guard request == epoch else { return }
             sessionPassword = credential
             guard VPNCredentialValid(sessionPassword) else { throw ClientError.missingPassword }
@@ -225,7 +203,7 @@ final class DesktopVPN: NSObject, ObservableObject {
             wanted = true
             busy = true
             attempt = 1
-            currentProfile = draft
+            currentProfile = editor.profile
             beginAttempt(epoch)
           } catch { if request == epoch { busy = false; show(error) } }
         }
@@ -237,7 +215,7 @@ final class DesktopVPN: NSObject, ObservableObject {
         retry?.cancel()
         retry = nil
         sessionPassword = ""
-        password = ""
+        editor.password = ""
         manager?.connection.stopVPNTunnel()
         record("canceled")
         refresh()
@@ -298,7 +276,7 @@ final class DesktopVPN: NSObject, ObservableObject {
                 attemptStarted = true
                 try active.connection.startVPNTunnel(options: ["password": sessionPassword as NSString])
                 sessionPassword = ""
-                password = ""
+                editor.password = ""
                 refresh()
             } catch {
                 guard wanted, request == epoch else { return }
@@ -368,9 +346,7 @@ final class DesktopVPN: NSObject, ObservableObject {
         Task {
             defer { storageBusy = false }
             do {
-                draft = try await repository.importProfile(url)
-                password = ""
-                editedFields = []
+                editor.select(try await repository.importProfile(url))
                 detail = "已读取服务器配置；填写用户名和密码后保存。"
             } catch { show(error) }
         }
@@ -412,11 +388,11 @@ struct ConnectionView: View {
             VStack {
                 List(vpn.profiles) { profile in
                     Button(profile.name) { vpn.select(profile) }.buttonStyle(.plain).disabled(vpn.busy || vpn.storageBusy)
-                        .listRowBackground(vpn.draft.id == profile.id ? Color.accentColor.opacity(0.12) : Color.clear)
+                        .listRowBackground(vpn.editor.profile.id == profile.id ? Color.accentColor.opacity(0.12) : Color.clear)
                 }
                 HStack {
                     Button("新建") { vpn.newProfile() }
-                    Button("删除", role: .destructive) { confirmDelete = true }.disabled(!vpn.profiles.contains { $0.id == vpn.draft.id })
+                    Button("删除", role: .destructive) { confirmDelete = true }.disabled(!vpn.profiles.contains { $0.id == vpn.editor.profile.id })
                 }.disabled(vpn.busy || vpn.storageBusy)
                 Button("导入 .vpn 配置…") { vpn.importProfile() }.disabled(vpn.busy || vpn.storageBusy).padding(.bottom)
             }.frame(width: 185)
@@ -424,12 +400,12 @@ struct ConnectionView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("岚序 Lansyra").font(.title2.weight(.semibold))
                 Form {
-                    TextField("名称", text: $vpn.draft.name)
-                    TextField("HTTPS 服务器", text: $vpn.draft.server)
-                    TextField("用户名", text: Binding(get: { vpn.draft.username }, set: vpn.editUsername))
-                    SecureField("密码", text: Binding(get: { vpn.password }, set: vpn.editPassword))
-                    TextField("pin-sha256 指纹", text: Binding(get: { vpn.draft.pin }, set: vpn.editPin))
-                    Toggle("在钥匙串中保存密码", isOn: $vpn.draft.rememberPassword)
+                    TextField("名称", text: $vpn.editor.profile.name)
+                    TextField("HTTPS 服务器", text: $vpn.editor.profile.server)
+                    TextField("用户名", text: Binding(get: { vpn.editor.profile.username }, set: vpn.editUsername))
+                    SecureField("密码", text: Binding(get: { vpn.editor.password }, set: vpn.editPassword))
+                    TextField("pin-sha256 指纹", text: Binding(get: { vpn.editor.profile.pin }, set: vpn.editPin))
+                    Toggle("在钥匙串中保存密码", isOn: $vpn.editor.profile.rememberPassword)
                 }.disabled(vpn.busy || vpn.storageBusy)
                 Text("请使用管理员核实的服务器公钥指纹。支持 ocserv 用户名和密码认证。")
                     .font(.caption).foregroundStyle(.secondary)

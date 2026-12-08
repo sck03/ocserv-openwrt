@@ -16,6 +16,14 @@ a4d9952852e6db7b2607af9187d34ce5559a4bf21873826a876a1c71ba6fa2af。
 
 ## 保留的架构与验证范围
 
+配置编辑、持久化和连接生命周期分别保持明确的入口：
+
+- LuCI `backend` 编排管理用例；`state_reader` 负责一致快照和查询投影，`service_runtime` 负责服务观察、等待与命令，`service_transaction` 负责备份、提交与运行中恢复。`configuration` 继续拥有持久日志和候选文件，恢复仍在同一管理租约内执行。
+- Windows `application` 保留窗口生命周期和事件接线，`application_commands` 集中用户命令，`connection_presentation` 从值快照生成显示文案；已有 `ConnectionController` 和 `PreferencesWriter` 继续独立持有连接与异步写入。
+- Linux `profile_editor` 负责配置输入，`profile_repository` 负责 NetworkManager 的异步提交、删除及导入证书保留；主窗口只在完成回调中更新选择与显示。失败提交不会修改缓存的远端配置。
+- macOS `ProfileEditingState` 持有草稿和本次输入意图，`ProfileRepository.save` 在串行 actor 内读取当前配置、归一化来源并提交凭据；`DesktopVPN` 编排连接和系统扩展。
+- Android `ProfileEditor` 持有草稿、DNS 文本、校验、保存基线和操作状态；页面只保留显示、文件选择和导航。提交捕获不可变输入，拒绝重叠操作，失败保留草稿，迟到的保存或证书遗忘结果不覆盖新输入。
+
 2026-12-08 修复回执存储失败、预览与写操作交错、无名称账号阻断及下载预算不足。设置预览复用查询槽，下载和弹窗各自管理释放，页面仅协调生命周期。Windows 0.9.3 降低后台兜底轮询频率；Android 等待旧 worker 的分支已经调用前台过渡，本次保留并由现有生命周期回归验证。
 
 GitHub 服务端工作流默认 ocserv 1.6.1；留空从包配方读取相同版本和锁定摘要。新回归检查工作流、配方、空输入解析一致且拒绝 1.6.0。本轮 Lua 修复提升包修订到 r2，管理页为 0.15.1-r1，公共 API v7 与设置契约 6 不变。

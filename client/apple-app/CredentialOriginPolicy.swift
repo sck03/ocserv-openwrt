@@ -1,6 +1,6 @@
 import Foundation
 
-enum ProfileEditField { case username, password, pin }
+enum ProfileEditField: Sendable { case username, password, pin }
 
 // Edit intent belongs to the current edit session, never to persisted secrets.
 // Paths do not change the credential origin; host and effective port do.

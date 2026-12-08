@@ -68,6 +68,25 @@ actor ProfileRepository {
             commit: { try ProfileFile.replace($0, at: destination) })
     }
 
+    func save(_ edit: ProfileEditingState) throws -> ProfileSave {
+        let profiles = try load()
+        let previous = profiles.first { $0.id == edit.profile.id }
+        var prepared = edit
+        prepared.prepare(previous: previous)
+        let profile = try prepared.profile.validated()
+        guard profiles.count < 128 || previous != nil else { throw ClientError.invalidStore }
+        let sameOrigin = previous == nil || previous?.origin == profile.origin
+        var password = ""
+        if profile.rememberPassword {
+            if !prepared.password.isEmpty { password = prepared.password }
+            else if sameOrigin && !prepared.fields.contains(.password) { password = try credential(previous ?? profile) }
+        }
+        guard password.isEmpty || VPNCredentialValid(password) else { throw ClientError.missingPassword }
+        let values = try write(ProfileFile.upsert(profile, in: profiles), credentialID: profile.id, credential: password)
+        return ProfileSave(profiles: values, profile: values.first { $0.id == profile.id } ?? profile,
+                           password: profile.rememberPassword ? "" : prepared.password)
+    }
+
     func importProfile(_ url: URL) throws -> VPNProfile {
         let value = try PublicConnection.read(url)
         return VPNProfile(name: value.name, server: value.server, username: "", pin: value.pin)
