@@ -21,6 +21,17 @@ local contains_command,no_candidates=fixture.contains_command,fixture.no_candida
 local original_io_open=fixture.original_io_open
 local S
 local function reset()fixture.reset();S=fixture.state()end
+test("fixture anonymous sections stay unique after deletion and reinsertion",function()
+    reset()
+    local c=cursor()
+    local first=c:add("ocserv","dns")
+    local account=c:add("ocserv","ocservusers")
+    check(c:delete("ocserv",first))
+    local replacement=c:add("ocserv","dns")
+    check(replacement~=account and c:set("ocserv",replacement,"ip","1.1.1.1"))
+    check(c:get("ocserv",account)=="ocservusers")
+    check(c:get("ocserv",replacement,"ip")=="1.1.1.1")
+end)
 test("JSON null tokens are rejected before jsonc can discard fields or array tails",function()
     for _,raw in ipairs({'null','{"dns":["1.1.1.1",null]}','{"routes":[null]}',
         '{"settings":{"udp":null}}','{"password":"null","settings":null}'}) do

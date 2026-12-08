@@ -148,7 +148,16 @@ local function cursor(directory,savedir)
             proxies[package][id][".index"]=index;return true
         end,
         changes=function(_,package)return (S.pending==true or S.pending==package) and {[package]={"pending"}} or {}end,
-        add=function(_,package,kind)local id="added"..tostring(#db+1);if package=="firewall" then id="added-fw"..tostring(#db+1);fw[id]={[".name"]=id,[".type"]=kind};return id end;db[#db+1]={[".name"]=id,[".type"]=kind};return id end,
+        add=function(_,package,kind)
+            local id
+            repeat
+                S.section_counter=(S.section_counter or 0)+1
+                id="added"..S.section_counter
+            until not package_row(package,id)
+            local row={[".name"]=id,[".type"]=kind}
+            if package=="firewall" then fw[id]=row else db[#db+1]=row end
+            return id
+        end,
         set=function(_,package,id,key,value)
             if package=="firewall" and value==nil then fw[id]={[".name"]=id,[".type"]=key};return true end
             if proxies[package] and value==nil then proxies[package][id]={[".name"]=id,[".type"]=key};return true end
