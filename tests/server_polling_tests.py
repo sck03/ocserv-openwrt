@@ -603,11 +603,14 @@ with sync_playwright() as pw:
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(page.get_by_label('服务端口（TCP）', exact=True)).to_have_value('4445')
     checks.append('editing during settings preview invalidates the old plan and a fresh preview saves the latest draft')
+    expect(page.locator('#ocserv-easy')).to_have_attribute('aria-busy', 'false')
     page.evaluate('''() => {
         const original = window.fetch;
+        window.previewEvents = [];
         window.fetch = async (url, options) => {
             const payload = options && options.body && new URLSearchParams(options.body).get('payload');
             const action = payload && JSON.parse(payload);
+            window.previewEvents.push({url,action:action && action.action});
             if (action && action.action === 'service') {
                 await new Promise(resolve => { window.releaseService = resolve; });
                 return new Response(JSON.stringify({ok:false,error:'stale_revision'}), {
@@ -624,7 +627,14 @@ with sync_playwright() as pw:
         window.releasePlan = null;
     }''')
     page.get_by_role('button', name='保存并应用', exact=True).click()
-    page.wait_for_function('typeof window.releasePlan === "function"')
+    try:
+        page.wait_for_function('typeof window.releasePlan === "function"', timeout=5000)
+    except Exception:
+        print(page.evaluate('''() => ({events:window.previewEvents, busy:document.querySelector('#ocserv-easy').getAttribute('aria-busy'),
+            notice:document.querySelector('#ocserv-easy > .easy-notice').textContent,
+            invalid:[...document.querySelectorAll('input:invalid,select:invalid,textarea:invalid')].map(n=>({value:n.value,error:n.validationMessage})),
+            buttons:[...document.querySelectorAll('#easy-panel button')].map(n=>({text:n.textContent,disabled:n.disabled}))})'''), flush=True)
+        raise
     page.get_by_role('button', name='停止服务', exact=True).click()
     assert page.evaluate('window.previewSignal.aborted')
     page.get_by_role('dialog').get_by_role('button', name='确认', exact=True).click()

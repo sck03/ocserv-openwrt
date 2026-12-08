@@ -50,6 +50,8 @@ IPv4、IPv6 的服务器包含列表分别处理；已协商的地址族没有�
 
 ## 管理接口
 
+账号快照按 UCI ID 返回每条记录；名称缺失或非法时返回字符串名称（缺失为空）、`invalid_name: true` 和 `enabled: false`。`invalid_access`、`needs_password` 分别描述权限和密码问题。修复或删除按 UCI ID 定位，非法名称不进入认证文件或派生配置。
+
 基础快照 `/data` 包含 `api_version: 7`、操作权限、配置修订号、目标客户端清单和安装包版本。`/client-status` 独立返回带同一 `revision` 的 `client_trust` 与 `certificates_ready`；`/guard-status` 独立返回拓扑探测结果。HTTP 修改请求必须带数值 `api_version: 7` 及当前 `revision`，旧接口与未知版本直接拒绝。页面版本及静态资源缓存标记读取已安装 APK 元数据。
 
 ocserv 的配置渲染模块使用 `settings_contract = 6`。管理包与服务包须成套全新安装，不提供旧配置迁移。服务设置拒绝未知字段，`split_dns` 已删除；自定义配置也不能覆盖 `split-dns` 或 `tunnel-all-dns`。服务设置、保存客户端设置和临时导出共用 DNS 校验。入口是 IP 地址时，该地址不能同时用作隧道 DNS。仅配置 IPv4 地址池时，下发的 DNS 中至少需要一个 IPv4 地址。
@@ -58,4 +60,4 @@ ocserv 的配置渲染模块使用 `settings_contract = 6`。管理包与服务�
 
 在线快照与小摘要共用 5 秒有效期、内容版本和独立的失效代次。TTL 到期后重新查询，排序规范化后的记录完全相同时保留内容版本；记录变化或显式失效后重新建立版本。失效代次仍在每次刷新时变化，用于拒绝迟到写入。查询锁独立于配置锁，最多等待 5 秒复用另一请求的刷新；缓存或锁不可用时仍受原查询时限约束。摘要命中不解码完整会话列表，不执行 occtl，也不写文件。缓存格式 3 可丢弃，不迁移旧格式。
 
-下载错误以 JSON 错误码返回，页面在原位置显示具体原因并恢复按钮；成功结果仍是附件。请求有 15 秒超时，生成下载后释放临时 Blob URL。旧 `ca_available` / `ca_error` / `online_generation` 字段已移除。
+下载错误以 JSON 错误码返回，页面在原位置显示具体原因并恢复按钮；成功结果仍是附件。请求有 30 秒总超时，覆盖配对检查 15 秒和 CA 校验 8 秒；生成下载后释放临时 Blob URL。离页、刷新、弹窗或提交会取消原下载，迟到结果不再发布。旧 `ca_available` / `ca_error` / `online_generation` 字段已移除。
