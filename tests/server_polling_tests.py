@@ -632,7 +632,7 @@ with sync_playwright() as pw:
     except Exception:
         print(page.evaluate('''() => ({events:window.previewEvents, busy:document.querySelector('#ocserv-easy').getAttribute('aria-busy'),
             notice:document.querySelector('#ocserv-easy > .easy-notice').textContent,
-            invalid:[...document.querySelectorAll('input:invalid,select:invalid,textarea:invalid')].map(n=>({value:n.value,error:n.validationMessage})),
+            invalid:[...document.querySelectorAll('input:invalid,select:invalid,textarea:invalid')].map(n=>({value:n.value,error:n.validationMessage,label:[...document.querySelectorAll('label')].find(l=>l.htmlFor===n.id)?.textContent})),
             buttons:[...document.querySelectorAll('#easy-panel button')].map(n=>({text:n.textContent,disabled:n.disabled}))})'''), flush=True)
         raise
     page.get_by_role('button', name='停止服务', exact=True).click()
