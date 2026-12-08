@@ -40,7 +40,7 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
       textInput(
         "max_clients",
         t("最大在线设备数", "Maximum online devices"),
-        null,
+        t("允许 1–4096；这是接入上限，实际容量取决于地址池、带宽及设备负载。", "Allows 1–4096; actual capacity depends on address pools, bandwidth and device load."),
         { type: "number", min: 1, max: 4096, required: true },
       ),
       textInput(
@@ -74,6 +74,27 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
         { required: true },
       ),
     ]);
+    var resourceFields = element("div", { className: "easy-fields" }, [
+      textInput("upload_kbps", t("每台设备上传上限（kbit/s）", "Upload per device (kbit/s)"),
+        t("客户端上传方向；0 表示不限速。1000 kbit/s = 1 Mbit/s。", "Client upload; 0 means unlimited. 1000 kbit/s = 1 Mbit/s."),
+        { type: "number", min: 0, max: 1000000, step: 1, required: true }),
+      textInput("download_kbps", t("每台设备下载上限（kbit/s）", "Download per device (kbit/s)"),
+        t("每条连接分别限速，不是账号合计或 VPN 总带宽；多设备会累加。", "Applies to each connection, not an account or the VPN total; devices add up."),
+        { type: "number", min: 0, max: 1000000, step: 1, required: true }),
+      textInput("budget_upload_kbps", t("VPN 上传数据预算（kbit/s）", "VPN upload data budget (kbit/s)"),
+        t("0 表示不设预算。按最大在线设备数均分，至少每台 1 kbit/s。", "0 disables the budget. Fixed shares use the maximum online-device count, at least 1 kbit/s each."),
+        { type: "number", min: 0, max: 1000000, step: 1, required: true }),
+      textInput("budget_download_kbps", t("VPN 下载数据预算（kbit/s）", "VPN download data budget (kbit/s)"),
+        t("连接较少时不借用空闲份额；加密协议开销另计。", "Unused shares are not borrowed; encryption and protocol overhead are additional."),
+        { type: "number", min: 0, max: 1000000, step: 1, required: true }),
+    ]);
+    var resourcePolicy = element("section", {}, [
+      element("h4", { text: t("带宽与资源预算", "Bandwidth and resource budget") }), resourceFields,
+      element("p", { className: "easy-muted", text: t("每台设备实际限速取单设备上限与预算份额中的较小值。请给旁路由其他业务预留带宽；此处不限制 CPU 或内存。", "Each device uses the lower of its limit and budget share. Reserve bandwidth for other router services; CPU and memory are not capped here.") }),
+    ]);
+    if (state.capacity) general.appendChild(element("p", { className: "easy-muted",
+      text: t("当前地址池可分配设备数：", "Current pool device capacity: ") + state.capacity.direct.clients +
+        (state.capacity.proxy ? t("（直连），", " (direct), ") + state.capacity.proxy.clients + t("（代理）", " (proxy)") : "") }));
     var dns = element("textarea", {
       value: array(s.dns).join("\n"),
       required: true,
@@ -221,8 +242,14 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
       flag("account_policy", t("启用按账号控制代理权限", "Control proxy access per account"),
         t("两种接入方式共用账号权限、家庭网络访问和独立地址池。要求全量 IPv4 隧道且关闭 VPN IPv6。通用网关模式不修改代理软件配置，请让本机其他透明代理排除 VPN 流量。物理 LAN 隔离需要已适配的本机代理。",
           "Both integrations share account permissions, home LAN access and separate address pools. Requires a full IPv4 tunnel without VPN IPv6. Gateway mode leaves proxy configuration to its administrator; exclude VPN traffic from other local transparent proxies. Physical LAN isolation requires a supported local adapter.")),
+      element("p", { className: "easy-muted", text: t("启用时会关闭整机软件和硬件流量加速，可能影响其他转发业务。关闭时恢复本功能保存的原值，保留外部修改。", "Enabling disables router-wide software and hardware flow offloading and may affect other forwarding. Disabling restores saved values while preserving external changes.") }),
       accountFields,
     ]);
+    if (state.offloading) accountPolicy.appendChild(element("p", { className: state.offloading.valid ? "easy-muted" : "easy-notice error",
+      text: !state.offloading.valid ? errors.offloading_state_invalid :
+        t("流量加速恢复记录：", "Offloading recovery records: ") + state.offloading.owned +
+        (state.offloading.owned ? t("；关闭策略时恢复仍由本功能持有的选项。", "; disabling restores options still owned by this policy.") : t("；尚未保存原值。", "; no original values recorded.")) +
+        (state.offloading.external_changes ? t(" 检测到外部修改，恢复时将保留。", " External changes detected and will be preserved.") : "") }));
     function accessVisibility() {
       accountFields.hidden = !inputs.account_policy.checked;
       gatewayFields.hidden = inputs.proxy_mode.value !== "gateway";
@@ -249,6 +276,7 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
     });
     var form = element("form", {}, [
       general,
+      resourcePolicy,
       accountPolicy,
       advanced,
       element("div", { className: "easy-save-bar" }, [
@@ -311,6 +339,14 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
           if (impact.firewall_reload) changes.push(t("立即重新加载防火墙", "reload the firewall immediately"));
           if (impact.account_rules) changes.push(t("立即更新账号网络规则", "update account network rules immediately"));
           if (impact.proxy_restart) changes.push(t("重启代理服务 ", "restart proxy service ") + impact.proxy_restart);
+          if (impact.flow_offloading === "disable") changes.push(t("关闭整机流量加速，其他转发业务可能受影响", "disable router-wide flow offloading; other forwarding may be affected"));
+          if (impact.flow_offloading === "restore") changes.push(t("恢复原有整机流量加速设置", "restore the previous router-wide flow offloading settings"));
+          if (impact.offloading_preserved) changes.push(t("保留外部修改的流量加速选项", "preserve externally modified offloading options"));
+          if (plan.capacity && plan.capacity.proxy && Number(values.max_clients) > Math.min(plan.capacity.direct.clients, plan.capacity.proxy.clients))
+            changes.push(t("连接总上限高于单类地址池容量；直连/代理各自最多：", "The total exceeds an individual pool; direct/proxy capacities: ") + plan.capacity.direct.clients + "/" + plan.capacity.proxy.clients);
+          if (plan.bandwidth && (Number(values.budget_upload_kbps) || Number(values.budget_download_kbps)))
+            changes.push(t("每台设备有效上传/下载上限（kbit/s，0 为不限）：", "Effective upload/download per device (kbit/s, 0 unlimited): ") +
+              plan.bandwidth.upload.kbps + "/" + plan.bandwidth.download.kbps);
           var description = changes.length ? t("本次操作将：", "This operation will: ") + changes.join(t("；", "; ")) + "。" : t("保存配置，无需重启服务。", "Save configuration without restarting services.");
           if (impact.next_start) description += t("VPN 参数将在下次启动时使用。", "VPN parameters will be used on its next start.");
           confirm(t("应用服务设置", "Apply service settings"), description,

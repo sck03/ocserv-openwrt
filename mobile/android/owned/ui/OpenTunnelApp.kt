@@ -24,7 +24,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import dev.opentunnel.vpn.core.ConnectionStage
 import dev.opentunnel.vpn.ui.components.PromptHost
-import dev.opentunnel.vpn.ui.screens.AppTrafficMonitorScreen
+import dev.opentunnel.vpn.ui.screens.*
 import dev.opentunnel.vpn.ui.screens.HomeScreen
 import dev.opentunnel.vpn.ui.screens.LogScreen
 import dev.opentunnel.vpn.ui.screens.ProfileScreen
@@ -132,56 +132,70 @@ fun OpenTunnelApp(
                 },
             ) {
                 composable(Routes.HOME) {
-                    dev.opentunnel.vpn.ui.screens.MainPagerScreen(
-                        status = status,
-                        trafficStats = viewModel.stats,
-                        logs = logs,
-                        profile = profile,
-                        profiles = profiles,
-                        settings = settings,
-                        speedHistory = viewModel.speedHistory,
-                        appTrafficSummary = appTrafficSummary,
-                        appTrafficEntries = appTrafficEntries,
-                        appTrafficPaused = appTrafficPaused,
-                        trafficSortBy = trafficSortBy,
-                        trafficSortDirection = trafficSortDirection,
-                        trafficFilterMode = trafficFilterMode,
-                        trafficSearchQuery = trafficSearchQuery,
-                        hasUsageAccessPermission = hasUsageAccessPermission,
-                        onToggleConnection = {
+                    MainPagerScreen(
+                        connection = ConnectionUiState(
+                            status = status,
+                            trafficStats = viewModel.stats,
+                            speedHistory = viewModel.speedHistory,
+                        ),
+                        profileState = ProfileUiState(
+                            profile = profile,
+                            profiles = profiles,
+                        ),
+                        traffic = TrafficMonitorState(
+                            appTrafficSummary = appTrafficSummary,
+                            appTrafficEntries = appTrafficEntries,
+                            appTrafficPaused = appTrafficPaused,
+                            trafficSortBy = trafficSortBy,
+                            trafficSortDirection = trafficSortDirection,
+                            trafficFilterMode = trafficFilterMode,
+                            trafficSearchQuery = trafficSearchQuery,
+                            hasUsageAccessPermission = hasUsageAccessPermission,
+                        ),
+                        connectionActions = ConnectionActions(
+                            onToggleConnection = {
                             if (status.stage.isActive) onRequestDisconnect() else onRequestConnect()
-                        },
-                        onSelectProfile = viewModel::selectProfile,
-                        onOpenProfile = {
+                            },
+                            onStatisticsVisibilityChanged = viewModel::setStatisticsVisible,
+                        ),
+                        profileActions = ProfileActions(
+                            onSelectProfile = viewModel::selectProfile,
+                            onOpenProfile = {
                             viewModel.setEditingProfileId(profile.id)
                             navController.navigate(Routes.PROFILE)
-                        },
-                        onOpenProfileManagement = {
+                            },
+                            onOpenProfileManagement = {
                             navController.navigate(Routes.PROFILES)
-                        },
-                        onOpenSplitTunnel = { navController.navigate(Routes.SPLIT) },
-                        onOpenSplitNetworks = { navController.navigate(Routes.SPLIT_NETWORKS) },
+                            },
+                            onOpenSplitTunnel = { navController.navigate(Routes.SPLIT) },
+                            onOpenSplitNetworks = { navController.navigate(Routes.SPLIT_NETWORKS) },
+                        ),
+                        settingsActions = SettingsActions(
+                            onThemeMode = viewModel::setThemeMode,
+                            onAppLanguage = viewModel::setAppLanguage,
+                            onDynamicColor = viewModel::setDynamicColor,
+                            onBypassLocalNetworks = viewModel::setBypassLocalNetworks,
+                            onConnectOnBoot = viewModel::setConnectOnBoot,
+                            onReconnectOnNetworkChange = viewModel::setReconnectOnNetworkChange,
+                            onShowStatsInNotification = viewModel::setShowStatsInNotification,
+                            onVerboseLogging = viewModel::setVerboseLogging,
+                            onHapticFeedbackEnabled = viewModel::setHapticFeedbackEnabled,
+                        ),
+                        trafficActions = TrafficMonitorActions(
+                            onSortByChange = viewModel::setTrafficSortBy,
+                            onToggleSortDirection = viewModel::toggleTrafficSortDirection,
+                            onFilterModeChange = viewModel::setTrafficFilterMode,
+                            onSearchQueryChange = viewModel::setTrafficSearchQuery,
+                            onResetTrafficStats = viewModel::resetTrafficStats,
+                            onPauseTrafficMonitoring = viewModel::pauseTrafficMonitoring,
+                            onResumeTrafficMonitoring = viewModel::resumeTrafficMonitoring,
+                            onGrantUsageAccess = viewModel::openUsageAccessSettings,
+                            onRefreshPermission = viewModel::checkUsageAccessPermission,
+                            onTrafficVisibilityChanged = viewModel::setTrafficVisible,
+                        ),
+                        logs = logs,
+                        settings = settings,
                         onClearLogs = viewModel::clearLogs,
-                        onThemeMode = viewModel::setThemeMode,
-                        onAppLanguage = viewModel::setAppLanguage,
-                        onDynamicColor = viewModel::setDynamicColor,
-                        onBypassLocalNetworks = viewModel::setBypassLocalNetworks,
-                        onConnectOnBoot = viewModel::setConnectOnBoot,
-                        onReconnectOnNetworkChange = viewModel::setReconnectOnNetworkChange,
-                        onShowStatsInNotification = viewModel::setShowStatsInNotification,
-                        onVerboseLogging = viewModel::setVerboseLogging,
-                        onHapticFeedbackEnabled = viewModel::setHapticFeedbackEnabled,
-                        onSortByChange = viewModel::setTrafficSortBy,
-                        onToggleSortDirection = viewModel::toggleTrafficSortDirection,
-                        onFilterModeChange = viewModel::setTrafficFilterMode,
-                        onSearchQueryChange = viewModel::setTrafficSearchQuery,
-                        onResetTrafficStats = viewModel::resetTrafficStats,
-                        onPauseTrafficMonitoring = viewModel::pauseTrafficMonitoring,
-                        onResumeTrafficMonitoring = viewModel::resumeTrafficMonitoring,
-                        onGrantUsageAccess = viewModel::openUsageAccessSettings,
-                        onRefreshPermission = viewModel::checkUsageAccessPermission,
-                        onTrafficVisibilityChanged = viewModel::setTrafficVisible,
-                        onStatisticsVisibilityChanged = viewModel::setStatisticsVisible,
                     )
                 }
 
@@ -276,12 +290,16 @@ fun OpenTunnelApp(
 
             }
 
-            PromptHost(
-                prompt = prompt,
-                onSubmit = viewModel::submitPrompt,
-                onAccept = viewModel::acceptPrompt,
-                onCancel = viewModel::cancelPrompt,
-            )
+            prompt?.let { activePrompt ->
+                androidx.compose.runtime.key(activePrompt.id) {
+                    PromptHost(
+                        prompt = activePrompt,
+                        onSubmit = { viewModel.submitPrompt(activePrompt.id, it) },
+                        onAccept = { viewModel.acceptPrompt(activePrompt.id) },
+                        onCancel = { viewModel.cancelPrompt(activePrompt.id) },
+                    )
+                }
+            }
         }
     }
 }

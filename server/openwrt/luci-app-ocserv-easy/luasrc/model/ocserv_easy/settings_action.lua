@@ -17,7 +17,7 @@ function M.new(context)
     local initcerts,restart,wait_running,wait_proxy=context.initcerts,context.restart,context.wait_running,context.wait_proxy
 local managed={}
 for _,key in ipairs({"tcp-port","udp-port","max-clients","max-same-clients","dpd","ipv4-network","ipv4-netmask","ipv6-network","dns","route","auth","compression","predictable-ips","cisco-client-compat","default-domain"}) do managed[key]=true end
-for _,key in ipairs({"server-cert","server-key","split-dns","tunnel-all-dns","ping-leases","listen-mptcp"}) do managed[key]=true end
+for _,key in ipairs({"server-cert","server-key","split-dns","tunnel-all-dns","ping-leases","listen-mptcp","rx-data-per-sec","tx-data-per-sec"}) do managed[key]=true end
 local function apply_settings(s,request)
     local values,dns,routes=logic.validate_settings(request.settings)
     for line in (s.extra.."\n"):gmatch("([^\n]*)\n") do
@@ -47,13 +47,11 @@ local function apply_settings(s,request)
     local proxy_enabled=proxy_name and s.cursor:get(proxy_name,"config",require("ocserv.proxy_registry").get(proxy_name).option)=="1"
     proposed.easy_public_url=previous.easy_public_url
     local was_running=running()
-    local firewall_aligned=s.firewall_loaded and s.firewall_raw~=nil and firewall.matches(s.cursor,previous)
-    local network_changed=not logic.equal(previous,proposed) or proxy_changed
-    local impact={vpn_restart=was_running and network_changed,
-        firewall_reload=network_changed or not firewall_aligned,
-        account_rules=network_changed and (previous.account_policy=="1" or values.account_policy=="1"),
-        proxy_restart=proxy_changed and proxy_name or false,
-        next_start=network_changed and not was_running}
+    local firewall_aligned=s.firewall_loaded and s.firewall_raw~=nil and firewall.matches(s.cursor,proposed)
+    local offloading=require("ocserv.offloading").plan(s.cursor,values.account_policy=="1")
+    local impact,network_changed=require("luci.model.ocserv_easy.settings_impact").plan(
+        previous,proposed,was_running,proxy_changed,firewall_aligned,offloading)
+    impact.proxy_restart=proxy_changed and proxy_name or false
     local identity={s.revision,tostring(was_running),tostring(network_changed),tostring(firewall_aligned)}
     -- Bind confirmation to normalized values, not only to restart booleans.
     -- Length prefixes avoid collisions between adjacent scalar/array fields.
@@ -67,7 +65,7 @@ local function apply_settings(s,request)
     for _,name in ipairs(registry.names(true)) do identity[#identity+1]=proxy_files[name] or "" end
     if proxy_plan and proxy_plan.file then identity[#identity+1]=proxy_plan.file.before or "" end
     local token=logic.revision(unpack(identity))
-    if request.action=="settings_plan" then return {effect="settings_plan",impact=impact,impact_token=token} end
+    if request.action=="settings_plan" then return {effect="settings_plan",impact=impact,impact_token=token,capacity=require("ocserv.capacity").describe(values),bandwidth=require("ocserv.bandwidth").plan(values)} end
     if request.impact_token then logic.require(request.impact_token==token,"stale_revision") end
     -- The published address is export metadata, independent of the live listener.
     if logic.equal(previous,proposed) and firewall_aligned and not proxy_changed then
@@ -83,9 +81,9 @@ local function apply_settings(s,request)
         return transaction(s,running(),function(_,mark_firewall)
             if values.easy_public_url~=previous.easy_public_url then
                 logic.require(s.cursor:set("ocserv","config","easy_public_url",values.easy_public_url),"write_failed")
-                commit(s)
             end
             local ok,code=firewall.apply(s.cursor,previous); logic.require(ok,code)
+            commit(s)
             commit_firewall(s)
             reload_firewall(mark_firewall)
             return {effect="firewall_repaired"}
@@ -101,7 +99,7 @@ local function apply_settings(s,request)
     runtime.check(candidate,logic.passwd(s.users),"/var/run/ocserv-easy/check")
     logic.require(s.firewall_loaded and s.firewall_raw~=nil,"firewall_unavailable")
     return transaction(s,was_running,function(mark,mark_firewall)
-        local account_change=previous.account_policy=="1" or values.account_policy=="1"
+        local account_change=impact.account_rules
         if account_change and was_running then
             mark()
             logic.require(run({"/etc/init.d/ocserv","stop"},15)==0,"service_failed")
@@ -117,6 +115,9 @@ local function apply_settings(s,request)
             local id=s.cursor:add("ocserv","routes")
             logic.require(id and s.cursor:set("ocserv",id,"ip",row.ip) and s.cursor:set("ocserv",id,"netmask",row.netmask),"write_failed")
         end
+        if impact.firewall_reload then
+            local ok,code=firewall.apply(s.cursor,values); logic.require(ok,code)
+        end
         commit(s)
         if proxy_changed then
             configuration.mark_proxy(s.journal,proxy_name)
@@ -131,16 +132,17 @@ local function apply_settings(s,request)
             configuration.mark(s.journal,"access")
             require("ocserv.access_runtime").prepare()
         end
-        local ok,code=firewall.apply(s.cursor,values); logic.require(ok,code)
-        commit_firewall(s)
-        reload_firewall(mark_firewall)
+        if impact.firewall_reload then
+            commit_firewall(s)
+            reload_firewall(mark_firewall)
+        end
         if proxy_changed then
             logic.require(run({"/etc/init.d/"..proxy_name,"restart"},90)==0,"guard_proxy_failed")
             if proxy_enabled then wait_proxy(proxy_name,values.account_policy=="1","guard_proxy_failed") end
         end
         if was_running then restart(mark) end
         return {effect=was_running and "restarted" or "saved",impact=impact}
-    end,true,proxy_name)
+    end,impact.firewall_reload,proxy_name)
 end
     return apply_settings
 end

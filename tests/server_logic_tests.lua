@@ -246,7 +246,8 @@ end)
 test("failed candidate writes release earlier staged configuration files",function()
     reset();local before=S.files["/etc/config/ocserv"]
     S.fail_write="/var/run/ocserv-easy/config-stage/firewall"
-    expect("write_failed",function()request({action="settings",settings=fixture_settings(),allow_restart=true})end)
+    local settings=fixture_settings();settings.port="5443"
+    expect("write_failed",function()request({action="settings",settings=settings,allow_restart=true})end)
     no_candidates()
     check(S.files["/etc/config/ocserv"]==before and not contains_command("restart"))
 end)
@@ -653,7 +654,7 @@ test("a malformed hash can be reset without treating the old record as valid",fu
     check(backend.data().users[1].enabled and not backend.data().users[1].needs_password)
 end)
 test("backend default plain auth and no hash disclosure",function()
-    reset();local data=backend.data();check(data.api_version==7 and data.settings_supported and data.supported and data.running and data.users[1].password==nil)
+    reset();local data=backend.data();check(data.api_version==8 and data.settings_supported and data.supported and data.running and data.users[1].password==nil)
 end)
 test("configuration snapshots reject files changed after UCI loading or final field reads",function()
     local uci=package.loaded["luci.model.uci"]
@@ -811,6 +812,90 @@ test("network settings apply after validation and preserve users",function()
     local result=request({action="settings",settings=settings,allow_restart=true})
     check(result.effect=="restarted" and S.candidate:find("tcp-port = 5443",1,true))
     check(backend.data().users[1].name=="employee01")
+end)
+test("VPN-only limits and DNS changes do not reload a matching firewall",function()
+    for _,change in ipairs({{max_clients="17"},{dpd="90"},{upload_kbps="512",download_kbps="2048"},{dns={"1.1.1.1"}}}) do
+        reset();local settings=backend.data().settings
+        for key,value in pairs(change) do settings[key]=value end
+        local before=S.files["/etc/config/firewall"]
+        local plan=request({action="settings_plan",settings=settings})
+        check(plan.impact.vpn_restart and not plan.impact.firewall_reload and not plan.impact.account_rules)
+        request({action="settings",settings=settings,allow_restart=true,impact_token=plan.impact_token})
+        check(S.files["/etc/config/firewall"]==before and not contains_command("firewall reload"))
+        check(contains_command("ocserv restart"))
+    end
+end)
+test("address capacity rejects impossible connection limits and describes both pools",function()
+    reset();local settings=backend.data().settings
+    settings.netmask="30";settings.max_clients="2"
+    expect("pool_capacity_exceeded",function()logic.validate_settings(settings)end)
+    settings.max_clients="1";logic.validate_settings(settings)
+    check(require("ocserv.capacity").describe(settings).total==1)
+    settings.account_policy="1";settings.route_mode="all";settings.ip6addr=""
+    settings.home_network="192.168.19.0/24";settings.direct_gateway="192.168.19.1";settings.direct_dns="192.168.19.1"
+    settings.proxy_netmask="30";settings.max_clients="2"
+    logic.validate_settings(settings)
+    local capacity=require("ocserv.capacity").describe(settings)
+    check(capacity.total==2 and capacity.direct.clients==1 and capacity.proxy.clients==1)
+    settings.max_clients="3"
+    expect("pool_capacity_exceeded",function()logic.validate_settings(settings)end)
+end)
+test("per-device bandwidth converts kbit rates once and rejects custom overrides",function()
+    reset();local settings=backend.data().settings
+    settings.upload_kbps="512";settings.download_kbps="2048"
+    request({action="settings",settings=settings,allow_restart=true})
+    check(S.candidate:find("rx-data-per-sec = 64000",1,true) and S.candidate:find("tx-data-per-sec = 256000",1,true))
+    settings.upload_kbps="-1";expect("invalid_upload_kbps",function()logic.validate_settings(settings)end)
+    settings.upload_kbps="0";settings.download_kbps="1.5";expect("invalid_download_kbps",function()logic.validate_settings(settings)end)
+    settings.download_kbps="0";logic.validate_settings(settings)
+    for _,key in ipairs({"rx-data-per-sec","tx-data-per-sec"}) do
+        expect("custom_override",function()logic.render(TEST_TEMPLATE,key.." = 9999",settings,{}, {})end)
+    end
+end)
+test("aggregate budgets divide by admission limit and cap per-device rates",function()
+    reset();local settings=backend.data().settings
+    settings.max_clients="16";settings.budget_upload_kbps="1600";settings.budget_download_kbps="32000"
+    settings.upload_kbps="200";settings.download_kbps="1000"
+    local plan=request({action="settings_plan",settings=settings})
+    check(plan.bandwidth.upload.kbps==100 and plan.bandwidth.download.kbps==1000)
+    check(plan.bandwidth.upload.aggregate_kbps==1600 and plan.bandwidth.download.aggregate_kbps==16000)
+    request({action="settings",settings=settings,allow_restart=true,impact_token=plan.impact_token})
+    check(S.candidate:find("rx-data-per-sec = 12500",1,true) and not contains_command("firewall reload"))
+    settings.budget_upload_kbps="15"
+    expect("bandwidth_budget_too_small",function()logic.validate_settings(settings)end)
+    settings.budget_upload_kbps="1600"
+    for _,line in ipairs({"config-per-group = /tmp/groups","max-clients = 100","[vhost:other]"}) do
+        expect("custom_override",function()logic.render(TEST_TEMPLATE,line,settings,{}, {})end)
+    end
+end)
+test("offloading captures once, restores absent options and keeps later edits",function()
+    reset();local offloading=require "ocserv.offloading"
+    S.firewall.defaults={[".name"]="defaults",[".type"]="defaults",flow_offloading="1"}
+    local c=require("luci.model.uci").cursor()
+    local function apply(enabled)
+        local plan=offloading.plan(c,enabled);offloading.apply(c,plan)
+        c:commit("ocserv");c:commit("firewall");return plan
+    end
+    check(apply(true).impact=="disable")
+    check(S.firewall.defaults.flow_offloading=="0" and S.firewall.defaults.flow_offloading_hw=="0")
+    check(not apply(true).changed)
+    check(apply(false).impact=="restore")
+    check(S.firewall.defaults.flow_offloading=="1" and S.firewall.defaults.flow_offloading_hw==nil)
+    apply(true);c:set("firewall","defaults","flow_offloading_hw","1")
+    check(apply(false).preserved==1 and S.firewall.defaults.flow_offloading_hw=="1")
+    check(not offloading.plan(c,false).changed)
+end)
+test("offloading release participates in settings rollback",function()
+    reset();S.firewall.defaults={[".name"]="defaults",[".type"]="defaults",flow_offloading="1"}
+    local c=require("luci.model.uci").cursor();local offloading=require "ocserv.offloading"
+    offloading.apply(c,offloading.plan(c,true));c:commit("ocserv");c:commit("firewall")
+    local raw,fw=S.files["/etc/config/ocserv"],S.files["/etc/config/firewall"]
+    S.fail_command="/etc/init.d/firewall reload"
+    local settings=backend.data().settings
+    expect("firewall_reload_failed",function()request({action="settings",settings=settings})end)
+    check(S.files["/etc/config/ocserv"]==raw and S.files["/etc/config/firewall"]==fw)
+    request({action="settings",settings=backend.data().settings})
+    check(S.firewall.defaults.flow_offloading=="1" and S.firewall.defaults.flow_offloading_hw==nil)
 end)
 test("network settings keep the managed firewall NAT and entry ports in sync",function()
     reset();local settings=fixture_settings();settings.ipaddr="10.88.0.0";settings.netmask="23";settings.port="5443";settings.udp_port="5444"

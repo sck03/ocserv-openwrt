@@ -49,7 +49,7 @@ end
 function M.data(admin,permissions)
     local s=M.snapshot(); local state=M.summary()
     state.version=service.version()
-    state.api_version=7
+    state.api_version=8
     state.ui_version=require("luci.model.ocserv_easy.package_version").read()
     state.permissions=permissions or {write=true,settings=true,guard=true}
     state.supported=logic.supported_version(state.version)
@@ -58,6 +58,11 @@ function M.data(admin,permissions)
     state.firewall_sync=s.firewall_loaded and s.firewall_raw~=nil
     state.users=logic.public_users(s.users)
     state.settings=logic.settings(s.config,s.dns,s.routes)
+    local capacity_ok,capacity=pcall(require("ocserv.capacity").describe,state.settings)
+    state.capacity=capacity_ok and capacity or false
+    local bandwidth_ok,bandwidth=pcall(require("ocserv.bandwidth").plan,state.settings)
+    state.bandwidth=bandwidth_ok and bandwidth or false
+    state.offloading=require("ocserv.offloading").status(s.cursor,state.settings.account_policy=="1")
     state.transport={mptcp_kernel=require("ocserv.transport").mptcp_kernel(read("/proc/sys/net/mptcp/enabled",16))}
     state.settings_supported=(s.config.auth or "plain")=="plain" and s.config.proxy_arp~="1"
     state.autostart=run({"/etc/init.d/ocserv","enabled"},1)==0
@@ -76,6 +81,6 @@ function M.client_status()
         local code=type(value)=="table" and value.code or "invalid_settings"
         for _,mode in ipairs({"pin","profile","address"}) do trust[mode]={available=false,error=code} end
     end
-    return {api_version=7,revision=s.revision,client_trust=trust,certificates_ready=ready}
+    return {api_version=8,revision=s.revision,client_trust=trust,certificates_ready=ready}
 end
 return M

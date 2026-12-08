@@ -137,7 +137,7 @@ local function cursor(directory,savedir)
         get_first=function()return "lan"end,
         foreach=function(_,package,kind,fn)
             local rows={}
-            for _,row in pairs(proxies[package] or package=="ocserv" and db or {}) do
+            for _,row in pairs(proxies[package] or package=="ocserv" and db or package=="firewall" and fw or {}) do
                 if row[".type"]==kind then rows[#rows+1]=row end
             end
             table.sort(rows,function(a,b)return (a[".index"] or 100)<(b[".index"] or 100)end)

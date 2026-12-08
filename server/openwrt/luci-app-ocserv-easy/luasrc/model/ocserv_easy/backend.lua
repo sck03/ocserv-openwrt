@@ -2,7 +2,7 @@
 -- Management use cases: authorize revisions and compose explicit query/runtime/transaction boundaries.
 local uci = require "luci.model.uci"
 local logic = require "ocserv.logic"
-logic.require(logic.settings_contract==6,"interface_mismatch")
+logic.require(logic.settings_contract==7,"interface_mismatch")
 local access_proxy = require "ocserv.access_proxy"
 local guard = require "luci.model.ocserv_easy.guard"
 local run = require("ocserv.process").run

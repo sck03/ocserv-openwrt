@@ -14,7 +14,7 @@
       container.replaceChildren(element("p", {role: "status", text: t("正在检查功能可用性…", "Checking availability…")}));
       slots[name].run(function (data) {
         if (name === "export") {
-          if (data.api_version !== 7 || data.revision !== state.revision || !data.client_trust)
+          if (data.api_version !== 8 || data.revision !== state.revision || !data.client_trust)
             throw {code: data.revision !== state.revision ? "stale_revision" : "interface_mismatch"};
           state.client_trust = data.client_trust;
           state.certificates_ready = data.certificates_ready;

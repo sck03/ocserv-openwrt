@@ -71,6 +71,8 @@ if [ "${OCSERV_EASY_LOCK_OWNER:-}" != "$$" ]; then
     [ ! -f "$runtime/lease.lua" ] || lease=$runtime/lease.lua
     process=/usr/lib/lua/ocserv/process.lua
     [ ! -f "$runtime/process.lua" ] || process=$runtime/process.lua
+    offloading=/usr/lib/lua/ocserv/offloading.lua
+    [ ! -f "$runtime/offloading.lua" ] || offloading=$runtime/offloading.lua
     firewall=/usr/lib/lua/luci/model/ocserv_easy/firewall.lua
     [ ! -f "$runtime/firewall.lua" ] || firewall=$runtime/firewall.lua
     work=$(mktemp -d /tmp/lansyra-uninstall.XXXXXX)
@@ -83,6 +85,7 @@ if [ "${OCSERV_EASY_LOCK_OWNER:-}" != "$$" ]; then
     cp "$lease" "$work/lease.lua"
     cp "$process" "$work/process.lua"
     cp "$firewall" "$work/firewall.lua"
+    cp "$offloading" "$work/offloading.lua"
     lua "$work/with-lock.lua" /bin/sh "$work/uninstall.sh" "${mode:---yes}"
     exit $?
 fi
@@ -152,7 +155,8 @@ recover_network || fail "卸载恢复失败，已保留记录：$journal；请�
 backup=$(mktemp -d /root/lansyra-before-uninstall-XXXXXX)
 echo "卸载前备份：$backup"
 cp "$directory/uninstall.sh" "$directory/with-lock.lua" "$directory/lease.lua" \
-    "$directory/run.lua" "$directory/process.lua" "$directory/network.lua" "$directory/firewall.lua" "$backup/"
+    "$directory/run.lua" "$directory/process.lua" "$directory/network.lua" "$directory/firewall.lua" \
+    "$directory/offloading.lua" "$backup/"
 for package in ocserv firewall dhcp openclash nikki momo; do
     [ ! -f "/etc/config/$package" ] || cp -p "/etc/config/$package" "$backup/$package.uci"
 done
@@ -173,7 +177,7 @@ trap 'exit 143' TERM
 
 # Keep already installed Lua/nixio alive across APK auto-removal and interruption.
 # This virtual dependency is removed only after every cleanup has completed.
-apk add --no-network --virtual "$runtime_package" lua luci-lib-nixio
+apk add --no-network --virtual "$runtime_package" lua luci-lib-nixio libuci-lua
 firewall_sections=$(lua "$runtime/network.lua" names)
 
 # A failed stop must not be followed by deletion of credentials or packages.
@@ -197,6 +201,12 @@ for key in $keys; do
     cp -p "$path" "$backup/$key"
 done
 [ -f "$journal/after/firewall" ] || fail '无法读取防火墙配置。'
+# Restore owned global options in the same durable firewall replacement.
+if [ -f /etc/config/ocserv ]; then
+    cp -p /etc/config/ocserv "$journal/after/ocserv"
+    lua "$runtime/network.lua" restore-offloading "$journal/after" "$journal/delta"
+    rm -f "$journal/after/ocserv"
+fi
 for package in firewall nikki momo; do
     [ -f "$journal/after/$package" ] || continue
     uci -c "$journal/after" -t "$journal/delta" export "$package" >/dev/null

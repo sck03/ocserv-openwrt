@@ -24,71 +24,39 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainPagerScreen(
-    status: TunnelStatus,
-    trafficStats: StateFlow<TrafficStats>,
+    connection: ConnectionUiState,
+    profileState: ProfileUiState,
+    traffic: TrafficMonitorState,
+    connectionActions: ConnectionActions,
+    profileActions: ProfileActions,
+    settingsActions: SettingsActions,
+    trafficActions: TrafficMonitorActions,
     logs: List<LogLine>,
-    profile: VpnProfile,
-    profiles: List<VpnProfile>,
     settings: AppSettings,
-    speedHistory: StateFlow<SpeedSnapshot>,
-    appTrafficSummary: AppTrafficSummary = AppTrafficSummary(),
-    appTrafficEntries: List<AppTrafficEntry> = emptyList(),
-    appTrafficPaused: Boolean = false,
-    trafficSortBy: TrafficSortBy = TrafficSortBy.TOTAL_TRAFFIC,
-    trafficSortDirection: SortDirection = SortDirection.DESCENDING,
-    trafficFilterMode: TrafficFilterMode = TrafficFilterMode.ALL,
-    trafficSearchQuery: String = "",
-    hasUsageAccessPermission: Boolean = true,
-    onToggleConnection: () -> Unit,
-    onSelectProfile: (String) -> Unit,
-    onOpenProfile: () -> Unit,
-    onOpenProfileManagement: () -> Unit,
-    onOpenSplitTunnel: () -> Unit,
-    onOpenSplitNetworks: () -> Unit = {},
     onClearLogs: () -> Unit,
-    onThemeMode: (ThemeMode) -> Unit,
-    onAppLanguage: (AppLanguage) -> Unit,
-    onDynamicColor: (Boolean) -> Unit,
-    onBypassLocalNetworks: (Boolean) -> Unit,
-    onConnectOnBoot: (Boolean) -> Unit,
-    onReconnectOnNetworkChange: (Boolean) -> Unit,
-    onShowStatsInNotification: (Boolean) -> Unit,
-    onVerboseLogging: (Boolean) -> Unit,
-    onHapticFeedbackEnabled: (Boolean) -> Unit,
-    onSortByChange: (TrafficSortBy) -> Unit = {},
-    onToggleSortDirection: () -> Unit = {},
-    onFilterModeChange: (TrafficFilterMode) -> Unit = {},
-    onSearchQueryChange: (String) -> Unit = {},
-    onResetTrafficStats: () -> Unit = {},
-    onPauseTrafficMonitoring: () -> Unit = {},
-    onResumeTrafficMonitoring: () -> Unit = {},
-    onGrantUsageAccess: () -> Unit = {},
-    onRefreshPermission: () -> Unit = {},
-    onTrafficVisibilityChanged: (Boolean) -> Unit,
-    onStatisticsVisibilityChanged: (Any, Boolean) -> Unit,
 ) {
     // 4 Pages: 0: Home, 1: Traffic Monitor, 2: Logs, 3: Settings
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
     val statisticsPage = pagerState.settledPage in 0..1
     val statisticsOwner = remember { Any() }
     LifecycleStartEffect(statisticsPage) {
-        onStatisticsVisibilityChanged(statisticsOwner, statisticsPage)
-        onStopOrDispose { onStatisticsVisibilityChanged(statisticsOwner, false) }
+        connectionActions.onStatisticsVisibilityChanged(statisticsOwner, statisticsPage)
+        onStopOrDispose { connectionActions.onStatisticsVisibilityChanged(statisticsOwner, false) }
     }
-    val stats = if (statisticsPage) trafficStats.collectAsStateWithLifecycle().value else TrafficStats()
-    val history = if (pagerState.settledPage == 0) speedHistory.collectAsStateWithLifecycle().value else SpeedSnapshot()
-    val currentHistory = if (history.session == status.connectedAtElapsed) history else SpeedSnapshot()
+    val stats = if (statisticsPage) connection.trafficStats.collectAsStateWithLifecycle().value else TrafficStats()
+    val history = if (pagerState.settledPage == 0) connection.speedHistory.collectAsStateWithLifecycle().value else SpeedSnapshot()
+    val currentHistory = if (history.session == connection.status.connectedAtElapsed) history else SpeedSnapshot()
     val trafficPage = pagerState.settledPage == 1
     LifecycleStartEffect(trafficPage) {
-        onTrafficVisibilityChanged(trafficPage)
-        onStopOrDispose { onTrafficVisibilityChanged(false) }
+        trafficActions.onTrafficVisibilityChanged(trafficPage)
+        onStopOrDispose { trafficActions.onTrafficVisibilityChanged(false) }
     }
     val homeScrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
     OpenTunnelWorld(
         pagerState = pagerState,
-        stage = status.stage,
+        stage = connection.status.stage,
         lang = settings.appLanguage,
         homeScrollProvider = { homeScrollState.value.toFloat() },
         onNavigateToPage = { index ->
@@ -101,20 +69,20 @@ fun MainPagerScreen(
         ) { page ->
             when (page) {
                 0 -> HomeScreen(
-                    status = status,
+                    status = connection.status,
                     stats = stats,
-                    profile = profile,
-                    profiles = profiles,
+                    profile = profileState.profile,
+                    profiles = profileState.profiles,
                     settings = settings,
                     rxHistoryList = currentHistory.rx,
                     txHistoryList = currentHistory.tx,
                     scrollState = homeScrollState,
-                    onToggleConnection = onToggleConnection,
-                    onSelectProfile = onSelectProfile,
-                    onOpenProfile = onOpenProfile,
-                    onOpenProfileManagement = onOpenProfileManagement,
-                    onOpenSplitTunnel = onOpenSplitTunnel,
-                    onOpenSplitNetworks = onOpenSplitNetworks,
+                    onToggleConnection = connectionActions.onToggleConnection,
+                    onSelectProfile = profileActions.onSelectProfile,
+                    onOpenProfile = profileActions.onOpenProfile,
+                    onOpenProfileManagement = profileActions.onOpenProfileManagement,
+                    onOpenSplitTunnel = profileActions.onOpenSplitTunnel,
+                    onOpenSplitNetworks = profileActions.onOpenSplitNetworks,
                     onOpenTrafficMonitor = {
                         scope.launch { pagerState.animateScrollToPage(1) }
                     },
@@ -127,25 +95,25 @@ fun MainPagerScreen(
                 )
                 1 -> AppTrafficMonitorScreen(
                     vpnStats = stats,
-                    summary = appTrafficSummary,
-                    entries = appTrafficEntries,
-                    isPaused = appTrafficPaused,
-                    sortBy = trafficSortBy,
-                    sortDirection = trafficSortDirection,
-                    filterMode = trafficFilterMode,
-                    searchQuery = trafficSearchQuery,
+                    summary = traffic.appTrafficSummary,
+                    entries = traffic.appTrafficEntries,
+                    isPaused = traffic.appTrafficPaused,
+                    sortBy = traffic.trafficSortBy,
+                    sortDirection = traffic.trafficSortDirection,
+                    filterMode = traffic.trafficFilterMode,
+                    searchQuery = traffic.trafficSearchQuery,
                     appLanguage = settings.appLanguage,
                     hapticEnabled = settings.hapticFeedbackEnabled,
-                    hasUsageAccessPermission = hasUsageAccessPermission,
-                    onSortByChange = onSortByChange,
-                    onToggleSortDirection = onToggleSortDirection,
-                    onFilterModeChange = onFilterModeChange,
-                    onSearchQueryChange = onSearchQueryChange,
-                    onResetStats = onResetTrafficStats,
-                    onPauseMonitoring = onPauseTrafficMonitoring,
-                    onResumeMonitoring = onResumeTrafficMonitoring,
-                    onGrantUsageAccess = onGrantUsageAccess,
-                    onRefreshPermission = onRefreshPermission,
+                    hasUsageAccessPermission = traffic.hasUsageAccessPermission,
+                    onSortByChange = trafficActions.onSortByChange,
+                    onToggleSortDirection = trafficActions.onToggleSortDirection,
+                    onFilterModeChange = trafficActions.onFilterModeChange,
+                    onSearchQueryChange = trafficActions.onSearchQueryChange,
+                    onResetStats = trafficActions.onResetTrafficStats,
+                    onPauseMonitoring = trafficActions.onPauseTrafficMonitoring,
+                    onResumeMonitoring = trafficActions.onResumeTrafficMonitoring,
+                    onGrantUsageAccess = trafficActions.onGrantUsageAccess,
+                    onRefreshPermission = trafficActions.onRefreshPermission,
                     onBack = {
                         scope.launch { pagerState.animateScrollToPage(0) }
                     },
@@ -161,16 +129,16 @@ fun MainPagerScreen(
                 )
                 3 -> SettingsScreen(
                     settings = settings,
-                    onThemeMode = onThemeMode,
-                    onAppLanguage = onAppLanguage,
-                    onDynamicColor = onDynamicColor,
-                    onBypassLocalNetworks = onBypassLocalNetworks,
-                    onConnectOnBoot = onConnectOnBoot,
-                    onReconnectOnNetworkChange = onReconnectOnNetworkChange,
-                    onShowStatsInNotification = onShowStatsInNotification,
-                    onVerboseLogging = onVerboseLogging,
-                    onHapticFeedbackEnabled = onHapticFeedbackEnabled,
-                    onOpenSplitNetworks = onOpenSplitNetworks,
+                    onThemeMode = settingsActions.onThemeMode,
+                    onAppLanguage = settingsActions.onAppLanguage,
+                    onDynamicColor = settingsActions.onDynamicColor,
+                    onBypassLocalNetworks = settingsActions.onBypassLocalNetworks,
+                    onConnectOnBoot = settingsActions.onConnectOnBoot,
+                    onReconnectOnNetworkChange = settingsActions.onReconnectOnNetworkChange,
+                    onShowStatsInNotification = settingsActions.onShowStatsInNotification,
+                    onVerboseLogging = settingsActions.onVerboseLogging,
+                    onHapticFeedbackEnabled = settingsActions.onHapticFeedbackEnabled,
+                    onOpenSplitNetworks = profileActions.onOpenSplitNetworks,
                     onBack = {
                         scope.launch { pagerState.animateScrollToPage(0) }
                     },

@@ -1,10 +1,6 @@
 package dev.opentunnel.vpn.core
 
 import androidx.compose.runtime.Immutable
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
 
 enum class PromptFieldType { TEXT, PASSWORD, SELECT }
@@ -65,40 +61,21 @@ sealed interface PromptResult {
  */
 object Interaction {
 
-    private const val PROMPT_TIMEOUT_SECONDS = 180L
-
     private val ids = AtomicLong(0)
-    private val _pending = MutableStateFlow<UserPrompt?>(null)
-    val pending: StateFlow<UserPrompt?> = _pending.asStateFlow()
-
-    private var inbox: ArrayBlockingQueue<PromptResult>? = null
-
-    /** Called from the tunnel thread. Blocks. Returns null on timeout. */
-    fun await(prompt: UserPrompt, cancelled: () -> Boolean = { false }): PromptResult {
-        val queue = ArrayBlockingQueue<PromptResult>(1)
-        synchronized(this) {
-            inbox = queue
-            _pending.value = prompt
-        }
-        return try {
-            PromptWait.await(queue, cancelled, PROMPT_TIMEOUT_SECONDS * 1000) ?: PromptResult.Cancel
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            PromptResult.Cancel
-        } finally {
-            synchronized(this) {
-                inbox = null
-                _pending.value = null
-            }
+    private val exchange = PromptExchange<UserPrompt, PromptResult>(UserPrompt::id, PromptResult.Cancel) { prompt, result ->
+        result == PromptResult.Cancel || when (prompt) {
+            is UserPrompt.Auth -> result is PromptResult.Values
+            is UserPrompt.CertTrust -> result == PromptResult.Accept
         }
     }
+    val pending = exchange.pending
+
+    /** Called from the tunnel thread. Cancellation and timeout both reject the question. */
+    fun await(prompt: UserPrompt, cancelled: () -> Boolean = { false }): PromptResult =
+        exchange.await(prompt, cancelled)
 
     /** Called from the UI thread. */
-    fun submit(result: PromptResult) {
-        synchronized(this) { inbox }?.offer(result)
-    }
-
-    fun cancelPending() = submit(PromptResult.Cancel)
+    fun submit(promptId: Long, result: PromptResult) = exchange.submit(promptId, result)
 
     fun nextId(): Long = ids.incrementAndGet()
 }

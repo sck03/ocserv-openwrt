@@ -295,16 +295,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ── prompts ──────────────────────────────────────────────────────────────
 
-    fun submitPrompt(values: Map<String, String>) {
-        Interaction.submit(PromptResult.Values(values))
+    fun submitPrompt(promptId: Long, values: Map<String, String>) {
+        Interaction.submit(promptId, PromptResult.Values(values))
     }
 
-    fun acceptPrompt() {
-        Interaction.submit(PromptResult.Accept)
+    fun acceptPrompt(promptId: Long) {
+        Interaction.submit(promptId, PromptResult.Accept)
     }
 
-    fun cancelPrompt() {
-        Interaction.submit(PromptResult.Cancel)
+    fun cancelPrompt(promptId: Long) {
+        Interaction.submit(promptId, PromptResult.Cancel)
     }
 
     // ── logs ─────────────────────────────────────────────────────────────────

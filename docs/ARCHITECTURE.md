@@ -12,12 +12,14 @@
 
 公共 `.vpn` 与管理接口的字段、版本和平台能力见 [CONNECTION-PROFILE.md](CONNECTION-PROFILE.md)。公共连接信息与平台私有设置分离，新增字段先定义支持范围，再接通校验、持久化、执行和界面。
 
-当前版本使用管理接口 v7、设置契约 6、隔离记录 schema 5 和可丢弃查询缓存格式 3。公共 `.vpn` 仍为版本 1；Windows schema 3、Android schema 4、macOS schema 2 的文件结构未改变，不新增旧版本迁移层。管理端统一下发隧道 DNS，代理端负责后续 DNS/代理分流。
+当前版本使用管理接口 v8、设置契约 7、隔离记录 schema 5 和可丢弃查询缓存格式 3。公共 `.vpn` 仍为版本 1；Windows schema 3、Android schema 4、macOS schema 2 的文件结构未改变，不新增旧版本迁移层。管理端统一下发隧道 DNS，代理端负责后续 DNS/代理分流。
 
 按账号授权分为纯策略 `ocserv.access`、会话与路由执行 `access_runtime`/`access_routes`、代理调度 `access_proxy` 三层。OpenClash 独立适配，Nikki/Momo 共用 `access_ucode`；`proxy_registry` 和 `proxy_template` 放在核心共享模块中。管理后台负责事务、服务顺序和回滚，不让核心依赖 LuCI。账号变更、命令行和 LuCI 使用同一写入入口。网络配置、代理 UCI、入口模板和单账号派生配置纳入持久恢复，失败时先恢复代理，再恢复 VPN。
 
 主要职责边界：
 
+- `settings_impact` 只分类变更，`settings_action` 使用同一计划提交：连接数、DPD、带宽和普通 DNS 变化不会无条件重载 firewall 或代理；地址池、账号策略与实际规则偏差才更新对应网络依赖。
+- `capacity` 集中地址池容量校验；`bandwidth` 计算固定份额并输出 ocserv 原生限速；`offloading` 记录受管全局选项的原值。三者不增加常驻进程。offloading 原值随 ocserv UCI 纳入现有事务，不增加恢复数据库。
 - `backend` 组合用例和快照；`account_action` 负责账号修改、撤销和派生文件清理，`settings_action` 共用影响计划与实际提交。`configuration` 版本 2 同时记录文件替换和删除，账号改名/删除不会留下旧派生配置。
 - `operation` 管理一个活动任务与启动去重，`operation_store` 独立维护原子回执快照：当前任务之外最多保留 32 份完成结果，30 分钟过期，绑定认证会话；新任务不能覆盖其他页面尚未读取的结果。procd 执行用例，独立于 HTTP 生命周期；配置变更仍获取原有事务锁。回执锁在启动进程前释放，中断不自动重放。前端 `operations.js` 只保存 ID，`dialogs.js` 单独负责弹窗 DOM、焦点和释放。初次加载与页内“刷新”共用 `app.js` 的恢复协调器；未确认操作只查询原回执，操作完成后的数据刷新不再次进入恢复入口。读取仍受查询归属、编辑取消和修改代次约束。
 
@@ -48,6 +50,8 @@
 | macOS `ProfilePersistence` | JSON 大小预算、原子替换和不可变凭据版本 | 新建钥匙串项、提交配置引用、回收旧项；中断只留下未引用项，不修改旧文件引用的密码 |
 | macOS `ProfileRepository` actor | 文件、导入与 Keychain 串行访问 | 接受值快照，不访问界面或隧道；主线程只更新结果，异步恢复和连接按代次拒绝过期完成 |
 | Android `SessionOwner` | 进程内唯一的启动/工作线程归属 | 超时通知不释放仍在执行的工作线程；完成回调校验身份与代次 |
+| Android `PromptExchange` | 提问、回复与取消的身份归属 | 在同一锁内校验问题 ID、回答类型及一次性消费；旧 worker 清理不能撤走新问题；UI 捕获问题 ID，停止仅中断本 worker |
+| Android `MainScreenContract`、`ProfilePicker` | 连接、配置、流量、设置领域输入与配置选择 | 视图接收领域状态及动作，不持有 ViewModel；选择列表按稳定 ID 懒加载 |
 | Android `SessionControl`、`PromptWait` | 原生会话发布、异步命令、释放及可取消的认证等待 | 取消早于会话或弹窗发布仍有效；异步调用不能使用已释放核心 |
 | Android `NetworkRoutes`、`RoutePolicy` | 数字网络规则选择和双栈路由补集 | 归并区间后顺序扫描；输入分别最多 4096 条，最终输出最多 2048 条 |
 | Android `ProfilePolicy`、`ProfileCodec`、`ProfileProjection` | 配置校验、编辑意图、来源绑定及共享元数据投影 | 相同 JSON 只解码一次，选择变化不解密；新输入与继承旧值分开处理 |
@@ -156,7 +160,7 @@ Apple unsigned 构建、Android JUnit、NetworkManager IPC 和模拟 UCI 均不�
 
 ## 功能读取与证书所有权（2026-11-20）
 
-- `/data` 返回管理 API v7 的配置、权限、服务状态及轻量隔离状态；不执行证书和隔离拓扑探测。`/client-status` 返回带配置修订号的信任能力，`/guard-status` 按需探测拓扑。`resources.js` 负责功能页加载、失败重试和请求取消；修订冲突提供显式“重新加载配置”，调用页面协调器获取新状态后再加载能力，普通网络失败只重试该资源；换页或刷新后，旧结果不能发布，证书能力也不能跨配置修订使用。
+- `/data` 返回管理 API v8 的配置、权限、服务状态及轻量隔离状态；不执行证书和隔离拓扑探测。`/client-status` 返回带配置修订号的信任能力，`/guard-status` 按需探测拓扑。`resources.js` 负责功能页加载、失败重试和请求取消；修订冲突提供显式“重新加载配置”，调用页面协调器获取新状态后再加载能力，普通网络失败只重试该资源；换页或刷新后，旧结果不能发布，证书能力也不能跨配置修订使用。
 - 配置渲染失败不会阻断基础配置阅读。证书能力返回不可用原因，服务写入、启动和导出仍执行严格校验。成功的证书探测可缓存 300 秒；任何失败不进入成功缓存，显式刷新即可重新探测。界面每份状态只按需加载一次，不新增失败轮询。
 - `guard_journal` 独立管理完整恢复记录与小型状态投影。写记录前失效旧投影；投影绑定文件身份且最多保留 60 秒，位于易失运行目录。频繁轮询仅检查记录能否读取，并读取至多 4 KiB 的投影；身份改变、投影缺失/损坏/过期时才完整校验。实际确认、变更和恢复始终读取完整记录。损坏记录不被当成关闭状态，也不覆盖现场。
 - Windows `certificate_material` 负责公共证书校验，`public_ca.h` 与 Linux 共用 PEM 包络规则；Android `PublicCa` 检查全部证书并拒绝 DER、额外内容和私钥。公共 CA 最多 64 KiB / 64 个证书块，不引入旧格式迁移。Windows 本地系统证书读取的 DER 能力与公共导入导出契约分开。

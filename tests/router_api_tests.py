@@ -53,11 +53,20 @@ class RouterAPI:
         return self.api('data')
 
     def action(self, **payload):
-        request = dict(api_version=7, revision=self.data()['revision'], **payload)
-        if payload['action'] not in ('settings', 'initcerts', 'service'):
-            return self.api('action', request)
-        request.update(background=True, operation_id=secrets.token_hex(16))
-        return self.wait_operation(self.api('action', request))
+        background = payload['action'] in ('settings', 'initcerts', 'service')
+        operation = dict(background=True, operation_id=secrets.token_hex(16)) if background else {}
+        for attempt in range(50):
+            request = dict(api_version=8, revision=self.data()['revision'], **payload, **operation)
+            try:
+                result = self.api('action', request)
+            except APIError as error:
+                # An explicit lease refusal has not begun a mutation. Never
+                # replay transport failures or a write with an uncertain result.
+                if str(error) != 'busy' or attempt == 49:
+                    raise
+                time.sleep(.2)
+                continue
+            return self.wait_operation(result) if background else result
 
     def wait_operation(self, receipt):
         operation_id = receipt['id']
@@ -125,22 +134,22 @@ def main():
         return next(user for user in (api.data()['users'] or []) if user['name'] in owned)
 
     try:
-        assert baseline['api_version'] == 7 and baseline['supported']
+        assert baseline['api_version'] == 8 and baseline['supported']
         trust = api.api('client-status')
-        assert trust['api_version'] == 7 and trust['revision'] == baseline['revision']
+        assert trust['api_version'] == 8 and trust['revision'] == baseline['revision']
         assert trust['certificates_ready'] and not baseline['installation_pending']
         passed('installed versions, certificate readiness and API contract')
         reject('interface_mismatch', lambda: api.api('action', {'api_version': 1, 'action': 'service'}))
         reject('stale_revision', lambda: api.api('action', {
-            'api_version': 7, 'action': 'service', 'command': 'start', 'revision': 'stale'}))
+            'api_version': 8, 'action': 'service', 'command': 'start', 'revision': 'stale'}))
         status, _ = api.request(api.options['base'] + '/action', {
-            'token': 'invalid', 'payload': json.dumps({'api_version': 7, 'action': 'service'})})
+            'token': 'invalid', 'payload': json.dumps({'api_version': 8, 'action': 'service'})})
         assert status == 403, status
         passed('API version, stale revision and CSRF rejection')
 
         plan = api.action(action='settings_plan', settings=settings)
         assert plan['effect'] == 'settings_plan' and plan['impact_token']
-        payload = dict(api_version=7, revision=api.data()['revision'], action='service',
+        payload = dict(api_version=8, revision=api.data()['revision'], action='service',
                        command='enable' if baseline['autostart'] else 'disable',
                        background=True, operation_id=secrets.token_hex(16))
         receipt = api.api('action', payload)
@@ -173,12 +182,19 @@ def main():
             assert actual == expected, (command, actual, expected)
         passed('stop, start, restart and boot enable/disable')
 
+        # A deployment may first need to record ownership of existing firewall
+        # defaults. Convergence must make every subsequent identical save a no-op.
+        initial_plan = api.action(action='settings_plan', settings=settings)
+        first = api.settings(settings)
+        assert first['effect'] in ('unchanged', 'firewall_repaired'), first
+        if first['effect'] == 'firewall_repaired':
+            assert initial_plan['impact']['firewall_reload']
         result = api.settings(settings)
         assert result['effect'] == 'unchanged', result
         invalid = dict(settings, port='0')
         reject('invalid_port', lambda: api.settings(invalid))
         reject('bad_request', lambda: api.api('action', {
-            'api_version': 7, 'action': 'settings', 'revision': api.data()['revision'],
+            'api_version': 8, 'action': 'settings', 'revision': api.data()['revision'],
             'settings': dict(settings, dns=['1.1.1.1', None])}))
         passed('unchanged settings avoid writes; invalid port and JSON null are rejected')
         changed = dict(settings, port='4444' if settings['port'] != '4444' else '4445',
@@ -188,6 +204,22 @@ def main():
         assert all(actual[key] == changed[key] for key in ('port', 'max_same', 'max_clients', 'udp'))
         api.settings(settings)
         passed('listener, UDP and client limits apply and restore with service restart')
+        budget = dict(settings, max_clients='64', upload_kbps='1500', download_kbps='0',
+                      budget_upload_kbps='64000', budget_download_kbps='128000')
+        plan = api.action(action='settings_plan', settings=budget)
+        assert plan['impact']['vpn_restart'] and not plan['impact']['firewall_reload'], plan
+        assert not plan['impact']['account_rules'] and not plan['impact']['proxy_restart'], plan
+        assert plan['bandwidth']['upload']['kbps'] == 1000
+        assert plan['bandwidth']['download']['kbps'] == 2000
+        assert plan['capacity']['total'] >= 64
+        reject('bandwidth_budget_too_small', lambda: api.settings(dict(budget, budget_upload_kbps='63')))
+        api.settings(budget)
+        actual = api.data()
+        assert actual['settings']['max_clients'] == '64'
+        assert actual['bandwidth'] == plan['bandwidth']
+        assert api.settings(budget)['effect'] == 'unchanged'
+        api.settings(settings)
+        passed('64 connections and fixed bandwidth budgets apply without reloading firewall or proxy')
         mptcp = dict(settings, listen_mptcp='0' if settings['listen_mptcp']=='1' else '1')
         assert api.settings(mptcp)['effect']=='restarted'
         actual=api.data()

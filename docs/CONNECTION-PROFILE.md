@@ -52,9 +52,9 @@ IPv4、IPv6 的服务器包含列表分别处理；已协商的地址族没有�
 
 账号快照按 UCI ID 返回每条记录；名称缺失或非法时返回字符串名称（缺失为空）、`invalid_name: true` 和 `enabled: false`。`invalid_access`、`needs_password` 分别描述权限和密码问题。修复或删除按 UCI ID 定位，非法名称不进入认证文件或派生配置。
 
-基础快照 `/data` 包含 `api_version: 7`、操作权限、配置修订号、目标客户端清单和安装包版本。`/client-status` 独立返回带同一 `revision` 的 `client_trust` 与 `certificates_ready`；`/guard-status` 独立返回拓扑探测结果。HTTP 修改请求必须带数值 `api_version: 7` 及当前 `revision`，旧接口与未知版本直接拒绝。页面版本及静态资源缓存标记读取已安装 APK 元数据。
+基础快照 `/data` 包含 `api_version: 8`、操作权限、配置修订号、目标客户端清单和安装包版本。`/client-status` 独立返回带同一 `revision` 的 `client_trust` 与 `certificates_ready`；`/guard-status` 独立返回拓扑探测结果。HTTP 修改请求必须带数值 `api_version: 8` 及当前 `revision`，旧接口与未知版本直接拒绝。页面版本及静态资源缓存标记读取已安装 APK 元数据。
 
-ocserv 的配置渲染模块使用 `settings_contract = 6`。管理包与服务包须成套全新安装，不提供旧配置迁移。服务设置拒绝未知字段，`split_dns` 已删除；自定义配置也不能覆盖 `split-dns` 或 `tunnel-all-dns`。服务设置、保存客户端设置和临时导出共用 DNS 校验。入口是 IP 地址时，该地址不能同时用作隧道 DNS。仅配置 IPv4 地址池时，下发的 DNS 中至少需要一个 IPv4 地址。
+ocserv 的配置渲染模块使用 `settings_contract = 7`。管理包与服务包须成套全新安装，不提供旧配置迁移。服务设置拒绝未知字段，`split_dns` 已删除；自定义配置也不能覆盖 `split-dns` 或 `tunnel-all-dns`。服务设置、保存客户端设置和临时导出共用 DNS 校验。入口是 IP 地址时，该地址不能同时用作隧道 DNS。仅配置 IPv4 地址池时，下发的 DNS 中至少需要一个 IPv4 地址。
 
 `data` 返回配置、权限和状态摘要，不包含在线明细。`status` 每 3 秒返回运行状态、`online_count`、`online_version`、`online_error`、恢复状态与隔离状态；`online` 返回完整在线记录。内容版本是不透明标识，不能当作配置修订号。账号页首次可见及内容版本变化时获取列表；其他标签只取摘要。切换标签、隐藏、编辑或提交可取消列表读取，迟到列表不能覆盖较新的摘要。
 

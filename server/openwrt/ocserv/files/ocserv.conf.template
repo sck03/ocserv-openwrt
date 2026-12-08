@@ -9,6 +9,9 @@ listen-mptcp = |LISTEN_MPTCP|
 max-clients = |MAX_CLIENTS|
 rate-limit-ms = 100
 max-same-clients = |MAX_SAME|
+# Per connected device, in bytes/s; UI rates use decimal kbit/s.
+|ENABLE_UPLOAD|rx-data-per-sec = |UPLOAD|
+|ENABLE_DOWNLOAD|tx-data-per-sec = |DOWNLOAD|
 tcp-port = |PORT|
 |UDP|udp-port = |UDP_PORT|
 server-stats-reset-time = 604800
@@ -49,7 +52,7 @@ ipv4-netmask = |NETMASK|
 tunnel-all-dns = true
 ping-leases = |PING_LEASES|
 |USER_CONFIG_PREFIX|config-per-user = |USER_CONFIG|
-# Optional manual user/group directories belong in ocserv.conf.extra.
+# Optional manual user/group directories belong in ocserv.conf.local.
 route-add-cmd = "/sbin/route add -net %{RI} dev %{D}"
 route-del-cmd = "/sbin/route del -net %{RI} dev %{D}"
 cisco-client-compat = |CISCO_COMPAT|

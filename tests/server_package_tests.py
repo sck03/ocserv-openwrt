@@ -121,6 +121,8 @@ class ServerPackageTests(unittest.TestCase):
                 self.assertEqual(contents.read(prefix + guide), (self.root / "docs" / guide).read_bytes())
             for name in ('run.lua', 'network.lua'):
                 self.assertEqual(contents.read(prefix + name), (self.ui_stage / 'usr/share/ocserv-easy' / name).read_bytes())
+            self.assertEqual(contents.read(prefix + 'offloading.lua'),
+                             (self.root / 'server/openwrt/ocserv/files/lua/offloading.lua').read_bytes())
             self.assertEqual(contents.read(prefix + 'process.lua'),
                              (self.root / 'server/openwrt/ocserv/files/lua/process.lua').read_bytes())
             self.assertEqual(contents.read(prefix + 'firewall.lua'),

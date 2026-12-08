@@ -81,13 +81,7 @@ function M.matches(cursor, settings)
     end
     if settings.udp ~= "1" and cursor:get_all("firewall", M.names.entry_udp) then return false end
     if settings.account_policy~="1" and cursor:get_all("firewall",M.names.access) then return false end
-    if settings.account_policy=="1" then
-        local aligned=true
-        cursor:foreach("firewall","defaults",function(row)
-            if row.flow_offloading~="0" or row.flow_offloading_hw~="0" then aligned=false end
-        end)
-        if not aligned then return false end
-    end
+    if require("ocserv.offloading").plan(cursor,settings.account_policy=="1").changed then return false end
     return true
 end
 
@@ -109,13 +103,8 @@ function M.apply(cursor, settings)
             if not cursor:delete("firewall",id) then return nil,"write_failed" end
         end
     end
-    if settings.account_policy=="1" then
-        cursor:foreach("firewall","defaults",function(row)
-            for _,key in ipairs({"flow_offloading","flow_offloading_hw"}) do
-                if not cursor:set("firewall",row[".name"],key,"0") then require("ocserv.logic").fail("write_failed") end
-            end
-        end)
-    end
+    local offloading=require "ocserv.offloading"
+    offloading.apply(cursor,offloading.plan(cursor,settings.account_policy=="1"))
     for id, expected in pairs(sections) do
         local actual = cursor:get_all("firewall", id)
         if not actual then

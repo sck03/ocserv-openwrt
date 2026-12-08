@@ -42,3 +42,14 @@ Python 报告默认写入 `test-results/router-api.json` 和 `test-results/route
 原生实机检查不能被提供额外方法的 UCI 替身或自动搜索 PATH 的执行器替身代替。Linux 安装/卸载回归分别在 `server_install_tests.py`、`server_uninstall_tests.py`；其执行器替身遵守 execv 路径约束。配置渲染回归的原生游标不提供 LuCI 的 `get_first`。
 
 网络命名空间测试验证真实的加密、认证、隧道和转发路径，但客户端仍在同一台路由器中，不能替代 Windows/手机、外网接入、长期重连或吞吐压力验收。未配置 OpenClash/Nikki/Momo 时，实机只验证隔离预检拒绝和无副作用；需要现有可用节点才能执行真实代理流量和隔离验收。`router_vpn_tests.py --guard-enabled` 可以单独检查已确认开启的隔离状态。
+
+## 连接数与资源验收
+
+新增 tests/router_resource_tests.py，要求真实服务运行、隔离关闭且没有既有 VPN 会话。使用已核对的 SSH known_hosts；指定一枚未占用的家庭 LAN 地址给临时 HTTP 目标，先做 ARP 重复地址检测，再创建独立命名空间。需安装 openconnect、uhttpd、arping、完整 iproute2、nftables 与 curl。
+
+
+tests/router_resource_tests.py --host 192.168.19.254 --known-hosts /path/to/known_hosts --traffic-address 192.168.19.252 --clients 64 --exercise
+
+用 Python 执行上述入口，密码仍经 LANSYRA_ROUTER_PASSWORD 环境变量传入。按 1/4/8/16/32/指定数量逐级建立不同账号的 TLS 连接，采样 PSS、句柄、整机 CPU、可用内存、管理 API 与 DNS 耗时；可用内存低于 256 MiB 停止。设置每台 1000/2000 kbit/s 固定份额，检查实际 ocserv 配置和 4 MiB 下载，再做并行下载。所有命名空间、账号、临时入站规则、HTTP 目标及设置在 finally 中清理或恢复；报告保留清理失败。
+
+客户端、服务端和流量目标共用一台路由器，数据不能直接当成独立公网吞吐或长时间容量保证。不要同时执行会修改路由器设置的其他验收。

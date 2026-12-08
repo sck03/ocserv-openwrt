@@ -69,7 +69,7 @@ function action()
         logic.require(type(raw)=="string" and #raw<=65536,"bad_request")
         logic.require(not logic.json_has_null(raw),"bad_request")
         local request=require("luci.jsonc").parse(raw)
-        logic.require(type(request)=="table" and request.api_version==7,"interface_mismatch")
+        logic.require(type(request)=="table" and request.api_version==8,"interface_mismatch")
         local settings=request.action=="settings" or request.action=="settings_plan"
         local packages=request.action=="guard" and {"firewall","dhcp"} or settings and {"firewall"} or {}
         if request.action=="guard" or settings then

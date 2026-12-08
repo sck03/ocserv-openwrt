@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Pure policy and rendering shared by service startup and management.
 local M = {}
-M.settings_contract = 6
+M.settings_contract = 7
 local access = require "ocserv.access"
 
 function M.fail(code) error({ code = code }, 0) end
@@ -239,11 +239,11 @@ function M.change_user(users, request, hash_password)
     return copy, M.username(revoke) and revoke or nil
 end
 
-M.defaults = { port="10443", udp_port="", max_clients="32", max_same="1", dpd="60", udp="1", compression="0", listen_mptcp="0",
+M.defaults = { budget_upload_kbps="0", budget_download_kbps="0", upload_kbps="0", download_kbps="0", port="10443", udp_port="", max_clients="32", max_same="1", dpd="60", udp="1", compression="0", listen_mptcp="0",
     cisco_compat="1", predictable_ips="1", ipaddr="10.77.0.0", netmask="255.255.255.0", ip6addr="", default_domain="", easy_public_url="",
     ping_leases="0",server_cert="/etc/ocserv/server-cert.pem",server_key="/etc/ocserv/server-key.pem" }
 for key,value in pairs(access.defaults) do M.defaults[key]=value end
-local numbers={port={1,65535},max_clients={1,4096},max_same={1,64},dpd={10,3600}}
+local numbers={budget_upload_kbps={0,1000000},budget_download_kbps={0,1000000},upload_kbps={0,1000000},download_kbps={0,1000000},port={1,65535},max_clients={1,4096},max_same={1,64},dpd={10,3600}}
 local flags={udp=true,compression=true,cisco_compat=true,predictable_ips=true,ping_leases=true,listen_mptcp=true}
 local certificate_modes={pin=true,address=true,profile=true}
 function M.validate_client_profile(server,cert_mode)
@@ -346,6 +346,8 @@ function M.validate_settings(input)
         end
     end
     access.validate(out,input.route_mode)
+    require("ocserv.capacity").validate(out)
+    require("ocserv.bandwidth").plan(out)
     return out,dns,routes
 end
 function M.render(template, extra, config, dns, routes, context)
@@ -355,6 +357,14 @@ function M.render(template, extra, config, dns, routes, context)
     for line in ((extra or "").."\n"):gmatch("([^\n]*)\n") do
         M.require(not line:match("^%s*split%-dns%s*=") and
             not line:match("^%s*tunnel%-all%-dns%s*="), "unsupported_dns_policy")
+        M.require(not line:match("^%s*rx%-data%-per%-sec%s*=") and not line:match("^%s*tx%-data%-per%-sec%s*="), "custom_override")
+        if (config.budget_upload_kbps or "0")~="0" or (config.budget_download_kbps or "0")~="0" or
+            (config.upload_kbps or "0")~="0" or (config.download_kbps or "0")~="0" then
+            local key=line:match("^%s*([%w-]+)%s*=")
+            M.require(not ({["config-per-user"]=true,["config-per-group"]=true,
+                ["default-user-config"]=true,["default-group-config"]=true,["max-clients"]=true})[key] and
+                not line:match("^%s*%["),"custom_override")
+        end
         if config.account_policy=="1" then
             local key=line:match("^%s*([%w-]+)%s*=")
             M.require(not ({["config-per-user"]=true,["config-per-group"]=true,["connect-script"]=true,
@@ -371,7 +381,10 @@ function M.render(template, extra, config, dns, routes, context)
     local domain=value("default_domain")
     if domain=="" then domain=context.domain or "" end
     M.require(domain=="" or M.domain(domain), "invalid_domain")
+    local bandwidth=require("ocserv.bandwidth").plan(M.settings(config,dns,routes))
     local values={ PORT=value("port"), UDP_PORT=value("udp_port")~="" and value("udp_port") or value("port"),
+        UPLOAD=tostring(bandwidth.upload.bytes_per_second), DOWNLOAD=tostring(bandwidth.download.bytes_per_second),
+        ENABLE_UPLOAD=bandwidth.upload.bytes_per_second>0 and "" or "#", ENABLE_DOWNLOAD=bandwidth.download.bytes_per_second>0 and "" or "#",
         MAX_CLIENTS=value("max_clients"), MAX_SAME=value("max_same"), DPD=value("dpd"),
         AUTH="plain[passwd=/var/etc/ocpasswd]", DYNDNS="true", LISTEN_MPTCP=flag("listen_mptcp"),
         PREDICTABLE_IPS=flag("predictable_ips"), DEFAULT_DOMAIN=domain, ENABLE_DEFAULT_DOMAIN=domain~="" and "" or "#",

@@ -37,6 +37,31 @@ elif name=='lua':
         from lupa.lua51 import LuaRuntime
         runtime=LuaRuntime()
         runtime.globals().arg=runtime.table_from(args[1:]);runtime.globals().arg[0]=args[0]
+        # Exercise the real offloading module through a minimal native-UCI API.
+        def cursor(directory, savedir):
+            directory=pathlib.Path(directory);packages={};c=runtime.table()
+            def load(_, package):
+                packages[package]=json.loads((directory/package).read_text());return True
+            def each(_, package, kind, callback):
+                for key, value in list(packages[package].items()):
+                    if '.' not in key and value==kind:
+                        row={'.name':key,'.type':kind}
+                        row.update({k[len(key)+1:]:v for k,v in packages[package].items() if k.startswith(key+'.')})
+                        callback(runtime.table_from(row))
+            def delete(_, package, section, option=None):
+                data=packages[package]
+                for key in list(data):
+                    matched = key==section+'.'+option if option else key==section or key.startswith(section+'.')
+                    if matched:
+                        del data[key]
+                return True
+            def set_value(_, package, section, option, value):
+                packages[package][section+'.'+option]=value;return True
+            def commit(_, package):
+                (directory/package).write_text(json.dumps(packages[package]));return True
+            c.load=load;c.foreach=each;c.delete=delete;c.set=set_value;c.commit=commit
+            return c
+        runtime.globals().package.loaded.uci=runtime.table_from({'cursor':cursor})
         runtime.execute(pathlib.Path(args[0]).read_text())
     else:
         lock=root/'var/run/ocserv-easy/lock'
@@ -52,7 +77,7 @@ elif name=='apk':
     if args[:2]==['info','-e']:sys.exit(0 if args[2] in installed else 1)
     if args[0]=='add':
         failure('fail_pin')
-        assert args==['add','--no-network','--virtual','.lansyra-uninstall-runtime','lua','luci-lib-nixio']
+        assert args==['add','--no-network','--virtual','.lansyra-uninstall-runtime','lua','luci-lib-nixio','libuci-lua']
         path.write_text(json.dumps(sorted(set(installed+['.lansyra-uninstall-runtime']))));sys.exit(0)
     assert args[0]=='del'
     if '--simulate' in args:failure('fail_plan');sys.exit(0)
@@ -124,9 +149,11 @@ with tempfile.TemporaryDirectory(prefix='lansyra-uninstall-') as temporary:
         path=root/'usr/libexec/ocserv-easy-guard';path.write_text(MOCK);path.chmod(0o755)
         (root/'installed').write_text(json.dumps(['ocserv','luci-app-ocserv-easy','luci-app-ocserv','openclash','nikki']))
         (root/'etc/config/firewall').write_text(json.dumps(dict(lan='zone',administrator='rule',ocserv_vpn='zone',
-            ocserv_vpn_to_lan='forwarding',ocserv_vpn_nat='nat',ocserv_vpn_entry='rule')))
+            ocserv_vpn_to_lan='forwarding',ocserv_vpn_nat='nat',ocserv_vpn_entry='rule',
+            defaults='defaults',**{'defaults.flow_offloading':'0','defaults.flow_offloading_hw':'0'})))
         (root/'etc/config/nikki').write_text(json.dumps(dict(lansyra_vpn='lan_access_control',subscription='keep',lan='keep')))
-        (root/'etc/config/ocserv').write_text('account configuration')
+        (root/'etc/config/ocserv').write_text(json.dumps({'config':'ocserv','restore':'ocserv_offloading',
+            'restore.version':'1','restore.source':'defaults','restore.software':'1','restore.hardware':'absent'}))
         (root/'etc/ocserv/server-key.pem').write_text('synthetic private key')
         (root/'etc/config/dhcp').write_text('unchanged DNS')
         (root/'etc/config/openclash').write_text('unchanged subscription')
@@ -141,6 +168,7 @@ with tempfile.TemporaryDirectory(prefix='lansyra-uninstall-') as temporary:
         for helper in ('run.lua','network.lua'):
             (root/'bundle'/helper).write_text((runtime/'usr/share/ocserv-easy'/helper).read_text())
         (root/'bundle/process.lua').write_text((ROOT/'server/openwrt/ocserv/files/lua/process.lua').read_text())
+        (root/'bundle/offloading.lua').write_text((ROOT/'server/openwrt/ocserv/files/lua/offloading.lua').read_text())
         (root/'bundle/firewall.lua').write_text((ROOT/'server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/firewall.lua').read_text())
         # Only base-system commands are visible; no external timeout is installed.
         for command in ('sh','python3','dirname','mktemp','cp','rm','mkdir','cmp','mv','sleep','sed','cat','find','sync'):
@@ -161,7 +189,7 @@ with tempfile.TemporaryDirectory(prefix='lansyra-uninstall-') as temporary:
     assert '卸载预演（尚未删除软件包）' in result.stdout
     assert '正在删除软件包' in result.stdout and '卸载完成。备份：' in result.stdout
     assert sorted(json.loads((root/'installed').read_text()))==['nikki','openclash']
-    assert json.loads((root/'etc/config/firewall').read_text())==dict(lan='zone',administrator='rule')
+    assert json.loads((root/'etc/config/firewall').read_text())==dict(lan='zone',administrator='rule',defaults='defaults',**{'defaults.flow_offloading':'1'})
     assert json.loads((root/'etc/config/nikki').read_text())==dict(subscription='keep',lan='keep')
     assert (root/'etc/nikki/ucode/hijack.ut').read_text()=='before\nconst lan_inbound_device = [];\nafter\n'
     assert not (root/'etc/config/ocserv').exists() and not (root/'etc/ocserv').exists()

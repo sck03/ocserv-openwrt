@@ -85,7 +85,6 @@ class TunnelRunner(
     fun requestDisconnect() {
         if (disconnectRequested.compareAndSet(false, true)) {
             VpnBus.setStage(ConnectionStage.DISCONNECTING)
-            Interaction.cancelPending()
         }
         control.cancel { runCatching { it.cancel() } }
         interrupt() // Wake a Java prompt wait without a periodic polling timer.

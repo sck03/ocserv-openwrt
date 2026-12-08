@@ -247,6 +247,13 @@
         "管理页读取或应用失败。请运行套装中的 diagnose-n1.sh，查看故障位置后重试。",
         "The administration page could not read or apply settings. Run diagnose-n1.sh from the bundle to locate the failure.",
       ),
+      pool_capacity_exceeded: t("最大在线设备数超过地址池容量，请扩大地址池或降低连接上限。", "The online-device limit exceeds address capacity. Enlarge the pool or lower the limit."),
+      bandwidth_budget_too_small: t("预算至少为最大在线设备数 × 1 kbit/s，或设为 0 关闭预算。", "Budget must allow at least 1 kbit/s per configured online device, or be 0 to disable."),
+      invalid_budget_upload_kbps: t("上传预算必须为 0–1000000 kbit/s 的整数。", "Upload budget must be an integer from 0 to 1000000 kbit/s."),
+      invalid_budget_download_kbps: t("下载预算必须为 0–1000000 kbit/s 的整数。", "Download budget must be an integer from 0 to 1000000 kbit/s."),
+      invalid_upload_kbps: t("上传上限必须为 0–1000000 kbit/s 的整数。", "Upload must be an integer from 0 to 1000000 kbit/s."),
+      invalid_download_kbps: t("下载上限必须为 0–1000000 kbit/s 的整数。", "Download must be an integer from 0 to 1000000 kbit/s."),
+      offloading_state_invalid: t("流量加速恢复记录无效，请检查配置；已保留原状态。", "Offloading recovery state is invalid. Check configuration; existing state was preserved."),
       invalid_pool: t(
         "请填写有效 IPv4 网段，掩码范围为 /8 至 /30。",
         "Enter a valid IPv4 network with a /8 to /30 mask.",

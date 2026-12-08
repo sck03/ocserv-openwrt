@@ -522,7 +522,7 @@ with sync_playwright() as pw:
     revision = page.request.get(args.url + 'easy/data').json()['data']['revision']
     changed = page.request.post(args.url + 'easy/action', form={
         'token': 'local-preview-only', 'payload': json.dumps({
-            'api_version': 7, 'revision': revision, 'action': 'save_user',
+            'api_version': 8, 'revision': revision, 'action': 'save_user',
             'name': 'capability-fixture', 'password': 'FixturePassword123', 'group': '*', 'enabled': True})})
     assert changed.ok and changed.json()['ok'], changed.text()
     page.get_by_role('tab', name='客户端配置', exact=True).click()

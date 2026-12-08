@@ -76,7 +76,7 @@ def prepare(app, root):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / "mobile/android" / source, target)
 
-    for name in ("SessionOwner", "SessionControl", "PromptWait", "DiagnosticLog", "ProfilePolicy", "ProfileCodec", "StorageObservation",
+    for name in ("SessionOwner", "SessionControl", "PromptWait", "PromptExchange", "DiagnosticLog", "ProfilePolicy", "ProfileCodec", "StorageObservation",
                  "CertificateFiles", "ConnectionFile", "AppRoutingPolicy", "HotpCounter", "SpeedHistory", "StatisticsPolicy", "UpstreamPolicy", "TrafficWindow", "AuthenticationPolicy"):
         package = "data" if name.startswith("Profile") or name in ("CertificateFiles", "ConnectionFile", "StorageObservation") else "core"
         for suffix, directory in (("", "main"), ("Test", "test")):
