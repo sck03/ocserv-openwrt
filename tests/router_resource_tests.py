@@ -36,7 +36,7 @@ def main():
     if not baseline['running'] or baseline['guard']['phase'] != 'disabled' or baseline['recovery_pending']:
         ssh.close()
         raise RuntimeError('Use a running test VPN with isolation disabled and no pending recovery')
-    if api.api('online')['online']:
+    if any(row.get('name') not in (None, '', '(none)') for row in api.api('online')['online'] or []):
         ssh.close()
         raise RuntimeError('Disconnect existing VPN users before a resource test')
     settings = copy.deepcopy(baseline['settings'])
@@ -86,7 +86,9 @@ def main():
         for prefix in ('server', 'client'):
             last[prefix + '_cpu_percent_of_machine'] = round(100 * max(0, last[prefix + '_ticks'] - first[prefix + '_ticks']) / max(1, ticks), 2)
         last['stage'] = label
-        last['connections'] = len(api.api('online')['online'] or [])
+        online = api.api('online')['online'] or []
+        last['connections'] = sum(row.get('name', '').startswith('lr_' + token + '_') for row in online)
+        last['other_sessions'] = len(online) - last['connections']
         latencies = []
         for _ in range(3):
             start = time.monotonic()
@@ -109,7 +111,7 @@ def main():
         if not re.fullmatch(r'[A-Za-z0-9_.-]{1,15}', bridge):
             raise RuntimeError('Cannot identify the LAN bridge')
         command(shlex.join(['arping', '-D', '-I', bridge, '-c', '3', '-w', '4', target]))
-        _, routes = command('ip route show 192.0.2.0/24')
+        _, routes = command('ip route show root 192.0.2.0/24')
         if routes.strip():
             raise RuntimeError('Reserved test transport network is in use')
         _, work = command('umask 077; mktemp -d /tmp/lansyra-resource-XXXXXX')
@@ -160,7 +162,13 @@ case "$reason" in
   ;;
 esac
 ''', 0o700)
-        command('nft insert rule inet fw4 input iifname "lr' + token + '*" accept comment "' + marker + '"')
+        # Keep the artificial transport outside local transparent-proxy hooks;
+        # payload traffic still crosses the real VPN/account forwarding policy.
+        for chain in ('input', 'mangle_prerouting', 'dstnat'):
+            verdict = 'accept' if chain == 'input' else 'return'
+            command('nft insert rule inet fw4 ' + chain + ' iifname "lr' + token + '*" ' + verdict + ' comment "' + marker + '"')
+        for chain in ('mangle_output', 'nat_output'):
+            command('nft insert rule inet fw4 ' + chain + ' ip daddr 192.0.2.0/24 return comment "' + marker + '"')
         target_ns, target_host, target_peer = marker + '-http', 'lh' + token, 'lp' + token
         command(shlex.join(['ip', 'netns', 'add', target_ns]))
         namespaces.append((target_ns, target_host))
@@ -182,8 +190,7 @@ esac
                 index = len(clients)
                 account, secret = 'lr_' + token + '_' + str(index), secrets.token_urlsafe(24)
                 api.action(action='save_user', name=account, group='*', password=secret, enabled=True, access='direct')
-                user_id = next(row['id'] for row in api.data()['users'] if row['name'] == account)
-                accounts.append(user_id)
+                accounts.append(account)
                 ns = marker + '-' + str(index)
                 host_if, peer_if = 'lr' + token + str(index) + 'h', 'lr' + token + str(index) + 'p'
                 command(shlex.join(['ip', 'netns', 'add', ns]))
@@ -201,10 +208,24 @@ esac
                 code, _ = command(shlex.join(argv) + ' >' + shlex.quote(work + '/' + str(index) + '.log') + ' 2>&1', secret + '\n', check=False)
                 if code:
                     _, log = command('tail -n 12 ' + shlex.quote(work + '/' + str(index) + '.log'))
-                    raise RuntimeError('Client connection failed: ' + log.replace(secret, '[redacted]'))
-                command(shlex.join(['ip', 'netns', 'exec', ns, 'ping', '-c', '1', '-W', '2', target]))
+                    _, diagnosis = command("occtl -j show status; logread -e ocserv | tail -n 16; cat /proc/$(cat /var/run/ocserv.pid)/limits; ls /proc/$(cat /var/run/ocserv.pid)/fd | wc -l", check=False)
+                    measure(str(len(clients) - 1) + '-connection-failure')
+                    raise RuntimeError('Client connection failed: ' + log.replace(secret, '[redacted]') + diagnosis)
+                for attempt in range(10):
+                    code, ping = command(shlex.join(['ip', 'netns', 'exec', ns, 'ping', '-c', '1', '-W', '2', target]), check=False)
+                    if code == 0:
+                        break
+                    time.sleep(.5)
+                else:
+                    _, log = command('tail -n 25 ' + shlex.quote(work + '/' + str(index) + '.log'))
+                    _, routes = command(shlex.join(['ip', '-n', ns, 'route', 'show']))
+                    raise RuntimeError('Tunnel traffic failed: ' + ping + routes + log.replace(secret, '[redacted]'))
                 if len(clients) % 8 == 0:
                     print('Connected ' + str(len(clients)) + ' separate accounts', flush=True)
+            # The management snapshot is cached independently of tunnel setup.
+            deadline = time.monotonic() + 15
+            while sum(row.get('name', '').startswith('lr_' + token + '_') for row in api.api('online')['online'] or []) != count and time.monotonic() < deadline:
+                time.sleep(.5)
             sample = measure(str(count) + '-idle')
             assert sample['connections'] == count, sample
         passed(str(args.clients) + ' distinct accounts connected together and each tunnel exchanged packets')
@@ -250,16 +271,22 @@ esac
             cleanup(lambda ns=ns: command('ip netns pids ' + shlex.quote(ns) + ' | while read -r pid; do kill -TERM "$pid" 2>/dev/null || true; done'))
             cleanup(lambda host_if=host_if: command(shlex.join(['ip', 'link', 'del', host_if]), check=False))
             cleanup(lambda ns=ns: command(shlex.join(['ip', 'netns', 'delete', ns])))
-        for index, user_id in enumerate(accounts):
-            cleanup(lambda user_id=user_id: api.action(action='delete_user', id=user_id))
+        def remove_account(name):
+            # Anonymous UCI section IDs may change when earlier rows are deleted.
+            user = next((row for row in api.data()['users'] if row['name'] == name), None)
+            if user:
+                api.action(action='delete_user', id=user['id'])
+        for index, name in enumerate(accounts):
+            cleanup(lambda name=name: remove_account(name))
             if (index + 1) % 16 == 0:
                 print('Removed ' + str(index + 1) + ' test accounts', flush=True)
-        _, rules = command('nft -a list chain inet fw4 input', check=False)
-        for line in rules.splitlines():
-            if 'comment "' + marker + '"' in line:
-                handle = re.search(r'# handle (\d+)', line)
-                if handle:
-                    cleanup(lambda handle=handle: command('nft delete rule inet fw4 input handle ' + handle[1]))
+        for chain in ('input', 'mangle_prerouting', 'dstnat', 'mangle_output', 'nat_output'):
+            _, rules = command('nft -a list chain inet fw4 ' + chain, check=False)
+            for line in rules.splitlines():
+                if 'comment "' + marker + '"' in line:
+                    handle = re.search(r'# handle (\d+)', line)
+                    if handle:
+                        cleanup(lambda chain=chain, handle=handle: command('nft delete rule inet fw4 ' + chain + ' handle ' + handle[1]))
         if changed:
             cleanup(lambda: api.settings(settings))
         if work:
@@ -268,7 +295,7 @@ esac
                 cleanup(lambda: command('rm -rf -- ' + shlex.quote(work)))
         ssh.close()
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps({'clients':args.clients, 'checks':checks, 'errors':errors, 'samples':samples,
+        args.output.write_text(json.dumps({'run_id':marker, 'clients':args.clients, 'checks':checks, 'errors':errors, 'samples':samples,
             'boundary':'Clients and server share one N1; this measures bounded TLS test load, not independent WAN throughput or a long-duration capacity guarantee.'},
             ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if errors:

@@ -350,6 +350,10 @@ function M.validate_settings(input)
     require("ocserv.bandwidth").plan(out)
     return out,dns,routes
 end
+local resource_directives = {
+    ["rx-data-per-sec"]=true, ["tx-data-per-sec"]=true, ["max-clients"]=true,
+    ["max-same-clients"]=true, ["ipv4-network"]=true, ["ipv4-netmask"]=true,
+}
 function M.render(template, extra, config, dns, routes, context)
     context=context or {}
     M.require((config.auth or "plain")=="plain", "plain_auth_required")
@@ -357,16 +361,15 @@ function M.render(template, extra, config, dns, routes, context)
     for line in ((extra or "").."\n"):gmatch("([^\n]*)\n") do
         M.require(not line:match("^%s*split%-dns%s*=") and
             not line:match("^%s*tunnel%-all%-dns%s*="), "unsupported_dns_policy")
-        M.require(not line:match("^%s*rx%-data%-per%-sec%s*=") and not line:match("^%s*tx%-data%-per%-sec%s*="), "custom_override")
+        local key=line:match("^%s*([%w-]+)%s*=")
+        M.require(not resource_directives[key], "custom_override")
         if (config.budget_upload_kbps or "0")~="0" or (config.budget_download_kbps or "0")~="0" or
             (config.upload_kbps or "0")~="0" or (config.download_kbps or "0")~="0" then
-            local key=line:match("^%s*([%w-]+)%s*=")
             M.require(not ({["config-per-user"]=true,["config-per-group"]=true,
-                ["default-user-config"]=true,["default-group-config"]=true,["max-clients"]=true})[key] and
+                ["default-user-config"]=true,["default-group-config"]=true})[key] and
                 not line:match("^%s*%["),"custom_override")
         end
         if config.account_policy=="1" then
-            local key=line:match("^%s*([%w-]+)%s*=")
             M.require(not ({["config-per-user"]=true,["config-per-group"]=true,["connect-script"]=true,
                 ["disconnect-script"]=true,["default-user-config"]=true,["default-group-config"]=true,
                 ["ipv6-network"]=true,["ipv4-network"]=true,["ipv4-netmask"]=true,

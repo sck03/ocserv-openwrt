@@ -848,7 +848,7 @@ test("per-device bandwidth converts kbit rates once and rejects custom overrides
     settings.upload_kbps="-1";expect("invalid_upload_kbps",function()logic.validate_settings(settings)end)
     settings.upload_kbps="0";settings.download_kbps="1.5";expect("invalid_download_kbps",function()logic.validate_settings(settings)end)
     settings.download_kbps="0";logic.validate_settings(settings)
-    for _,key in ipairs({"rx-data-per-sec","tx-data-per-sec"}) do
+    for _,key in ipairs({"rx-data-per-sec","tx-data-per-sec","max-clients","max-same-clients","ipv4-network","ipv4-netmask"}) do
         expect("custom_override",function()logic.render(TEST_TEMPLATE,key.." = 9999",settings,{}, {})end)
     end
 end)
