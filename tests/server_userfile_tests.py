@@ -21,10 +21,18 @@ class RuntimeTests(unittest.TestCase):
                                    ("plaintext", "!"), (hashed + ":injected", "!"), (hashed + "\n", "!")):
             users = lua.table_from([lua.table_from(dict(name="employee", group="*", password=password))])
             self.assertEqual(logic.passwd(users), "employee:*:" + expected + "\n")
-        for name, group in (("bad:name", "*"), ("employee", "bad:group")):
-            users = lua.table_from([lua.table_from(dict(name=name, group=group, password=hashed))])
-            ok, _ = lua.eval("function(fn, rows) return pcall(fn, rows) end")(logic.passwd, users)
+        for name in (None, "", "bad:name", "../outside"):
+            users = lua.table_from([
+                lua.table_from(dict(id="broken", name=name, group="*", password=hashed)),
+                lua.table_from(dict(id="valid", name="employee", group="*", password=hashed))])
+            self.assertEqual(logic.passwd(users), "employee:*:" + hashed + "\n")
+            self.assertTrue(logic.public_users(users)[1].invalid_name)
+            request = lua.table_from(dict(action="save_user", id="broken", name=name, group="*", enabled=True))
+            ok, _ = lua.eval("function(fn, rows, request) return pcall(fn, rows, request) end")(logic.change_user, users, request)
             self.assertFalse(ok)
+        users = lua.table_from([lua.table_from(dict(name="employee", group="bad:group", password=hashed))])
+        ok, _ = lua.eval("function(fn, rows) return pcall(fn, rows) end")(logic.passwd, users)
+        self.assertFalse(ok)
 
     @unittest.skipUnless(shutil.which("sh"), "sh is required for the startup boundary")
     def test_renderer_failure_stops_startup_before_runtime_or_procd_changes(self):

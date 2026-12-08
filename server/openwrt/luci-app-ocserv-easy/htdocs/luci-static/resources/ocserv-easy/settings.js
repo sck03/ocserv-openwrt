@@ -236,11 +236,11 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
     inputs.account_policy.addEventListener("change", accessVisibility);
     inputs.proxy_mode.addEventListener("change", accessVisibility);
     accessVisibility();
-    function canSave() {
-      return !isBusy() && writable() && state.permissions.settings &&
-        state.settings_supported && state.firewall_sync !== false &&
-        !(state.guard && state.guard.enabled);
-    }
+    // The form retains its original permission/revision snapshot. Background
+    // status changes cannot silently rebase an edited form; writes detect conflicts.
+    var allowed = writable() && state.permissions.settings && state.settings_supported &&
+      state.firewall_sync !== false && !(state.guard && state.guard.enabled);
+    function canSave() { return !isBusy() && allowed; }
     var save = element("button", {
       type: "submit",
       className: "cbi-button cbi-button-apply",
