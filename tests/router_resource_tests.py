@@ -21,13 +21,17 @@ def main():
     parser.add_argument('--host', required=True)
     parser.add_argument('--known-hosts', type=Path, required=True)
     parser.add_argument('--traffic-address', required=True, help='Unused LAN IPv4 address for an isolated temporary HTTP target')
-    parser.add_argument('--clients', type=int, default=32, help='1-64 isolated clients with separate accounts')
+    parser.add_argument('--clients', type=int, default=32, help='1-128 isolated clients with separate accounts')
+    parser.add_argument('--upload-kbps', type=int, default=500, help='Fixed upload share per connection, 250-4000 kbit/s')
+    parser.add_argument('--download-kbps', type=int, default=500, help='Fixed download share per connection, 250-4000 kbit/s')
     parser.add_argument('--exercise', action='store_true')
     parser.add_argument('--output', type=Path, default=Path('test-results/router-resources.json'))
     args = parser.parse_args()
     password = os.environ.get('LANSYRA_ROUTER_PASSWORD')
-    if not args.exercise or password is None or not 1 <= args.clients <= 64:
-        parser.error('--exercise, LANSYRA_ROUTER_PASSWORD and 1-64 clients are required')
+    if (not args.exercise or password is None or not 1 <= args.clients <= 128
+            or not 250 <= args.upload_kbps <= 4000 or not 250 <= args.download_kbps <= 4000):
+        parser.error('--exercise, LANSYRA_ROUTER_PASSWORD, 1-128 clients and 250-4000 kbit/s upload/download shares are required')
+    transfer_timeout = max(60, int(4194304 * 8 / (args.download_kbps * 1000) * 2 + 15))
     ssh = paramiko.SSHClient()
     ssh.load_host_keys(str(args.known_hosts))
     ssh.connect(args.host, username='root', password=password, look_for_keys=False, allow_agent=False, timeout=12)
@@ -40,10 +44,12 @@ def main():
         ssh.close()
         raise RuntimeError('Disconnect existing VPN users before a resource test')
     settings = copy.deepcopy(baseline['settings'])
+    transport = ipaddress.IPv4Network('198.19.252.0/23')
     token = secrets.token_hex(3)
     marker = 'lansyra-res-' + token
     work = None
     clients, namespaces, accounts, checks, errors, samples = [], [], [], [], [], []
+    reconnect = None
     target = str(ipaddress.IPv4Address(args.traffic_address))
     home = ipaddress.IPv4Network(settings['home_network'])
     if ipaddress.IPv4Address(target) not in home or target in (args.host, settings['direct_gateway'], settings['direct_dns']):
@@ -111,7 +117,7 @@ def main():
         if not re.fullmatch(r'[A-Za-z0-9_.-]{1,15}', bridge):
             raise RuntimeError('Cannot identify the LAN bridge')
         command(shlex.join(['arping', '-D', '-I', bridge, '-c', '3', '-w', '4', target]))
-        _, routes = command('ip route show root 192.0.2.0/24')
+        _, routes = command('ip route show root ' + str(transport))
         if routes.strip():
             raise RuntimeError('Reserved test transport network is in use')
         _, work = command('umask 077; mktemp -d /tmp/lansyra-resource-XXXXXX')
@@ -139,13 +145,13 @@ print(require('luci.jsonc').stringify(r))
 ''')
         measure('baseline')
         desired = dict(settings, max_clients=str(args.clients), max_same='1', upload_kbps='0', download_kbps='0',
-                       budget_upload_kbps=str(args.clients * 1000), budget_download_kbps=str(args.clients * 2000))
+                       budget_upload_kbps=str(args.clients * args.upload_kbps), budget_download_kbps=str(args.clients * args.download_kbps))
         plan = api.action(action='settings_plan', settings=desired)
         assert not plan['impact']['firewall_reload'] and not plan['impact']['proxy_restart'], plan
         changed = True
         api.settings(desired)
         _, conf = command("sed -n '/^[rt]x-data-per-sec = /p' /var/etc/ocserv.conf")
-        assert 'rx-data-per-sec = 125000' in conf and 'tx-data-per-sec = 250000' in conf, conf
+        assert 'rx-data-per-sec = ' + str(args.upload_kbps * 125) in conf and 'tx-data-per-sec = ' + str(args.download_kbps * 125) in conf, conf
         passed('connection and bandwidth changes use the requested native rates without firewall or proxy reload')
         status, content = api.download('pin', settings['easy_public_url'])
         assert status == 200
@@ -168,7 +174,7 @@ esac
             verdict = 'accept' if chain == 'input' else 'return'
             command('nft insert rule inet fw4 ' + chain + ' iifname "lr' + token + '*" ' + verdict + ' comment "' + marker + '"')
         for chain in ('mangle_output', 'nat_output'):
-            command('nft insert rule inet fw4 ' + chain + ' ip daddr 192.0.2.0/24 return comment "' + marker + '"')
+            command('nft insert rule inet fw4 ' + chain + ' ip daddr ' + str(transport) + ' return comment "' + marker + '"')
         target_ns, target_host, target_peer = marker + '-http', 'lh' + token, 'lp' + token
         command(shlex.join(['ip', 'netns', 'add', target_ns]))
         namespaces.append((target_ns, target_host))
@@ -182,9 +188,9 @@ esac
         command('mkdir -m 700 ' + shlex.quote(work + '/http') + ' && dd if=/dev/urandom of=' +
                 shlex.quote(work + '/http/payload.bin') + ' bs=1024 count=4096 2>/dev/null')
         argv = ['ip', 'netns', 'exec', target_ns, 'uhttpd', '-f', '-p', target + ':18080', '-h', work + '/http',
-                '-c', '/dev/null', '-N', '128', '-T', '60', '-D', '-S']
+                '-c', '/dev/null', '-N', '128', '-T', str(transfer_timeout), '-D', '-S']
         command(shlex.join(argv) + ' >' + shlex.quote(work + '/httpd.log') + ' 2>&1 </dev/null &')
-        stages = sorted({n for n in (1, 4, 8, 16, 32, args.clients) if n <= args.clients})
+        stages = sorted({n for n in (1, 4, 8, 16, 32, 64, args.clients) if n <= args.clients})
         for count in stages:
             while len(clients) < count:
                 index = len(clients)
@@ -196,7 +202,8 @@ esac
                 command(shlex.join(['ip', 'netns', 'add', ns]))
                 clients.append((ns, host_if))
                 namespaces.append((ns, host_if))
-                host_ip, peer_ip = '192.0.2.' + str(index * 4 + 1), '192.0.2.' + str(index * 4 + 2)
+                host_ip = str(transport.network_address + index * 4 + 1)
+                peer_ip = str(transport.network_address + index * 4 + 2)
                 for argv in ([ 'ip', 'link', 'add', host_if, 'type', 'veth', 'peer', 'name', peer_if ],
                              ['ip', 'link', 'set', peer_if, 'netns', ns], ['ip', 'addr', 'add', host_ip + '/30', 'dev', host_if],
                              ['ip', 'link', 'set', host_if, 'up'], ['ip', '-n', ns, 'link', 'set', 'lo', 'up'],
@@ -205,6 +212,7 @@ esac
                 argv = ['ip', 'netns', 'exec', ns, 'openconnect', '--protocol=anyconnect', '--non-inter', '--passwd-on-stdin',
                         '--user=' + account, '--servercert=' + pin, '--script=' + work + '/vpnc.sh', '--interface=lr-vpn',
                         '--background', '--no-dtls', '--no-proxy', 'https://' + host_ip + ':' + settings['port']]
+                reconnect = (ns, argv, secret, work + '/' + str(index) + '.log')
                 code, _ = command(shlex.join(argv) + ' >' + shlex.quote(work + '/' + str(index) + '.log') + ' 2>&1', secret + '\n', check=False)
                 if code:
                     _, log = command('tail -n 12 ' + shlex.quote(work + '/' + str(index) + '.log'))
@@ -229,17 +237,32 @@ esac
             sample = measure(str(count) + '-idle')
             assert sample['connections'] == count, sample
         passed(str(args.clients) + ' distinct accounts connected together and each tunnel exchanged packets')
+        ns, argv, secret, log_path = reconnect
+        command('ip netns pids ' + shlex.quote(ns) + ' | while read -r pid; do kill -INT "$pid"; done')
+        time.sleep(1)
+        argv = [value for value in argv if value != '--no-dtls']
+        command(shlex.join(argv) + ' >' + shlex.quote(log_path) + ' 2>&1', secret + '\n')
+        for attempt in range(30):
+            command(shlex.join(['ip', 'netns', 'exec', ns, 'ping', '-c', '1', '-W', '2', target]), check=False)
+            _, log = command('cat ' + shlex.quote(log_path))
+            if 'Established DTLS' in log or 'DTLS connected' in log:
+                break
+            time.sleep(.5)
+        else:
+            raise RuntimeError('DTLS did not establish after replacing a full-capacity session: ' + log.replace(secret, '[redacted]'))
+        assert measure(str(args.clients) + '-dtls-replacement')['connections'] == args.clients
+        passed('releasing one full-capacity slot admits a replacement and DTLS remains usable at the limit')
         ns = clients[0][0]
-        _, transfer = command(shlex.join(['ip', 'netns', 'exec', ns, 'curl', '-fsS', '--max-time', '45', '-o', '/dev/null',
-                                        '-w', '%{size_download} %{time_total}', 'http://' + target + ':18080/payload.bin']), timeout=50)
+        _, transfer = command(shlex.join(['ip', 'netns', 'exec', ns, 'curl', '-fsS', '--max-time', str(transfer_timeout), '-o', '/dev/null',
+                                        '-w', '%{size_download} %{time_total}', 'http://' + target + ':18080/payload.bin']), timeout=transfer_timeout + 5)
         size, seconds = map(float, transfer.split())
         kbps = size * 8 / seconds / 1000
-        assert size == 4194304 and 1000 <= kbps <= 2600, transfer
-        samples.append({'stage':'single-transfer', 'bytes':int(size), 'seconds':seconds, 'effective_kbps':round(kbps, 2), 'configured_kbps':2000})
-        passed('a real 4 MiB download obeys the 2000 kbit/s per-connection budget share')
+        assert size == 4194304 and args.download_kbps * .5 <= kbps <= args.download_kbps * 1.3, transfer
+        samples.append({'stage':'single-transfer', 'bytes':int(size), 'seconds':seconds, 'effective_kbps':round(kbps, 2), 'configured_kbps':args.download_kbps})
+        passed('a real 4 MiB download obeys the ' + str(args.download_kbps) + ' kbit/s per-connection budget share')
         traffic = ['#!/bin/sh', 'set -u']
         for index, (ns, _) in enumerate(clients):
-            argv = ['ip', 'netns', 'exec', ns, 'curl', '-fsS', '--max-time', '55', '-o', '/dev/null',
+            argv = ['ip', 'netns', 'exec', ns, 'curl', '-fsS', '--max-time', str(transfer_timeout), '-o', '/dev/null',
                     '-w', '%{size_download} %{time_total}', 'http://' + target + ':18080/payload.bin']
             traffic.append('(' + shlex.join(argv) + ' >' + shlex.quote(work + '/' + str(index) + '.transfer') + '; echo $? >' + shlex.quote(work + '/' + str(index) + '.exit') + ') &')
         traffic += ['wait', ': >' + shlex.quote(work + '/done')]
@@ -247,16 +270,29 @@ esac
         command('nohup sh ' + shlex.quote(work + '/traffic.sh') + ' >' + shlex.quote(work + '/traffic.log') + ' 2>&1 </dev/null &')
         time.sleep(3)
         measure(str(args.clients) + '-downloading')
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + transfer_timeout + 10
+        next_sample = time.monotonic() + 8
         while time.monotonic() < deadline:
             if command('test -f ' + shlex.quote(work + '/done'), check=False)[0] == 0:
                 break
+            if time.monotonic() >= next_sample:
+                measure(str(args.clients) + '-downloading')
+                next_sample = time.monotonic() + 8
             time.sleep(2)
         else:
-            raise RuntimeError('Parallel traffic did not finish within 60 seconds')
+            raise RuntimeError('Parallel traffic did not finish within its bandwidth-adjusted deadline')
+        transfers = []
         for index in range(len(clients)):
             _, code = command('cat ' + shlex.quote(work + '/' + str(index) + '.exit'))
             assert code.strip() == '0', (index, code)
+            _, text = command('cat ' + shlex.quote(work + '/' + str(index) + '.transfer'))
+            transferred, duration = map(float, text.split())
+            assert transferred == 4194304 and duration > 0, (index, text)
+            transfers.append((transferred, duration))
+        samples.append({'stage':'parallel-transfer', 'connections':len(clients),
+                        'bytes':int(sum(row[0] for row in transfers)),
+                        'slowest_seconds':max(row[1] for row in transfers),
+                        'aggregate_kbps':round(sum(row[0] for row in transfers)*8/max(row[1] for row in transfers)/1000, 2)})
         measure(str(args.clients) + '-after-transfer')
         passed('all parallel downloads completed while router DNS and management remained responsive')
     except Exception as error:
@@ -295,7 +331,7 @@ esac
                 cleanup(lambda: command('rm -rf -- ' + shlex.quote(work)))
         ssh.close()
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps({'run_id':marker, 'clients':args.clients, 'checks':checks, 'errors':errors, 'samples':samples,
+        args.output.write_text(json.dumps({'run_id':marker, 'clients':args.clients, 'upload_kbps':args.upload_kbps, 'download_kbps':args.download_kbps, 'checks':checks, 'errors':errors, 'samples':samples,
             'boundary':'Clients and server share one N1; this measures bounded TLS test load, not independent WAN throughput or a long-duration capacity guarantee.'},
             ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if errors:

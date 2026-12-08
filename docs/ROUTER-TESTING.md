@@ -52,6 +52,8 @@ Python 报告默认写入 `test-results/router-api.json` 和 `test-results/route
 python tests/router_resource_tests.py --host 192.168.19.254 --known-hosts /path/to/known_hosts --traffic-address 192.168.19.252 --clients 64 --exercise
 ```
 
-密码仍经 LANSYRA_ROUTER_PASSWORD 环境变量传入。按 1/4/8/16/32/指定数量逐级建立不同账号的 TLS 连接，采样 PSS、句柄、整机 CPU、可用内存、管理 API 与 DNS 耗时；可用内存低于 256 MiB 停止。设置每台 1000/2000 kbit/s 固定份额，检查实际 ocserv 配置和 4 MiB 下载，再做并行下载。测试传输使用 192.0.2.0/24，并为本次 veth/目标添加透明代理绕过规则；真实 VPN 数据仍经过账号策略。所有命名空间、账号、临时规则、HTTP 目标及设置在 finally 中清理或恢复；报告保留清理失败。
+密码仍经 LANSYRA_ROUTER_PASSWORD 环境变量传入。最多 128 个独立账号，按 1/4/8/16/32/64/指定数量逐级建立不同账号的 TLS 连接，采样 PSS、句柄、整机 CPU、可用内存、管理 API 与 DNS 耗时；可用内存低于 256 MiB 停止。默认设置每台上传/下载各 500 kbit/s 固定份额，上传和下载可用 --upload-kbps / --download-kbps 调整，传输超时随预算调整，检查实际 ocserv 配置和 4 MiB 下载，再做并行下载。测试传输使用 198.19.252.0/23，并为本次 veth/目标添加透明代理绕过规则；真实 VPN 数据仍经过账号策略。所有命名空间、账号、临时规则、HTTP 目标及设置在 finally 中清理或恢复；报告保留清理失败。
+
+64 个连接确认有资源余量后，再以 `--clients 128 --upload-kbps 250 --download-kbps 250` 验证 128 个连接；这保持与默认 64 个连接相同的总上传/下载预算（各 32000 kbit/s），便于比较连接数自身的开销。2026-12-08 的 N1 同机测试在 64 路、128000 kbit/s 下载预算下曾达到整机 100% CPU，因此默认测试份额降为 500 kbit/s；不能只因内存充足就继续增加并发负载。
 
 客户端、服务端和流量目标共用一台路由器，数据不能直接当成独立公网吞吐或长时间容量保证。不要同时执行会修改路由器设置的其他验收。

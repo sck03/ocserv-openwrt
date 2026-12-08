@@ -1,0 +1,258 @@
+{
+  "date": "2026-12-08",
+  "production_source_commit": "c0c4c7d12c14b1e007d1285caddb0bf1556263c6",
+  "versions": {
+    "ocserv": "1.6.1-r4",
+    "management": "0.16.0-r1",
+    "android": "0.4.4",
+    "api": 8,
+    "settings_contract": 7
+  },
+  "implemented": [
+    "IPv4 address pool and configured connection capacity validation",
+    "Per-connection limits and fixed-share aggregate bandwidth budgets",
+    "Offloading ownership, original values and conditional restoration",
+    "Independent settings impact plan for VPN, firewall, account rules and proxy",
+    "Android identity-aware prompt lifecycle and modular home screen with lazy profile picker",
+    "Native ocserv admission resume at available capacity and continuing DTLS forwarding"
+  ],
+  "regression": {
+    "local_server_logic": 149,
+    "local_guard": 113,
+    "browser_all_proxies": 180,
+    "ocserv_admission_assertions": 12289,
+    "automatic": {
+      "run": 48029956128,
+      "status": "success"
+    },
+    "server_six_architectures": {
+      "run": 48030062873,
+      "status": "success"
+    },
+    "android_apk": {
+      "run": 48024018822,
+      "status": "success",
+      "source_commit": "0d576e7",
+      "unchanged_since": true
+    }
+  },
+  "physical": {
+    "device": "Phicomm N1",
+    "artifact": {
+      "id": 16155392898,
+      "run": "48030062873",
+      "digest": "sha256:5b4f8785fdd7226511f6fc5385e8b2552eb72fc7943b2a0bc728f3b472d0554e",
+      "name": "openwrt-25.12-aarch64_generic"
+    },
+    "bundle_sha256": "adafbf1283c5db1990c356990e7162d1a8c5dd4fea514349d6c457f153c45f2e",
+    "installed_source_files_matched": 72,
+    "running_binary_matches_installed": true,
+    "http_api": {
+      "passed": 17,
+      "checks": [
+        "installed versions, certificate readiness and API contract",
+        "API version, stale revision and CSRF rejection",
+        "settings impact plan and background operation receipt, completion and duplicate suppression",
+        "create account without exposing password or hash",
+        "unchanged account is a no-op; duplicate account is rejected",
+        "disable, enable, rename, group and password changes",
+        "stop, start, restart and boot enable/disable",
+        "unchanged settings avoid writes; invalid port and JSON null are rejected",
+        "listener, UDP and client limits apply and restore with service restart",
+        "64 connections and fixed bandwidth budgets apply without reloading firewall or proxy",
+        "MPTCP applies and restores independently of UDP with kernel capability reporting",
+        "DNS, split routing and route deduplication",
+        "missing certificate rejects candidate and preserves running service",
+        "all five client targets, trust modes, public CA and idempotent certificate initialization",
+        "saved export settings and removed split-DNS field rejection",
+        "20 consecutive status requests return a running service",
+        "owned test accounts removed; original settings and service state restored"
+      ],
+      "errors": [],
+      "boundary": "Real LuCI HTTP API and installed router services; no browser automation or VPN client traffic.",
+      "status_latency_ms": {
+        "median": 172.15499999999997,
+        "max": 191.62,
+        "samples": [
+          181.34,
+          170.14,
+          178.4,
+          178.97,
+          191.62,
+          165.18,
+          166.75,
+          167.24,
+          167.12,
+          169.61,
+          167.17,
+          167.74,
+          179.64,
+          169.9,
+          174.17,
+          176.53,
+          168.52,
+          177.42,
+          180.02,
+          178.9
+        ]
+      }
+    },
+    "native_runtime_checks": 5,
+    "concurrency": [
+      {
+        "clients": 64,
+        "upload_kbps": 1000,
+        "download_kbps": 2000,
+        "budget_download_kbps": 128000,
+        "checks": 5,
+        "errors": [],
+        "idle_server_pss_kib": 34399,
+        "idle_api_ms": 167.75,
+        "load_cpu_range": [
+          14.77,
+          100
+        ],
+        "load_min_available_kib": 1206536,
+        "load_max_server_pss_kib": 36279,
+        "load_api_range_ms": [
+          170.58,
+          211
+        ],
+        "load_dns_range_ms": [
+          13.97,
+          17.68
+        ],
+        "parallel": {
+          "stage": "parallel-transfer",
+          "connections": 64,
+          "bytes": 268435456,
+          "slowest_seconds": 33.644563,
+          "aggregate_kbps": 63828.55
+        },
+        "load_samples": 2
+      },
+      {
+        "clients": 64,
+        "upload_kbps": 500,
+        "download_kbps": 500,
+        "budget_download_kbps": 32000,
+        "checks": 5,
+        "errors": [],
+        "idle_server_pss_kib": 34419,
+        "idle_api_ms": 184.24,
+        "load_cpu_range": [
+          49.06,
+          76.51
+        ],
+        "load_cpu_median": 54.455,
+        "load_min_available_kib": 1230612,
+        "load_max_server_pss_kib": 36284,
+        "load_api_range_ms": [
+          203.74,
+          291.02
+        ],
+        "load_dns_range_ms": [
+          13.94,
+          22.47
+        ],
+        "parallel": {
+          "stage": "parallel-transfer",
+          "connections": 64,
+          "bytes": 268435456,
+          "slowest_seconds": 68.925762,
+          "aggregate_kbps": 31156.47
+        },
+        "load_samples": 6
+      },
+      {
+        "clients": 128,
+        "upload_kbps": 250,
+        "download_kbps": 250,
+        "budget_download_kbps": 32000,
+        "checks": 5,
+        "errors": [],
+        "idle_server_pss_kib": 65068,
+        "idle_api_ms": 181.46,
+        "load_cpu_range": [
+          63.36,
+          79.16
+        ],
+        "load_cpu_median": 68.1,
+        "load_min_available_kib": 1050660,
+        "load_max_server_pss_kib": 68848,
+        "load_api_range_ms": [
+          203.68,
+          572.69
+        ],
+        "load_dns_range_ms": [
+          11.27,
+          63.21
+        ],
+        "parallel": {
+          "stage": "parallel-transfer",
+          "connections": 128,
+          "bytes": 536870912,
+          "slowest_seconds": 141.962745,
+          "aggregate_kbps": 30254.19
+        },
+        "load_samples": 11
+      }
+    ],
+    "prior_failure": {
+      "native_version": "1.6.1-r2",
+      "configured_clients": 64,
+      "blocked_after": 57,
+      "reproductions": 2,
+      "corrected_by": "020-admission-resume.patch"
+    },
+    "browser": {
+      "management_version": "0.16.0-r1",
+      "desktop_width": 929,
+      "mobile_width": 390,
+      "horizontal_overflow": false,
+      "mobile_reload_required_by_theme": true
+    },
+    "restored": {
+      "running": true,
+      "boot_enabled": true,
+      "original_users": 1,
+      "online": 0,
+      "guard": "disabled",
+      "max_clients": 32,
+      "all_bandwidth_fields": 0,
+      "configuration_and_certificate_hashes_unchanged": true,
+      "temporary_namespaces": 0,
+      "temporary_rules": 0,
+      "temporary_clients": 0,
+      "test_packages_removed": [
+        "openconnect",
+        "vpnc-scripts"
+      ],
+      "remote_staging_removed_kib": 16216,
+      "apk_new_default_removed": true
+    }
+  },
+  "cleanup": {
+    "earlier_generated_cleanup_gib_rounded": 0.098,
+    "resumed_generated_cleanup_mib_rounded": 47.27,
+    "old_r2_bundle_deletion": {
+      "status": "blocked by automatic approval review",
+      "reason": "blocked by policy",
+      "retained_files": 3,
+      "retained_bytes": 16455743
+    },
+    "unused_standalone_database_found": false,
+    "windows_program_and_profiles_retained": true,
+    "workspace_bytes_after_generated_cleanup": 34585724,
+    "workspace_measurement_note": "Before final validation document and commit; no claim of net shrink from the original task baseline."
+  },
+  "limitations": [
+    "All concurrency clients, server and local HTTP target ran on the same N1. CPU includes test-client encryption and network namespaces.",
+    "Measured traffic is download traffic through direct accounts, predominantly TLS with one DTLS replacement; upload was configured and rendered but not load-tested.",
+    "Aggregate kbit/s is total downloaded bytes divided by the slowest per-client duration; launches are slightly staggered.",
+    "DNS command timing includes SSH command overhead and is not isolated DNS packet latency.",
+    "Other services were checked through DNS and LuCI response samples, without a simultaneous representative proxy workload.",
+    "No independent WAN throughput, long-duration soak, physical mobile power or roaming validation.",
+    "128 connections passed at the bounded load; this is not a guarantee of no impact on other services."
+  ]
+}
