@@ -1,0 +1,33 @@
+Subject: [PATCH] Restore TCP admission below the limit and keep DTLS listening
+
+The rate-limit timer shares resume_accept_cb with the capacity pause. The
+90% threshold stalls below max-clients (57 of 64 with default rate-limit).
+Do not run admission pausing after forwarding existing UDP traffic.
+
+--- a/src/main.c
++++ b/src/main.c
+@@ -1168,12 +1168,9 @@
+ 	struct listener_st *ltmp =
+ 		(struct listener_st *)((char *)w - offsetof(struct listener_st,
+ 							    resume_accept));
+-	// Add hysteresis to the pause/resume cycle to damp oscillations
+-	unsigned int resume_threshold = GETRCONFIG(s)->max_clients * 9 / 10;
+-
+-	// Only resume accepting connections if we are under the limit
+-	if (resume_threshold == 0 ||
+-	    s->stats.active_clients < resume_threshold) {
++	/* Rate-limit pauses must resume whenever an admission slot is free. */
++	if (GETRCONFIG(s)->max_clients == 0 ||
++	    s->stats.active_clients < GETRCONFIG(s)->max_clients) {
+ 		// Clear the timer and resume accept
+ 		ev_timer_stop(loop, &ltmp->resume_accept);
+ 		ev_io_start(loop, &ltmp->io);
+@@ -1398,6 +1395,8 @@
+ 	} else if (ltmp->sock_type == SOCK_TYPE_UDP) {
+ 		/* connection on UDP port */
+ 		forward_udp_to_owner(s, ltmp);
++		/* Existing DTLS traffic is not a new TCP admission. */
++		return;
+ 	}
+ 
+ 	if (GETRCONFIG(s)->max_clients > 0 &&
