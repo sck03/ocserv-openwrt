@@ -603,6 +603,73 @@ with sync_playwright() as pw:
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(page.get_by_label('服务端口（TCP）', exact=True)).to_have_value('4445')
     checks.append('editing during settings preview invalidates the old plan and a fresh preview saves the latest draft')
+    page.evaluate('''() => {
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+            const payload = options && options.body && new URLSearchParams(options.body).get('payload');
+            const action = payload && JSON.parse(payload);
+            if (action && action.action === 'service') {
+                await new Promise(resolve => { window.releaseService = resolve; });
+                return new Response(JSON.stringify({ok:false,error:'stale_revision'}), {
+                    status:409,headers:{'Content-Type':'application/json'}});
+            }
+            const result = await original(url, options);
+            if (action && action.action === 'settings_plan') {
+                window.previewSignal = options.signal;
+                await new Promise(resolve => { window.releasePlan = resolve; });
+            }
+            return result;
+        };
+        window.restoreFetch = () => { window.fetch = original; };
+        window.releasePlan = null;
+    }''')
+    page.get_by_role('button', name='保存并应用', exact=True).click()
+    page.wait_for_function('typeof window.releasePlan === "function"')
+    page.get_by_role('button', name='停止服务', exact=True).click()
+    assert page.evaluate('window.previewSignal.aborted')
+    page.get_by_role('dialog').get_by_role('button', name='确认', exact=True).click()
+    page.wait_for_function('typeof window.releaseService === "function"')
+    page.evaluate('window.releasePlan()')
+    expect(page.get_by_role('dialog')).to_have_count(1)
+    expect(page.get_by_role('dialog')).to_contain_text('停止 VPN')
+    expect(page.get_by_role('button', name='保存并应用', exact=True)).to_be_disabled()
+    page.evaluate('window.releaseService()')
+    expect(page.get_by_role('dialog')).to_contain_text('配置已被其他页面修改')
+    page.get_by_role('dialog').get_by_role('button', name='取消', exact=True).click()
+    expect(page.get_by_role('button', name='保存并应用', exact=True)).to_be_enabled()
+    expect(page.get_by_label('服务端口（TCP）', exact=True)).to_have_value('4445')
+    page.evaluate('window.restoreFetch()')
+    checks.append('a competing mutation cancels settings preview; late replies cannot stack dialogs or unlock controls')
+    page.get_by_role('tab', name='客户端配置', exact=True).click()
+    expect(page.get_by_role('button', name='下载 .vpn 连接配置', exact=True)).to_be_enabled()
+    page.evaluate('''() => {
+        const original = window.fetch;
+        window.fetch = (url, options) => {
+            if (!url.endsWith('/download')) return original(url, options);
+            window.downloadSignal = options.signal;
+            return new Promise((resolve, reject) => {
+                window.releaseDownload = () => resolve(new Response('fixture', {
+                    headers:{'Content-Type':'application/octet-stream'}}));
+                options.signal.addEventListener('abort', () => reject(new Error('aborted')));
+            });
+        };
+        window.restoreFetch = () => { window.fetch = original; };
+    }''')
+    page.get_by_role('button', name='下载 .vpn 连接配置', exact=True).click()
+    page.clock.run_for(20000)
+    assert not page.evaluate('window.downloadSignal.aborted')
+    with page.expect_download():
+        page.evaluate('window.releaseDownload()')
+    expect(page.get_by_role('button', name='下载 .vpn 连接配置', exact=True)).to_be_enabled()
+    page.get_by_role('button', name='下载 .vpn 连接配置', exact=True).click()
+    page.clock.run_for(30000)
+    expect(page.locator('#ocserv-easy > .easy-notice.error')).to_contain_text('超时')
+    expect(page.get_by_role('button', name='下载 .vpn 连接配置', exact=True)).to_be_enabled()
+    page.get_by_role('button', name='下载 .vpn 连接配置', exact=True).click()
+    page.get_by_role('tab', name='账号与在线用户', exact=True).click()
+    assert page.evaluate('window.downloadSignal.aborted')
+    page.evaluate('window.restoreFetch()')
+    checks.append('exports survive 20-second validation, time out at 30 seconds and cancel when leaving the page')
     assert not errors, errors
     browser.close()
 report = {'passed': len(checks), 'checks': checks, 'browser_errors': errors}

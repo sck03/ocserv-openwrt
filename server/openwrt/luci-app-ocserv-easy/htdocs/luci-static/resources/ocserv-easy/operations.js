@@ -2,9 +2,11 @@
 window.OcservEasyOperations = function (request, options) {
   "use strict";
   var key = "ocserv-easy-operation:" + options.base;
+  // Hydrate once. Failed storage writes cannot erase the current receipt or
+  // resurrect a completed one after removeItem fails.
   var memory = null;
+  try { memory = sessionStorage.getItem(key); } catch (_) {}
   function pending() {
-    try { memory = sessionStorage.getItem(key); } catch (_) {}
     return /^[a-f0-9]{32}$/.test(memory || "") ? memory : null;
   }
   function remember(id) {

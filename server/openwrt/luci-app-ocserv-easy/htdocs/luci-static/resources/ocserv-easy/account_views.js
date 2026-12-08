@@ -92,7 +92,7 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
       ],
       t("搜索账号", "Search accounts"),
       function (user) {
-        return user.name;
+        return user.name + " " + user.id;
       },
       function (user) {
         var toggle = accountButton(
@@ -125,22 +125,24 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
             );
           },
         );
-        if (user.needs_password || user.invalid_access) toggle.disabled = true;
+        if (user.needs_password || user.invalid_access || user.invalid_name) toggle.disabled = true;
         var presence = element("span", { "data-account": user.name });
         renderPresence(presence);
         return element("tr", {}, [
-          element("td", { text: user.name }),
+          element("td", { text: user.name || user.id }),
           element("td", { text: user.group }),
           element("td", { text: user.invalid_access ? t("权限无效，请修改", "Invalid policy; edit account") :
             (user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router")) +
             (state.settings.account_policy === "1" ? "" : t("（未生效）", " (inactive)")) }),
           element("td", {
-            className: user.needs_password || user.invalid_access
+            className: user.needs_password || user.invalid_access || user.invalid_name
               ? "easy-bad"
               : user.enabled
                 ? "easy-good"
                 : "easy-muted",
-            text: user.invalid_access
+            text: user.invalid_name
+              ? t("需修复账号名称", "Repair username")
+              : user.invalid_access
               ? t("需修复权限", "Repair policy")
               : user.needs_password
               ? t("需重设密码", "Reset password")

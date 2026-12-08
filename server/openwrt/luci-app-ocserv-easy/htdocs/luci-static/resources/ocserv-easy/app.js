@@ -75,6 +75,8 @@
   }
   async function complete(payload, preserveDialog) {
     if (busy) throw { code: "busy" };
+    renderSettings.cancel();
+    renderExport.cancel();
     busy = true;
     root.setAttribute("aria-busy", "true");
     notice(t("正在应用，请稍候…", "Applying changes…"));
@@ -115,12 +117,17 @@
       )
         result.effect = "guard_disabled";
       notice(effects[result.effect] || t("操作完成。", "Done."));
+    } catch (error) {
+      notice(errorText(error), true);
+      throw error;
     } finally {
       busy = false;
       root.setAttribute("aria-busy", "false");
       controls.forEach(function (pair) {
         pair[0].disabled = pair[1];
       });
+      renderSettings.syncControls();
+      renderExport.syncControls();
     }
   }
   var dialogs = window.OcservEasyDialogs({ root, element, button, t, errorText, isBusy: function () { return busy; }, close: closeModal });
@@ -137,6 +144,9 @@
     }
   }
   function showModal(title, children, submit, label, cleanup) {
+    if (busy) return;
+    renderSettings.cancel();
+    renderExport.cancel();
     closeModal();
     loadRead.cancel(); statusRead.cancel(); onlineRead.cancel();
     modal = dialogs.show(title, children, submit, label, cleanup);
@@ -194,9 +204,9 @@
   }
   var editUser = window.OcservEasyAccounts({ t, element, field, showModal, complete, getSettings: function () { return state.settings; } });
   var accountViews = window.OcservEasyAccountViews({ t, element, array, accountButton, mutationButton, confirm, editUser, openSettings: function () { selectTab("settings"); } });
-  var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, errors, confirm, request, notice, errorText });
+  var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, isBusy: function () { return busy; }, errors, confirm, readSlot, notice, errorText });
   var renderGuard = window.OcservEasyGuard({ t, element, array, errors, showReader, button, mutationButton, complete, notice, errorText, confirm, writable });
-  var renderExport = window.OcservEasyExport({ t, element, field, options, mutationButton, button, complete, notice, errorText });
+  var renderExport = window.OcservEasyExport({ t, element, field, options, isBusy: function () { return busy; }, mutationButton, button, complete, notice, errorText });
   function renderStatus() {
     var label = state.running
       ? t("停止服务", "Stop service")
@@ -261,6 +271,8 @@
   function selectTab(tab) {
     // Reselecting a tab must not discard its unsaved form or list nodes.
     if (activeTab === tab) return;
+    renderSettings.cancel();
+    renderExport.cancel();
     activeTab = tab;
     resources.cancel();
     onlineRead.cancel();
@@ -417,6 +429,8 @@
     }
   });
   function load(preserveDialog) {
+    renderSettings.cancel();
+    renderExport.cancel();
     resources.cancel();
     statusRead.cancel();
     onlineRead.cancel();

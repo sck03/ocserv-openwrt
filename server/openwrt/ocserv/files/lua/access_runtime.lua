@@ -127,9 +127,11 @@ function M.prepare()
         storage.directory(access.directory)
         local keep={}
         for _,user in ipairs(users) do
-            logic.require(logic.username(user.name) and not keep[user.name],"invalid_existing_user")
-            keep[user.name]=true
-            storage.keep(access.directory.."/"..user.name,access.profile(s,user,dns))
+            if logic.username(user.name) then
+                logic.require(not keep[user.name],"invalid_existing_user")
+                keep[user.name]=true
+                storage.keep(access.directory.."/"..user.name,access.profile(s,user,dns))
+            end
         end
         for file in fs.dir(access.directory) do if logic.username(file) and not keep[file] then storage.remove(access.directory.."/"..file) end end
         storage.keep(access.rules,access.nft(s,device))

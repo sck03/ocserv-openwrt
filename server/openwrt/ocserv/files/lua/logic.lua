@@ -171,22 +171,21 @@ function M.user_group(value) return value and value~="" and value or "*" end
 function M.public_users(users)
     local rows = {}
     for _, u in ipairs(users) do
-        if u.name and u.name ~= "" then
-            local password=type(u.password)=="string" and u.password or ""
-            local valid=M.password_hash((password:gsub("^!+","")))
-            local valid_access=access.valid_mode(u.access)
-            rows[#rows+1] = { id=u.id, name=u.name, group=M.user_group(u.group),
-                access=valid_access and access.mode(u.access) or "invalid", invalid_access=not valid_access,
-                enabled=valid_access and valid and password:sub(1,1)~="!", needs_password=not valid }
-        end
+        local valid_name=M.username(u.name)
+        local password=type(u.password)=="string" and u.password or ""
+        local valid=M.password_hash((password:gsub("^!+","")))
+        local valid_access=access.valid_mode(u.access)
+        rows[#rows+1] = { id=u.id, name=type(u.name)=="string" and u.name or "", group=M.user_group(u.group),
+            invalid_name=not valid_name,
+            access=valid_access and access.mode(u.access) or "invalid", invalid_access=not valid_access,
+            enabled=valid_name and valid_access and valid and password:sub(1,1)~="!", needs_password=not valid }
     end
     return rows
 end
 function M.passwd(users)
     local seen, rows = {}, {}
     for _, u in ipairs(users) do
-        if u.name and u.name ~= "" then
-            M.require(M.username(u.name), "invalid_existing_user")
+        if M.username(u.name) then
             M.require(not seen[u.name], "duplicate_user")
             seen[u.name] = true
             local group=M.user_group(u.group)
@@ -237,7 +236,7 @@ function M.change_user(users, request, hash_password)
         target.access=mode
     end
     M.passwd(copy)
-    return copy, revoke
+    return copy, M.username(revoke) and revoke or nil
 end
 
 M.defaults = { port="10443", udp_port="", max_clients="32", max_same="1", dpd="60", udp="1", compression="0", listen_mptcp="0",

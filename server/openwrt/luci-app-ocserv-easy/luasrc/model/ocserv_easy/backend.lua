@@ -4,7 +4,6 @@ local fs = require "nixio.fs"
 local uci = require "luci.model.uci"
 local logic = require "ocserv.logic"
 logic.require(logic.settings_contract==6,"interface_mismatch")
-local access=require "ocserv.access"
 local access_proxy=require "ocserv.access_proxy"
 local guard = require "luci.model.ocserv_easy.guard"
 local run = require("ocserv.process").run
@@ -269,7 +268,6 @@ function M.sync_proxy()
         if s.config.account_policy=="1" then
             local settings=logic.settings(s.config,s.dns,s.routes)
             local plan=access_proxy.plan(s.cursor,settings,read)
-            if settings.proxy_mode=="gateway" then return {effect="unchanged"} end
             logic.require(plan and selected==plan.name,"access_requires_proxy")
             logic.require(access_proxy.matches(s.cursor,plan),"access_proxy_acl_conflict")
             return proxy.ready(selected,true) and {effect="unchanged",proxy=selected} or false

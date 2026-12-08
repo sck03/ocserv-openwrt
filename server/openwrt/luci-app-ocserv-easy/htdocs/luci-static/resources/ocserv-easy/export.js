@@ -1,28 +1,40 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasyExport = function ({ t, element, field, options, mutationButton, button, complete, notice, errorText }) {
+window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutationButton, button, complete, notice, errorText }) {
+  var active = null, finishDownload = null, syncControls = function () {};
+  function cancel() {
+    var previous = active;
+    active = null;
+    if (previous) previous.abort();
+    if (finishDownload) finishDownload();
+  }
   async function download(kind, server, platform) {
     var controller = new AbortController();
-    var timer = setTimeout(function () { controller.abort(); }, 15000);
+    active = controller;
+    // Pair check (15s) + CA validation (8s), with a bounded HTTP margin.
+    var timer = setTimeout(function () { controller.abort(); }, 30000);
     try {
       var response = await fetch(options.base + "/download", {
         method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
         body: new URLSearchParams({token: options.token, kind: kind, server: server, platform: platform || "windows"}),
       });
+      if (active !== controller) return;
       var type = response.headers.get("Content-Type") || "";
       if (type.includes("application/json")) {
         var error = await response.json();
         throw {code: error.error || "network_error"};
       }
       if (!response.ok || !type.includes("application/octet-stream")) throw {code: "session_expired"};
-      var url = URL.createObjectURL(await response.blob());
+      var blob = await response.blob();
+      if (active !== controller) return;
+      var url = URL.createObjectURL(blob);
       var link = element("a", {href: url, download: kind === "ca" ? "ca.pem" : "Lansyra.vpn"});
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     } catch (error) {
-      notice(errorText(controller.signal.aborted ? {code: "request_timeout"} : error), true);
-    } finally { clearTimeout(timer); }
+      if (active === controller) notice(errorText(controller.signal.aborted ? {code: "request_timeout"} : error), true);
+    } finally { if (active === controller) active = null; clearTimeout(timer); }
   }
   function renderExport(state, content) {
     var targets = state.client_targets, trustModes = state.client_trust;
@@ -86,10 +98,16 @@ window.OcservEasyExport = function ({ t, element, field, options, mutationButton
     );
     var readOnly = save.disabled, downloading = false;
     async function runDownload(kind, address, target) {
-      if (downloading) return;
+      if (downloading || isBusy()) return;
       downloading = true; updateDownload(); ca.disabled = true;
+      var finish = function () {
+        if (finishDownload !== finish) return;
+        finishDownload = null;
+        downloading = false; updateDownload(); ca.disabled = isBusy() || !trustModes.profile.available;
+      };
+      finishDownload = finish;
       try { await download(kind, address, target); }
-      finally { downloading = false; updateDownload(); ca.disabled = !trustModes.profile.available; }
+      finally { finish(); }
     }
     function updateDownload() {
       var target = targets.find(function (item) { return item.id === platform.value; });
@@ -99,7 +117,7 @@ window.OcservEasyExport = function ({ t, element, field, options, mutationButton
       compatibility.hidden = !reason;
       compatibility.textContent = reason ? errorText({code: reason}) : "";
       var option = trust.selectedOptions[0];
-      profile.disabled = downloading || !!reason || !option || option.disabled;
+      profile.disabled = isBusy() || downloading || !!reason || !option || option.disabled;
       save.disabled = readOnly || profile.disabled;
     }
     function selectPlatform() {
@@ -174,6 +192,10 @@ window.OcservEasyExport = function ({ t, element, field, options, mutationButton
       runDownload("ca", "");
     });
     ca.disabled = !trustModes.profile.available;
+    syncControls = function () {
+      updateDownload();
+      ca.disabled = isBusy() || downloading || !trustModes.profile.available;
+    };
     if (trustModes.profile.error) ca.title = errorText({code: trustModes.profile.error});
     content.appendChild(
       element("section", { className: "easy-card" }, [
@@ -220,5 +242,7 @@ window.OcservEasyExport = function ({ t, element, field, options, mutationButton
       ]),
     );
   }
+  renderExport.cancel = cancel;
+  renderExport.syncControls = function () { syncControls(); };
   return renderExport;
 };

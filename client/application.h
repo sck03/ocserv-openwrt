@@ -32,6 +32,7 @@ private:
     bool reload(const std::string &selected = {});
     void populate_profiles(const std::string &selected = {});
     void update_controls();
+    void update_timer();
     void select_tab();
     void command(int id);
     void connect();
@@ -71,7 +72,8 @@ private:
     bool closing_ = false, tray_added_ = false;
     bool system_suspended_ = false;
     bool reload_pending_ = false;
-    unsigned timer_tick_ = 0;
+    UINT timer_interval_ = 0;
+    uint64_t statistics_at_ = 0;
     uint64_t network_change_at_ = 0;
     HANDLE network_notifications_[3]{};
     NetworkWatchContext network_watch_;

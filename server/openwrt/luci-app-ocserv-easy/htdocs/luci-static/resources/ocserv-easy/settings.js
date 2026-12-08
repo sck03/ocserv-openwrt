@@ -1,5 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasySettings = function ({ t, element, field, array, writable, errors, confirm, request, notice, errorText }) {
+window.OcservEasySettings = function ({ t, element, field, array, writable, isBusy, errors, confirm, readSlot, notice, errorText }) {
+  var preview = readSlot("action"), finishPlanning = null, syncControls = function () {};
+  function cancel() {
+    preview.cancel();
+    if (finishPlanning) finishPlanning();
+  }
   function renderSettings(state, content) {
     var s = state.settings,
       inputs = {};
@@ -231,16 +236,16 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
     inputs.account_policy.addEventListener("change", accessVisibility);
     inputs.proxy_mode.addEventListener("change", accessVisibility);
     accessVisibility();
+    function canSave() {
+      return !isBusy() && writable() && state.permissions.settings &&
+        state.settings_supported && state.firewall_sync !== false &&
+        !(state.guard && state.guard.enabled);
+    }
     var save = element("button", {
       type: "submit",
       className: "cbi-button cbi-button-apply",
       text: t("保存并应用", "Save and apply"),
-      disabled:
-        !writable() ||
-        !state.permissions.settings ||
-        !state.settings_supported ||
-        state.firewall_sync === false ||
-        !!(state.guard && state.guard.enabled),
+      disabled: !canSave(),
     });
     var form = element("form", {}, [
       general,
@@ -258,12 +263,13 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
       ]),
     ]);
     var draftVersion = 0, planning = false;
+    syncControls = function () { save.disabled = planning || !canSave(); };
     function edited() { ++draftVersion; }
     form.addEventListener("input", edited);
     form.addEventListener("change", edited);
     form.addEventListener("submit", async function (event) {
       event.preventDefault();
-      if (planning) return;
+      if (planning || !canSave()) return;
       var plannedVersion = draftVersion;
       var values = {};
       Object.keys(inputs).forEach(function (key) {
@@ -286,27 +292,35 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         .filter(Boolean);
       planning = true;
       save.disabled = true;
+      var finish = function () {
+        if (finishPlanning !== finish) return;
+        finishPlanning = null;
+        planning = false;
+        save.disabled = !canSave();
+      };
+      finishPlanning = finish;
       try {
-        var plan = await request("action", { action: "settings_plan", settings: values, revision: state.revision });
-        if (!form.isConnected) return;
-        if (plannedVersion !== draftVersion) {
-          notice(errorText({ code: "settings_draft_changed" }), true);
-          return;
-        }
-        var impact = plan.impact, changes = [];
-        if (impact.vpn_restart) changes.push(t("重启 VPN，中断当前连接", "restart VPN and interrupt current connections"));
-        if (impact.firewall_reload) changes.push(t("立即重新加载防火墙", "reload the firewall immediately"));
-        if (impact.account_rules) changes.push(t("立即更新账号网络规则", "update account network rules immediately"));
-        if (impact.proxy_restart) changes.push(t("重启代理服务 ", "restart proxy service ") + impact.proxy_restart);
-        var description = changes.length ? t("本次操作将：", "This operation will: ") + changes.join(t("；", "; ")) + "。" : t("保存配置，无需重启服务。", "Save configuration without restarting services.");
-        if (impact.next_start) description += t("VPN 参数将在下次启动时使用。", "VPN parameters will be used on its next start.");
-        confirm(t("应用服务设置", "Apply service settings"), description,
-          { action: "settings", settings: values, allow_restart: true, impact_token: plan.impact_token },
-          function () {
-            if (!form.isConnected || plannedVersion !== draftVersion) throw { code: "settings_draft_changed" };
-          });
+        await preview.run(function (plan) {
+          if (!form.isConnected) return;
+          if (plannedVersion !== draftVersion) {
+            notice(errorText({ code: "settings_draft_changed" }), true);
+            return;
+          }
+          var impact = plan.impact, changes = [];
+          if (impact.vpn_restart) changes.push(t("重启 VPN，中断当前连接", "restart VPN and interrupt current connections"));
+          if (impact.firewall_reload) changes.push(t("立即重新加载防火墙", "reload the firewall immediately"));
+          if (impact.account_rules) changes.push(t("立即更新账号网络规则", "update account network rules immediately"));
+          if (impact.proxy_restart) changes.push(t("重启代理服务 ", "restart proxy service ") + impact.proxy_restart);
+          var description = changes.length ? t("本次操作将：", "This operation will: ") + changes.join(t("；", "; ")) + "。" : t("保存配置，无需重启服务。", "Save configuration without restarting services.");
+          if (impact.next_start) description += t("VPN 参数将在下次启动时使用。", "VPN parameters will be used on its next start.");
+          confirm(t("应用服务设置", "Apply service settings"), description,
+            { action: "settings", settings: values, allow_restart: true, impact_token: plan.impact_token },
+            function () {
+              if (!form.isConnected || plannedVersion !== draftVersion) throw { code: "settings_draft_changed" };
+            });
+        }, { action: "settings_plan", settings: values, revision: state.revision });
       } catch (error) { if (form.isConnected) notice(errorText(error), true); }
-      finally { planning = false; save.disabled = false; }
+      finally { finish(); }
     });
     content.appendChild(
       element("section", { className: "easy-card" }, [
@@ -339,5 +353,7 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, erro
         }),
       );
   }
+  renderSettings.cancel = cancel;
+  renderSettings.syncControls = function () { syncControls(); };
   return renderSettings;
 };

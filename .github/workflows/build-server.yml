@@ -8,7 +8,7 @@ on:
         type: string
         default: ""
       ocserv_version:
-        description: ocserv 官方源码版本（至少 1.6.1；自动获取官方 SHA-256）
+        description: ocserv 官方源码版本（默认及留空使用 1.6.1；自定义版本须至少 1.6.1）
         type: string
         default: "1.6.1"
       sdk_version:

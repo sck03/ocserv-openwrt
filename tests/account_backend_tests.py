@@ -86,6 +86,40 @@ class AccountBackendTests(unittest.TestCase):
             assert(b.client_status().certificates_ready,"failed probes must not remain cached")
         ''')
 
+    def test_unnamed_and_invalid_accounts_are_visible_isolated_and_repairable(self):
+        for name in (None, "", "../broken"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.lua.globals().BROKEN_NAME = name
+                self.lua.execute('''
+                    local other=f.clone(s.db[2]);other[".name"]="broken_no_name";other.name=BROKEN_NAME
+                    table.insert(s.db,other);save_fixture()
+                    local user=b.data().users[2]
+                    assert(user.id=="broken_no_name" and user.invalid_name and not user.enabled)
+                    b.account_cli("employee01","NewPassword123","direct")
+                    assert(s.db[4].name==BROKEN_NAME)
+                    assert(not s.files["/var/etc/ocpasswd"]:find("broken",1,true))
+                    f.request({action="save_user",id=user.id,name="repaired",group="*",
+                        password="NewPassword123",enabled=true,access="direct"})
+                    assert(not b.data().users[2].invalid_name and b.data().users[2].enabled)
+                    s.db[4].name=nil;save_fixture()
+                    f.request({action="delete_user",id=user.id})
+                    assert(#b.data().users==1)
+                ''')
+
+    def test_failed_ca_probe_does_not_repeat_successful_pair_check(self):
+        self.lua.execute(r'''
+            s.files["/etc/ocserv/ca.pem"]=nil
+            assert(b.client_status().client_trust.pin.available)
+            local commands=#s.commands
+            assert(b.client_status().client_trust.pin.available)
+            for i=commands+1,#s.commands do
+                assert(not s.commands[i]:find("ocserv-certcheck",1,true))
+            end
+            s.files["/etc/ocserv/ca.pem"]="-----BEGIN CERTIFICATE-----\n"..string.rep("A",800).."\n-----END CERTIFICATE-----\n"
+            assert(b.client_status().client_trust.profile.available)
+        ''')
+
     def test_rename_delete_profiles_and_deletion_rollback(self):
         self.managed_settings()
         self.lua.execute('''

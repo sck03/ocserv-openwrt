@@ -10,6 +10,8 @@ window.OcservEasyDialogs = function ({ root, element, button, t, errorText, isBu
     modalTrigger = null;
   }
   function showModal(title, children, submit, label, cleanup) {
+    if (isBusy()) return modal;
+    removeModal();
     modalTrigger = document.activeElement;
     modalCleanup = cleanup;
     var errorBox = element("div", {

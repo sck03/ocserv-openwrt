@@ -8,7 +8,8 @@
         function () {
           controller.abort();
         },
-        payload ? 120000 : ({data: 30000, "client-status": 30000, "guard-status": 90000, "proxy-status": 90000}[path] || 15000),
+        payload ? (payload.action === "settings_plan" ? 30000 : 120000) :
+          ({data: 30000, "client-status": 40000, "guard-status": 90000, "proxy-status": 90000}[path] || 15000),
       );
       var settings = {
         credentials: "same-origin",
@@ -56,11 +57,12 @@
         slot.pending = null;
         if (previous) previous.abort();
       };
-      slot.run = function (consume) {
+      // Optional payload is for read-only POST queries, never mutations.
+      slot.run = function (consume, payload) {
         if (!slot.pending) {
           var active = new AbortController();
           controller = active;
-          slot.pending = request(path, null, active)
+          slot.pending = request(path, payload, active)
             .then(function (data) {
               return controller === active
                 ? consume

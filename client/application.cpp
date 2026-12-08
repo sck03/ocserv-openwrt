@@ -105,7 +105,7 @@ int Application::run(int show, const std::string &connect_profile, bool startup)
     tray(true);
     if (preferences_.start_minimized && auto_connect_.empty())
         minimize();
-    SetTimer(window_, 1, 1000, nullptr);
+    update_timer();
     if (!auto_connect_.empty())
         PostMessageW(window_, AutoConnectMessage, 0, 0);
     MSG message{};
@@ -295,6 +295,7 @@ void Application::select_tab() {
     }
 }
 void Application::update_controls() {
+    update_timer();
     bool active = busy();
     const Profile *profile = selected();
     std::wstring normalized;
@@ -624,11 +625,9 @@ void Application::connect() {
     options.retry_failed = preferences_.retry_failed;
     status_ = {};
     state_ = State::Connecting;
-    SetTimer(window_, 1, 250, nullptr);
     show_statistics({});
     log_.append(t(L"开始连接。", L"Starting connection."));
     if (!connection_.start(std::move(profile), preferences_.language, options, level)) {
-        SetTimer(window_, 1, 1000, nullptr);
         state_ = State::Failed;
         status_.error = ErrorCategory::Internal;
         status_.terminal = true;
@@ -660,6 +659,7 @@ void Application::shutdown() {
 }
 void Application::restore() {
     ShowWindow(window_, SW_RESTORE);
+    update_timer();
     SetForegroundWindow(GetLastActivePopup(window_));
 }
 void Application::minimize() {
@@ -667,6 +667,13 @@ void Application::minimize() {
         ShowWindow(window_, SW_HIDE);
     else
         ShowWindow(window_, SW_MINIMIZE);
+    update_timer();
+}
+void Application::update_timer() {
+    if (!window_) return;
+    const UINT interval = connection_.active() && IsWindowVisible(window_) && !IsIconic(window_) ? 250 : 1000;
+    if (interval != timer_interval_ && SetTimer(window_, 1, interval, nullptr))
+        timer_interval_ = interval;
 }
 bool Application::tray(bool add) {
     if (!window_)
@@ -823,7 +830,6 @@ LRESULT Application::message(UINT message, WPARAM wparam, LPARAM lparam) {
         preferences_saved();
         drain_network_change();
         if (finished) {
-            SetTimer(window_, 1, 1000, nullptr);
             update_controls();
             if (closing_ && !storage_pending()) {
                 DestroyWindow(window_);
@@ -836,9 +842,13 @@ LRESULT Application::message(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         if (reload_pending_ && !storage_pending() && !closing_)
             reload();
-        if (++timer_tick_ % 4 == 0 && connection_.active() && state_ == State::Connected &&
-            IsWindowVisible(window_) && !IsIconic(window_))
+        update_timer();
+        const auto now = GetTickCount64();
+        if (now - statistics_at_ >= 1000 && connection_.active() && state_ == State::Connected &&
+            IsWindowVisible(window_) && !IsIconic(window_)) {
+            statistics_at_ = now;
             connection_.request_statistics();
+        }
         return 0;
     }
     if (message == WM_COMMAND) {
