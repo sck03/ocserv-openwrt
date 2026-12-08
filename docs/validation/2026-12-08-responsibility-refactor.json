@@ -1,0 +1,514 @@
+{
+  "date": "2026-12-08",
+  "code_commit": "4c3968ca6fa75bffb5112f940882764b93750761",
+  "validation_commit": "3156ff6779041a72674cb4e6935ef550bfc33f4d",
+  "versions": {
+    "ocserv": "1.6.1-r2",
+    "management_ui": "0.15.1-r1",
+    "api": 7,
+    "settings_contract": 6,
+    "windows": "0.9.3"
+  },
+  "ci": {
+    "regression": {
+      "run": 47991902906,
+      "result": "success"
+    },
+    "windows": {
+      "run": 47991471784,
+      "result": "success"
+    },
+    "android": {
+      "run": 47993026688,
+      "result": "success"
+    },
+    "desktop": {
+      "run": 47993031844,
+      "result": "success"
+    },
+    "server": {
+      "run": 47992093652,
+      "result": "success",
+      "architectures": [
+        "aarch64_generic",
+        "aarch64_cortex-a53",
+        "x86_64",
+        "arm_cortex-a15_neon-vfpv4",
+        "mips_24kc",
+        "mipsel_24kc"
+      ]
+    }
+  },
+  "regressions": {
+    "server-certificates.json": {
+      "passed": 19
+    },
+    "server-install.json": {
+      "passed": 45
+    },
+    "guard-transactions.json": {
+      "passed": 113
+    },
+    "server-online.json": {
+      "passed": 8,
+      "browser_errors": []
+    },
+    "server-polling.json": {
+      "passed": 41,
+      "browser_errors": []
+    },
+    "server-regressions.json": {
+      "passed": 143,
+      "cache_reuse": {
+        "rounds": 30,
+        "cache_bytes": 478295,
+        "query_calls": 15,
+        "sessions": 4096,
+        "readers": 8,
+        "cache_hits": 225,
+        "requests": 240
+      },
+      "summary_reuse": {
+        "summary_response_bytes": 215,
+        "full_response_bytes": 354315,
+        "query_calls": 0,
+        "sessions": 4096,
+        "writes": 0,
+        "large_snapshot_reads": 0,
+        "requests": 50
+      }
+    },
+    "server-tables/results.json": {
+      "passed": 20,
+      "browser_errors": []
+    },
+    "server-ui/Momo/results.json": {
+      "passed": 35,
+      "browser_errors": []
+    },
+    "server-ui/Nikki/results.json": {
+      "passed": 35,
+      "browser_errors": []
+    },
+    "server-ui/OpenClash/results.json": {
+      "passed": 35,
+      "browser_errors": []
+    },
+    "server-uninstall.json": {
+      "passed": 19
+    }
+  },
+  "windows": {
+    "passed": true,
+    "version": "0.9.3",
+    "commit": "4c3968ca6fa75bffb5112f940882764b93750761",
+    "tests": {
+      "crypto": {
+        "passed": 3
+      },
+      "storage": {},
+      "connections": {
+        "passed": 61
+      },
+      "profiles": {
+        "passed": 131
+      },
+      "ui": {
+        "passed": 51
+      },
+      "script_runner": {
+        "passed": 7
+      },
+      "route_recovery": {},
+      "resources": {
+        "passed": 9,
+        "events": 600000,
+        "drain_cycles": 1000,
+        "private_bytes_before": 2109440,
+        "private_bytes_after": 2109440,
+        "handles_before": 118,
+        "handles_after": 118
+      },
+      "proxy": {},
+      "dpi": {},
+      "authentication": {
+        "passed": 35,
+        "total": 35
+      },
+      "network_policy": {
+        "passed": 4
+      },
+      "tunnel": {
+        "passed": 8,
+        "total": 8
+      }
+    },
+    "boundary": "Isolated Windows Wintun/CSTP and 198.18.0.0/24 route tests; no real VPN server."
+  },
+  "cleanup": {
+    "rebuildable_workspace_files": {
+      "result": "removed",
+      "approx_mib": 12.6,
+      "targets": [
+        "artifacts/deploy-windows-20261208",
+        "artifacts/deploy-windows-final-20261208",
+        "test-results",
+        "scripts/__pycache__",
+        "tests/__pycache__"
+      ]
+    },
+    "blocked": {
+      "files": 34,
+      "bytes": 5978225,
+      "reason": "Automatic approval review: blocked by policy; no additional reason provided",
+      "manifest": "private-configs/recovery-20261208/pending-cleanup.json",
+      "retried": false
+    },
+    "old_server_release": {
+      "result": "blocked",
+      "files": 2,
+      "bytes": 16452093,
+      "reason": "Automatic approval review: blocked by policy; no further reason provided",
+      "retried": false
+    },
+    "current_task_temporary": {
+      "result": "blocked",
+      "bytes": 45319518,
+      "files": 84,
+      "reason": "Automatic approval review: blocked by policy; no further reason provided",
+      "retried": false
+    }
+  },
+  "limitations": [
+    "Android WakeLock remains unchanged; no phone power measurements",
+    "No independent external-WAN DTLS, roaming or multi-path throughput acceptance",
+    "Windows native tunnel fixtures run in an isolated CI runner, not against the physical router"
+  ],
+  "build_default": {
+    "ocserv": "1.6.1",
+    "explicit_version_override": false,
+    "publish_release": false
+  },
+  "deployment": {
+    "artifact_id": 16139500171,
+    "artifact_sha256": "sha256:b43ecd0502f6684307d1a3f1317452738478ab5a05c7747249c2e8b9ec158e40",
+    "bundle_sha256": "769caf843b5d3c0f2e53a6faa54d3bc9ea398b3f0bda00931aab94b41baadd35",
+    "commit": "3156ff6779041a72674cb4e6935ef550bfc33f4d",
+    "verified_package_files": 29,
+    "verified_runtime_files": 73,
+    "installed_versions": {
+      "ocserv": "1.6.1-r2",
+      "ui": "0.15.1-r1"
+    },
+    "config_and_certificate_hashes_preserved": true,
+    "proxy_runtime": {
+      "name": "openclash",
+      "ready": true
+    }
+  },
+  "router": {
+    "runtime": {
+      "passed": 4,
+      "checks": [
+        "native UCI cursor renders and real ocserv validates the current configuration",
+        "nixio execv uses explicit paths and preserves command status",
+        "the real process runner enforces deadlines",
+        "atomic writes, empty files, permissions, read limits and directory sync use native nixio"
+      ]
+    },
+    "api": {
+      "passed": 16,
+      "checks": [
+        "installed versions, certificate readiness and API contract",
+        "API version, stale revision and CSRF rejection",
+        "settings impact plan and background operation receipt, completion and duplicate suppression",
+        "create account without exposing password or hash",
+        "unchanged account is a no-op; duplicate account is rejected",
+        "disable, enable, rename, group and password changes",
+        "stop, start, restart and boot enable/disable",
+        "unchanged settings avoid writes; invalid port and JSON null are rejected",
+        "listener, UDP and client limits apply and restore with service restart",
+        "MPTCP applies and restores independently of UDP with kernel capability reporting",
+        "DNS, split routing and route deduplication",
+        "missing certificate rejects candidate and preserves running service",
+        "all five client targets, trust modes, public CA and idempotent certificate initialization",
+        "saved export settings and removed split-DNS field rejection",
+        "20 consecutive status requests return a running service",
+        "owned test accounts removed; original settings and service state restored"
+      ],
+      "errors": [],
+      "boundary": "Real LuCI HTTP API and installed router services; no browser automation or VPN client traffic.",
+      "status_latency_ms": {
+        "median": 183.985,
+        "max": 216.49,
+        "samples": [
+          167.66,
+          193.93,
+          191.33,
+          197.37,
+          216.49,
+          189.6,
+          186.4,
+          185,
+          188.63,
+          167.04,
+          188.67,
+          179.33,
+          178.78,
+          166.19,
+          169.8,
+          180.13,
+          181.9,
+          176.8,
+          182.97,
+          189.49
+        ]
+      }
+    },
+    "transport": {
+      "boundary": "Real N1 namespace clients with stock OpenConnect 9.12; no external WAN/mobile/multiple-path performance claim",
+      "checks": [
+        "MPTCP-capable TCP handshake on the actual ocserv listener; default restored",
+        "direct account: DNS/pool, DTLS, fresh reconnect, TLS-only, management isolation and disabled-account rejection",
+        "proxy account: DNS/pool, DTLS, fresh reconnect, TLS-only, management isolation and disabled-account rejection",
+        "Original settings/accounts retained; temporary users and network objects removed"
+      ],
+      "results": [
+        {
+          "mode": "direct",
+          "cycle": 1,
+          "transport": "DTLS",
+          "address": "10.77.0.55",
+          "dns": "192.168.18.18",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "direct",
+          "cycle": 2,
+          "transport": "DTLS",
+          "address": "10.77.0.55",
+          "dns": "192.168.18.18",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "direct",
+          "cycle": 3,
+          "transport": "TLS",
+          "address": "10.77.0.55",
+          "dns": "192.168.18.18",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "proxy",
+          "cycle": 1,
+          "transport": "DTLS",
+          "address": "10.78.0.142",
+          "dns": "192.168.19.254",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            },
+            {
+              "host": "www.google.com",
+              "status": "200",
+              "resolved": "198.18.0.244"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "proxy",
+          "cycle": 2,
+          "transport": "DTLS",
+          "address": "10.78.0.142",
+          "dns": "192.168.19.254",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            },
+            {
+              "host": "www.google.com",
+              "status": "200",
+              "resolved": "198.18.0.244"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        },
+        {
+          "mode": "proxy",
+          "cycle": 3,
+          "transport": "TLS",
+          "address": "10.78.0.142",
+          "dns": "192.168.19.254",
+          "https": [
+            {
+              "host": "www.baidu.com",
+              "status": "200",
+              "resolved": "180.101.49.44"
+            },
+            {
+              "host": "www.google.com",
+              "status": "200",
+              "resolved": "198.18.0.244"
+            }
+          ],
+          "management_ports_denied": [
+            22,
+            80,
+            443,
+            7890,
+            9090
+          ]
+        }
+      ],
+      "errors": [],
+      "mptcp": {
+        "curl_exit": 0,
+        "http_status": "200",
+        "counter_delta": {
+          "MPCapableSYNRX": 1,
+          "MPCapableSYNTX": 1,
+          "MPCapableSYNACKRX": 1,
+          "MPCapableACKRX": 1
+        }
+      },
+      "test_namespaces": [
+        "lv9a8755d",
+        "lv9a8755p"
+      ],
+      "passed": 4
+    },
+    "final": {
+      "version": "1.6.1",
+      "ui_version": "0.15.1-r1",
+      "users": 1,
+      "online": 0,
+      "running": true,
+      "autostart": true,
+      "guard": "disabled",
+      "protected_hashes_equal": {
+        "/etc/config/ocserv": true,
+        "/etc/config/network": true,
+        "/etc/config/firewall": true,
+        "/etc/config/openclash": true,
+        "/etc/ocserv/server-cert.pem": true,
+        "/etc/ocserv/server-key.pem": true
+      },
+      "test_packages_removed": true,
+      "test_network_objects_removed": true,
+      "upload_removed_kib": 16200,
+      "resources": "PID:8911\nName:\tocserv-main\nVmRSS:\t    3852 kB\nThreads:\t1\n13\nPID:8925\nName:\tocserv-sm\nVmRSS:\t    2820 kB\nThreads:\t1\n7\nFilesystem           1K-blocks      Used Available Use% Mounted on\n/dev/mmcblk2p2         2097152    687720   1200872  36% /\ntmpfs                   918260     15512    902748   2% /tmp\n"
+    },
+    "browser": {
+      "version": "管理页 0.15.1-r1 · ocserv 1.6.1",
+      "fields": [
+        {
+          "label": "服务端口（TCP）",
+          "value": "10443"
+        },
+        {
+          "label": "DNS 服务器",
+          "value": "192.168.19.254"
+        },
+        {
+          "label": "代理网关 DNS",
+          "value": ""
+        },
+        {
+          "label": "直连账号 DNS",
+          "value": "192.168.18.18"
+        },
+        {
+          "label": "启用 MPTCP 监听"
+        },
+        {
+          "label": "启用 UDP 加速（推荐）"
+        },
+        {
+          "label": "UDP 端口",
+          "value": ""
+        }
+      ],
+      "saveEnabled": true,
+      "overflow": false,
+      "flags": [
+        {
+          "label": "启用 MPTCP 监听",
+          "checked": false
+        },
+        {
+          "label": "启用 UDP 加速（推荐）",
+          "checked": true
+        }
+      ]
+    },
+    "installation": {
+      "dependency_upgrade": {
+        "zlib": {
+          "from": "1.3.1-r1",
+          "to": "1.3.2-r2"
+        }
+      },
+      "unrelated_package_observed": "python3-codecs-3.13.18-r1 appeared during the test window but was absent from installer transactions; retained",
+      "unused_default": {
+        "unused_package_default_removed": true,
+        "bytes": 308
+      }
+    }
+  }
+}
