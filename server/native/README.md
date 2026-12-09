@@ -10,6 +10,8 @@
 - network_config.c：防火墙 section 所有权与流量卸载原值恢复；保留外部修改。
 - proxy_config.c：OpenClash/Nikki/Momo 的 ACL、DNS、模板和 section 顺序。恢复字段采用非空编码，避免 libuci 删除空字符串选项后丢失原值。
 - occtl.c：逐条消费在线会话，限制单条记录和整体命令输出，不保留完整原始响应。
+- session_store.c：会话所有权、共享绑定索引、脏标记恢复和容量限制；正常连接/断开不扫描全部会话。撤销网络授权成功后才删除所有权。
+- route_policy.c、route_runtime.c：保留表/优先级冲突检查、逐条操作自身路由、先关闭会话授权再调整路由。故障注入验证部分添加失败后的恢复，以及检测到外部路由时停止清理。
 
 Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 

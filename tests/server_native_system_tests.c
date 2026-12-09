@@ -3,6 +3,8 @@
 #include "journal.h"
 #include "config.h"
 #include "occtl.h"
+#include "session_store.h"
+#include "route_runtime.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -133,9 +135,111 @@ static void test_config(void) {
     CHECK(config_delete(&again,"ocserv","new_user",NULL,&error)); CHECK(config_delete(&again,"ocserv","new_user",NULL,&error));
     config_close(&again); config_close(&config); file_free(&exported);
 }
+typedef struct { unsigned calls,bindings; bool fail; } Revoke;
+static bool revoke_bindings(J *rows,void *context,Error *error) {
+    Revoke *state=context; state->calls++; state->bindings+=(unsigned)json_object_array_length(rows);
+    return !state->fail || fail(error,"fixture_revoke_failed");
+}
+static void session_fixture(const char *root,const char *name,const char *content) {
+    Error error={0}; Text path={0}; text_format(&path,"%s/%s",root,name);
+    if(content) CHECK(file_write(path.data,content,strlen(content),512,&error)); else CHECK(file_remove(path.data,true,&error));
+    text_free(&path);
+}
+static void test_sessions(void) {
+    Error error={0}; Text root={0}; text_format(&root,"%s/access",workspace); SessionStore store={0}; Revoke revoke={0};
+    CHECK(sessions_open(&store,root.data,&error) && store.count==0);
+    J *first=json_tokener_parse("{\"id\":\"1\",\"name\":\"alice\",\"index\":\"9\",\"address\":\"10.77.0.2\",\"mode\":\"direct\"}"),*second=clone(first);
+    put_string(second,"id","2"); put_string(second,"name","bob");
+    CHECK(sessions_add(&store,first,&error)); CHECK(sessions_add(&store,second,&error)); CHECK(store.count==2);
+    CHECK(!sessions_add(&store,first,&error) && str_eq(error.code,"access_state_invalid")); error.code=NULL;
+    J *all=sessions_all(&store,&error); CHECK(all && json_object_array_length(all)==2); json_object_put(all);
+    J *selected=json_object_new_array(); json_object_array_add(selected,json_object_get(first));
+    CHECK(sessions_remove(&store,selected,revoke_bindings,&revoke,&error)); CHECK(revoke.calls==1 && revoke.bindings==0 && store.count==1); json_object_put(selected);
+    CHECK(!sessions_get(&store,"1",&error) && !error.code);
+    J *actual=sessions_get(&store,"2",&error); CHECK(actual && json_object_equal(actual,second)); json_object_put(actual);
+    selected=json_object_new_array(); json_object_array_add(selected,json_object_get(second)); revoke.fail=true;
+    CHECK(!sessions_remove(&store,selected,revoke_bindings,&revoke,&error) && str_eq(error.code,"fixture_revoke_failed")); error.code=NULL;
+    CHECK(store.count==1); actual=sessions_get(&store,"2",&error); CHECK(actual); json_object_put(actual);
+    /* Interrupted metadata update: rebuild owner index and remove an orphan,
+     * without ever invoking the network revoker or an authorization callback. */
+    session_fixture(root.data,"owners-dirty","1\n"); session_fixture(root.data,"session-count","0\n");
+    session_fixture(root.data,"binding-direct-9-10.77.0.2.owners",NULL);
+    session_fixture(root.data,"binding-direct-9-10.77.0.3.owners","99\n"); session_fixture(root.data,"notes","preserve\n");
+    CHECK(sessions_open(&store,root.data,&error) && store.count==1 && revoke.calls==2);
+    Text path={0}; text_format(&path,"%s/binding-direct-9-10.77.0.3.owners",root.data); File orphan={0};
+    CHECK(file_read(path.data,128,&orphan,&error) && !orphan.exists); text_free(&path); file_free(&orphan);
+    revoke.fail=false; CHECK(sessions_remove(&store,selected,revoke_bindings,&revoke,&error)); CHECK(store.count==0 && revoke.calls==3 && revoke.bindings==2); json_object_put(selected);
+    put_string(first,"id","../invalid"); CHECK(!sessions_add(&store,first,&error) && str_eq(error.code,"access_state_invalid")); error.code=NULL; put_string(first,"id","1");
+    session_fixture(root.data,"session-count","8192\n"); CHECK(sessions_open(&store,root.data,&error) && store.count==SESSION_LIMIT);
+    CHECK(!sessions_add(&store,first,&error) && str_eq(error.code,"access_state_invalid")); error.code=NULL;
+    CHECK(sessions_clear(&store,&error) && store.count==0); CHECK(sessions_add(&store,first,&error));
+    session_fixture(root.data,"1.session","malformed\n"); session_fixture(root.data,"owners-dirty","1\n");
+    CHECK(!sessions_open(&store,root.data,&error) && str_eq(error.code,"access_state_invalid")); error.code=NULL;
+    CHECK(sessions_clear(&store,&error)); session_fixture(root.data,"session-count",NULL); session_fixture(root.data,"notes",NULL);
+    CHECK(rmdir(root.data)==0); text_free(&root); json_object_put(first); json_object_put(second);
+}
+typedef struct { J *rules,*routes; const char *path; unsigned gates,mutations,fail_at; } RouteFixture;
+static bool route_gate(void *context,Error *error) { (void)error; RouteFixture *fixture=context; fixture->gates++; return true; }
+static int route_execute(const char *const args[],unsigned timeout,Text *output,void *context) {
+    RouteFixture *f=context; CHECK(!strcmp(args[0],"/sbin/ip") && timeout>0);
+    if(!strcmp(args[1],"-N")) {
+        CHECK(!strcmp(args[2],"-j") && !strcmp(args[3],"-4") && !strcmp(args[5],"show"));
+        if(!strcmp(args[4],"rule")) { text_add(output,json_object_to_json_string_ext(f->rules,JSON_C_TO_STRING_PLAIN)); return 0; }
+        CHECK(!strcmp(args[4],"route") && !strcmp(args[6],"table")); J *rows=json_object_new_array();
+        for(size_t i=0;i<json_object_array_length(f->routes);i++) {
+            J *row=json_object_array_get_idx(f->routes,i);
+            if(!strcmp(args[7],"all") || atoi(args[7])==json_object_get_int(member(row,"table"))) json_object_array_add(rows,clone(row));
+        }
+        /* Exercise the real iproute2 missing-table fallback path. */
+        if(strcmp(args[7],"all") && !json_object_array_length(rows)) { json_object_put(rows); text_add(output,"Dump terminated\n"); return 1; }
+        text_add(output,json_object_to_json_string_ext(rows,JSON_C_TO_STRING_PLAIN)); json_object_put(rows); return 0;
+    }
+    CHECK(!strcmp(args[1],"-4") && (!strcmp(args[3],"add") || !strcmp(args[3],"del")) && f->gates>0);
+    f->mutations++; if(f->fail_at==f->mutations) return 1;
+    Error error={0}; File durable={0}; CHECK(file_read(f->path,4096,&durable,&error) && durable.exists); file_free(&durable);
+    bool is_rule=!strcmp(args[2],"rule"); J *row=json_object_new_object(); size_t pos=4;
+    if(!is_rule) { CHECK(!strcmp(args[2],"route")); if(!strcmp(args[pos],"unreachable")) put_string(row,"type",args[pos++]); put_string(row,"dst",args[pos++]); }
+    while(args[pos]) {
+        const char *key=args[pos++],*value=args[pos++]; CHECK(value);
+        if(!strcmp(key,"priority") || !strcmp(key,"table") || !strcmp(key,"metric")) put_int(row,key,atoi(value));
+        else if(!strcmp(key,"from")) put_string(row,"src",value);
+        else if(!strcmp(key,"to")) put_string(row,"dst",value);
+        else if(!strcmp(key,"via")) put_string(row,"gateway",value);
+        else if(!strcmp(key,"dev")) put_string(row,"dev",value);
+        else if(!strcmp(key,"src")) put_string(row,"prefsrc",value);
+        else CHECK(false);
+    }
+    J *rows=is_rule ? f->rules : f->routes; char *key=route_key(row,is_rule); size_t match=json_object_array_length(rows);
+    for(size_t i=0;i<json_object_array_length(rows);i++) { char *actual=route_key(json_object_array_get_idx(rows,i),is_rule); bool equal=!strcmp(key,actual); free(actual); if(equal) { match=i; break; } }
+    free(key); bool add=!strcmp(args[3],"add"),exists=match<json_object_array_length(rows);
+    if(add==exists) { json_object_put(row); return 1; }
+    if(add) json_object_array_add(rows,row); else { json_object_put(row); json_object_array_del_idx(rows,match,1); }
+    return 0;
+}
+static void test_route_runtime(void) {
+    Error error={0}; Text path={0}; text_format(&path,"%s/routes.json",workspace);
+    RouteFixture f={.path=path.data,.rules=json_tokener_parse("[{\"priority\":0,\"src\":\"all\",\"table\":255},{\"priority\":32766,\"src\":\"all\",\"table\":254}]"),.routes=json_object_new_array()};
+    RouteRuntime runtime={.state_path=path.data,.execute=route_execute,.gate=route_gate,.context=&f};
+    J *s=settings_defaults(); put_string(s,"account_policy","1"); put_string(s,"home_network","192.168.19.0/24"); put_string(s,"direct_gateway","192.168.19.1"); put_string(s,"direct_dns","192.168.19.1");
+    CHECK(routes_apply(&runtime,s,"br-lan","192.168.19.254",&error)); CHECK(f.gates==1 && f.mutations==6);
+    CHECK(routes_apply(&runtime,s,"br-lan","192.168.19.254",&error)); CHECK(f.gates==1 && f.mutations==6);
+    put_string(s,"direct_gateway","192.168.19.2"); CHECK(routes_apply(&runtime,s,"br-lan","192.168.19.254",&error)); CHECK(f.gates==2 && f.mutations==18);
+    put_string(s,"proxy_mode","gateway"); put_string(s,"proxy_gateway","192.168.19.3"); put_string(s,"proxy_dns","192.168.19.3"); f.fail_at=f.mutations+8;
+    CHECK(!routes_apply(&runtime,s,"br-lan","192.168.19.254",&error) && str_eq(error.code,"access_apply_failed")); error.code=NULL;
+    CHECK(json_object_array_length(f.rules)==2 && json_object_array_length(f.routes)==1);
+    f.fail_at=0; CHECK(routes_apply(&runtime,s,"br-lan","192.168.19.254",&error)); CHECK(json_object_array_length(f.rules)==6 && json_object_array_length(f.routes)==6);
+    /* An external route prevents all cleanup, including otherwise owned rows. */
+    J *foreign=json_tokener_parse("{\"dst\":\"192.168.88.0/24\",\"table\":177,\"dev\":\"other\"}"); json_object_array_add(f.routes,foreign); unsigned writes=f.mutations;
+    CHECK(!routes_clear(&runtime,&error) && str_eq(error.code,"access_route_conflict") && f.mutations==writes); error.code=NULL; json_object_array_del_idx(f.routes,6,1);
+    CHECK(routes_clear(&runtime,&error)); CHECK(json_object_array_length(f.rules)==2 && json_object_array_length(f.routes)==0);
+    File absent={0}; CHECK(file_read(path.data,4096,&absent,&error) && !absent.exists); file_free(&absent);
+    json_object_array_add(f.rules,json_tokener_parse("{\"priority\":100,\"src\":\"all\",\"table\":81}")); writes=f.mutations; unsigned gates=f.gates;
+    CHECK(!routes_apply(&runtime,s,"br-lan","192.168.19.254",&error) && str_eq(error.code,"access_route_conflict")); CHECK(f.mutations==writes && f.gates==gates);
+    json_object_put(s); json_object_put(f.rules); json_object_put(f.routes); text_free(&path);
+}
 int main(int argc,char **argv) {
     if(argc==3 && !strcmp(argv[1],"--helper")) return helper(argv[2]);
     snprintf(workspace,sizeof(workspace),"/tmp/lansyra-native-XXXXXX"); CHECK(mkdtemp(workspace)!=NULL);
-    test_json(); test_stream(); test_storage(); test_journal(); test_lock(); test_commands(argv[0]); test_config();
+    test_json(); test_stream(); test_storage(); test_journal(); test_lock(); test_commands(argv[0]); test_config(); test_sessions(); test_route_runtime();
     CHECK(rmdir(workspace)==0); printf("native system: %u checks passed\n",checks); return 0;
 }
