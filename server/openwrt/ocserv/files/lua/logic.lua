@@ -167,7 +167,7 @@ end
 function M.password_hash(value)
     return M.text(value,512) and value:match("^%$[A-Za-z0-9]+%$[^:%s]+%$[./A-Za-z0-9]+$")~=nil
 end
-function M.user_group(value) return value and value~="" and value or "*" end
+function M.user_group(value) if value==nil or value=="" then return "*" end return value end
 function M.user_status(u)
     local password=type(u.password)=="string" and u.password or ""
     local group=M.user_group(u.group)
@@ -222,7 +222,8 @@ function M.change_user(users, request, hash_password)
         M.require(type(request.enabled) == "boolean", "bad_request")
         local mode=access.mode(request.access or (target and target.access))
         for _,u in ipairs(copy) do M.require(u == target or u.name ~= request.name, "duplicate_user") end
-        local password = request.password or ""
+        local password = request.password
+        if password==nil then password="" end
         M.require(type(password) == "string", "invalid_password")
         M.require(target or password ~= "", "password_required")
         if password ~= "" then M.require(M.password(password), "invalid_password") end
