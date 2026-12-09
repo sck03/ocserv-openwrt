@@ -41,6 +41,8 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
+  native-server:
+    uses: ./.github/workflows/native-server.yml
   validate:
     name: 服务端与构建参数回归
     runs-on: ubuntu-26.04
@@ -157,7 +159,7 @@ jobs:
 
   server:
     name: OpenWrt 25.12 / ${{ matrix.target }} / APK
-    needs: validate
+    needs: [validate, native-server]
     if: ${{ !inputs.validate_only }}
     runs-on: ubuntu-26.04
     timeout-minutes: 120

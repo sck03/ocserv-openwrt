@@ -44,9 +44,12 @@ static int helper(const char *name) {
     return 3;
 }
 static void test_json(void) {
-    const char *invalid[]={"{\"x\":1,\"x\":2}","{\"x\":1,\"\\u0078\":2}","{\"x\\u0000y\":1}","{\"a\":[null]}","{\"a\":NaN}","{\"a\":Infinity}","{\"a\":1}garbage","{\"a\":\"\\u0000\"}","[1,]","{\"x\":1,}"};
+    const char *invalid[]={"{\"x\":1,\"x\":2}","{\"x\":1,\"\\u0078\":2}","{\"x\\u0000y\":1}","{\"a\":[null]}","{\"a\":NaN}","{\"a\":Infinity}","{\"a\":1}garbage","{\"a\":\"\\u0000\"}","[1,]","{\"x\":1,}",
+        "01","-01","+1",".1","1.","1e","1e+","--1","1x","truex","True","FALSE","nullx","1e9999","-1e9999","/*comment*/{}","{\"x\":/*comment*/1}",
+        "\"\\v\"","\"\\x41\"","\"\\uD800\"","\"\\uDC00\"","\"\\uD800\\u0041\"","\"\xc0\xaf\"","\"\xe0\x80\xaf\"","\"\xed\xa0\x80\"","\"\xf4\x90\x80\x80\"","\"\x80\""};
     for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) { Error error={0}; J *j=parse_json(invalid[i],strlen(invalid[i]),false,&error); CHECK(!j && error.code); }
-    const char *valid[]={"{}","[]","true","false","123","\"test\"","{\"x\":1,\"a\":{\"x\":2}}","[\"null\",{\"ключ\":3}]"};
+    const char *valid[]={"{}","[]","true","false","123","\"test\"","{\"x\":1,\"a\":{\"x\":2}}","[\"null\",{\"ключ\":3}]",
+        "\"中文\"","{\"中文\":\"\\uD83D\\uDE00\"}","\"\xf0\x9f\x98\x80\"","-0","-12.3e+4","1E-20","0.0"};
     for(size_t i=0;i<sizeof(valid)/sizeof(valid[0]);i++) {
         Error error={0}; J *j=parse_json(valid[i],strlen(valid[i]),false,&error);
         if(!j || error.code) fprintf(stderr,"valid JSON case %zu (%s), json-c %s: %s\n",i,valid[i],json_c_version(),error.code ? error.code : "no result");

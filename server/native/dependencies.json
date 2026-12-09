@@ -1,0 +1,29 @@
+{
+  "verified_on": "2026-12-09",
+  "openwrt": "25.12.6",
+  "json-c": {
+    "minimum": "0.18",
+    "version": "0.19",
+    "repository": "https://github.com/json-c/json-c.git",
+    "tag": "json-c-0.19-20260627",
+    "commit": "aa716cd8d663c976b99b0f30f102ee1d8ef63146",
+    "linkage": "sdk-shared",
+    "baseline": {
+      "version": "0.18",
+      "tag": "json-c-0.18-20240915",
+      "commit": "41a55cfcedb54d9c1874f2f0eb07b504091d7e37"
+    }
+  },
+  "libubox": {
+    "repository": "https://github.com/openwrt/libubox.git",
+    "commit": "7dd127841e82eb1cfb61185da37dde7b9bd9ba6d"
+  },
+  "uci": {
+    "repository": "https://github.com/openwrt/uci.git",
+    "commit": "66127cd76c5d0bd46d5a90302cc6110f53a4e2f8"
+  },
+  "ubus": {
+    "repository": "https://github.com/openwrt/ubus.git",
+    "commit": "24864e7840b3a02a9ef76284a373f6b2f00b8a9b"
+  }
+}

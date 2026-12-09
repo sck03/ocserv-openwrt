@@ -6,9 +6,14 @@
 - system.h、storage.c、lease.c、process.c：有界 IO、持久原子替换、POSIX 记录锁、单调时钟超时与进程组清理。
 - journal.c：写入前记录恢复信息、所有文件预检、外部修改冲突检查、服务恢复完成前保留日志。
 - config.c：直接使用 libuci，将读取的配置导入私有内存上下文，导出候选内容。不会调用 uci commit 修改系统配置。
+- snapshot.c：将修订号、导入的配置和原始文件绑定到同一快照，拒绝读取过程中的外部修改。
+- network_config.c：防火墙 section 所有权与流量卸载原值恢复；保留外部修改。
+- proxy_config.c：OpenClash/Nikki/Momo 的 ACL、DNS、模板和 section 顺序。恢复字段采用非空编码，避免 libuci 删除空字符串选项后丢失原值。
 - occtl.c：逐条消费在线会话，限制单条记录和整体命令输出，不保留完整原始响应。
 
-Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本将固定提交的 libubox/libuci 构建到 build/，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX 系统测试及迁移期间的 Lua/C 契约对照。生产交叉编译必须使用目标 OpenWrt SDK 的库。
+Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
+
+依赖核查日期为 2026-12-09。按项目要求，json-c 的最低版本为 0.18；CI 同时验证 SDK 配套的正式版 0.18 和上游正式稳定版 0.19，不使用开发分支。0.18 的 STRICT 模式在 signed-char 平台误判非 ASCII 字节，因此项目入口先独立验证完整 JSON 语法、Unicode、重复键，再交给 json-c 解码；不会为了处理中文而放开注释、非法转义或非标准数字。生产包可以继续链接 SDK 的系统 json-c，无需单独替换系统库。libuci/libubox/libubus 使用稳定 SDK 对应的提交和 ABI，不追踪主分支。dependencies.json 是原生验证锁定文件，不能据此声称当前 Lua 生产包已经完成迁移。可以给测试脚本传入 0.18 或 0.19 选择依赖版本。
 
 JSON 入口拒绝重复键（含转义后同名键）、超深嵌套、空字符键、无效 UTF-8；业务与恢复记录还拒绝 null。所有返回的 J 指针默认归调用者所有，member() 返回借用引用。
 
