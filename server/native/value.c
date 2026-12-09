@@ -58,6 +58,8 @@ static J *scan_string(JsonScan *s) {
             struct json_tokener *t=json_tokener_new_ex(2); if(!t) return NULL;
             json_tokener_set_flags(t,JSON_TOKENER_STRICT|JSON_TOKENER_VALIDATE_UTF8);
             J *key=json_tokener_parse_ex(t,s->text+start,(int)count);
+            if(json_tokener_get_error(t)==json_tokener_continue)
+                key=json_tokener_parse_ex(t,"",1);
             bool ok=json_tokener_get_error(t)==json_tokener_success; json_tokener_free(t);
             if(!ok) { json_object_put(key); return NULL; }
             return key;

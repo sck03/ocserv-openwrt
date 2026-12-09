@@ -47,7 +47,11 @@ static void test_json(void) {
     const char *invalid[]={"{\"x\":1,\"x\":2}","{\"x\":1,\"\\u0078\":2}","{\"x\\u0000y\":1}","{\"a\":[null]}","{\"a\":NaN}","{\"a\":Infinity}","{\"a\":1}garbage","{\"a\":\"\\u0000\"}","[1,]","{\"x\":1,}"};
     for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) { Error error={0}; J *j=parse_json(invalid[i],strlen(invalid[i]),false,&error); CHECK(!j && error.code); }
     const char *valid[]={"{}","[]","true","false","123","\"test\"","{\"x\":1,\"a\":{\"x\":2}}","[\"null\",{\"ключ\":3}]"};
-    for(size_t i=0;i<sizeof(valid)/sizeof(valid[0]);i++) { Error error={0}; J *j=parse_json(valid[i],strlen(valid[i]),false,&error); CHECK(j && !error.code); json_object_put(j); }
+    for(size_t i=0;i<sizeof(valid)/sizeof(valid[0]);i++) {
+        Error error={0}; J *j=parse_json(valid[i],strlen(valid[i]),false,&error);
+        if(!j || error.code) fprintf(stderr,"valid JSON case %zu (%s), json-c %s: %s\n",i,valid[i],json_c_version(),error.code ? error.code : "no result");
+        CHECK(j && !error.code); json_object_put(j);
+    }
 }
 static void test_storage(void) {
     Error error={0}; File value={0}; char *path=resolve("first",workspace);
