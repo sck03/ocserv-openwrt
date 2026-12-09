@@ -436,6 +436,16 @@ class TunnelRunner(
 
         override fun onStatsUpdate(stats: LibOpenConnect.VPNStats?) {
             stats ?: return
+            val lib = session ?: return
+            if (disconnectRequested.get() || connectionFailure != null) return
+            // DTLS negotiates and can fall back after initial tunnel setup.
+            // Read on the native callback thread, using the existing demand-driven sampler.
+            VpnBus.updateInfo { info -> info.withTransport(
+                runCatching { lib.getCSTPCipher() }.getOrNull(),
+                runCatching { lib.getDTLSCipher() }.getOrNull(),
+                runCatching { lib.getCSTPCompression() }.getOrNull(),
+                runCatching { lib.getDTLSCompression() }.getOrNull(),
+            ) }
             VpnBus.updateStats(
                 rxBytes   = stats.rxBytes,
                 txBytes   = stats.txBytes,

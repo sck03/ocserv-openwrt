@@ -6,6 +6,7 @@
 namespace lansyra {
 struct ProfileDraft {
     std::string name, server, username, ca;
+    ProfileEditIntent intent{};
 };
 std::optional<ProfileDraft> edit_profile(GtkWindow *owner, NMConnection *existing,
                                          const ImportedProfile *imported);

@@ -30,9 +30,12 @@ class RuntimeTests(unittest.TestCase):
             request = lua.table_from(dict(action="save_user", id="broken", name=name, group="*", enabled=True))
             ok, _ = lua.eval("function(fn, rows, request) return pcall(fn, rows, request) end")(logic.change_user, users, request)
             self.assertFalse(ok)
-        users = lua.table_from([lua.table_from(dict(name="employee", group="bad:group", password=hashed))])
-        ok, _ = lua.eval("function(fn, rows) return pcall(fn, rows) end")(logic.passwd, users)
-        self.assertFalse(ok)
+        users = lua.table_from([
+            lua.table_from(dict(name="employee", group="bad:group", password=hashed)),
+            lua.table_from(dict(name="valid", group="*", password=hashed))])
+        self.assertEqual(logic.passwd(users), "employee:*:!\nvalid:*:" + hashed + "\n")
+        self.assertTrue(logic.public_users(users)[1].invalid_group)
+        self.assertFalse(logic.public_users(users)[1].enabled)
 
     @unittest.skipUnless(shutil.which("sh"), "sh is required for the startup boundary")
     def test_renderer_failure_stops_startup_before_runtime_or_procd_changes(self):

@@ -13,7 +13,7 @@ lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
 lua.execute('package.preload[...] = assert(loadstring(select(2,...)))',
             "ocserv.proxy_registry", (ROOT / "server/openwrt/ocserv/files/lua/proxy_registry.lua").read_text(encoding="utf-8"))
 lua.execute('''
-permissions={ocserv=true}; payload={action="settings",api_version=8}; raw="fixture"; calls=0
+permissions={ocserv=true}; payload={action="settings",api_version=9}; raw="fixture"; calls=0
 package.loaded["luci.dispatcher"]={context={authsession="fixture"}}
 package.loaded["luci.util"]={ubus=function(_,_,request)return {access=permissions[request.object]==true}end}
 package.loaded["luci.http"]={
@@ -62,4 +62,17 @@ backend.export=function()error("sensitive raw failure")end
 package.loaded["luci.controller.ocserv_easy"].download()
 assert(reply.error=="internal_error")
 """)
-print(json.dumps({"passed": 20, "boundary": "Actual LuCI controller; simulated session ACL and backend"}))
+lua.execute('''
+package.loaded["luci.model.ocserv_easy.backend"]=nil
+package.preload["luci.model.ocserv_easy.backend"]=function()error("read loaded write backend")end
+local reads=0
+local function projection()reads=reads+1;return {}end
+package.loaded["luci.model.ocserv_easy.state_reader"]={data=projection,client_status=projection,status=projection,summary=projection}
+package.loaded["luci.model.ocserv_easy.guard"]={status=function()return {}end}
+local controller=package.loaded["luci.controller.ocserv_easy"]
+for _,name in ipairs({"data","client_status","online","status"}) do
+    controller[name]();assert(reply.ok and not package.loaded["luci.model.ocserv_easy.backend"])
+end
+assert(reads==4)
+''')
+print(json.dumps({"passed": 25, "boundary": "Actual LuCI controller; simulated session ACL and backend"}))

@@ -22,6 +22,7 @@
     request = api.request,
     readSlot = api.readSlot;
   var operations = window.OcservEasyOperations(request, options);
+  var drafts = window.OcservEasyDrafts();
   var messages = window.OcservEasyMessages(t),
     errors = messages.errors,
     effects = messages.effects;
@@ -94,8 +95,11 @@
       return [node, old];
     });
     try {
-      payload.revision = state.revision;
+      if (!payload.revision) payload.revision = state.revision;
       var result = payload.action === "resume_operation" ? await operations.resume() : await operations.mutate(payload);
+      if (payload.action === "settings") drafts.clear("settings");
+      if (payload.action === "client_profile") drafts.clear("export");
+      updateEditState();
       try {
         if (!(await load(preserveDialog))) return;
       } catch (_) {
@@ -204,9 +208,9 @@
   }
   var editUser = window.OcservEasyAccounts({ t, element, field, showModal, complete, getSettings: function () { return state.settings; } });
   var accountViews = window.OcservEasyAccountViews({ t, element, array, accountButton, mutationButton, confirm, editUser, openSettings: function () { selectTab("settings"); } });
-  var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, isBusy: function () { return busy; }, errors, confirm, readSlot, notice, errorText });
+  var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, isBusy: function () { return busy; }, errors, confirm, readSlot, notice, errorText, drafts });
   var renderGuard = window.OcservEasyGuard({ t, element, array, errors, showReader, button, mutationButton, complete, notice, errorText, confirm, writable });
-  var renderExport = window.OcservEasyExport({ t, element, field, options, isBusy: function () { return busy; }, mutationButton, button, complete, notice, errorText });
+  var renderExport = window.OcservEasyExport({ t, element, field, options, isBusy: function () { return busy; }, mutationButton, button, complete, notice, errorText, drafts });
   function renderStatus() {
     var label = state.running
       ? t("停止服务", "Stop service")
@@ -244,9 +248,7 @@
     });
   }
   function renderTab() {
-    formEdited = false;
-    var indicator = root.querySelector(".easy-edit-state");
-    if (indicator) indicator.hidden = true;
+    updateEditState();
     accountViews.clear();
     content.replaceChildren();
     if (activeTab === "users") accountViews.render(state, content);
@@ -414,14 +416,22 @@
     loadGeneration = 0,
     formEdited = false,
     backgroundRefresh = false;
-  function edited(event) {
-    loadRead.cancel();
-    if (!modal && event.target.closest("form")) formEdited = true;
+  function updateEditState() {
+    formEdited = drafts.hasChanges();
     var indicator = root.querySelector(".easy-edit-state");
     if (indicator) indicator.hidden = !formEdited;
   }
+  function edited() {
+    loadRead.cancel();
+    updateEditState();
+  }
   root.addEventListener("input", edited);
   root.addEventListener("change", edited);
+  window.addEventListener("beforeunload", function (event) {
+    if (!drafts.hasChanges()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
       statusRead.cancel();
@@ -435,7 +445,7 @@
     statusRead.cancel();
     onlineRead.cancel();
     return loadRead.run(function (data) {
-      if (data.api_version !== 8 || !data.permissions) throw { code: "interface_mismatch" };
+      if (data.api_version !== 9 || !data.permissions) throw { code: "interface_mismatch" };
       backgroundRefresh = false;
       state = data;
       onlineLoadedVersion = null;
@@ -458,6 +468,15 @@
     }
   }
   function reload() {
+    if (drafts.hasChanges()) {
+      showModal(t("放弃未保存的更改？", "Discard unsaved changes?"),
+        [element("p", {text: t("刷新将放弃服务设置和客户端配置中的未保存更改。", "Refreshing discards unsaved service settings and client profile changes.")})],
+        function () {
+          drafts.clear(); updateEditState(); closeModal();
+          refresh().catch(function (error) { notice(errorText(error), true); });
+        }, t("放弃并刷新", "Discard and refresh"));
+      return;
+    }
     return refresh().catch(function (error) { notice(errorText(error), true); });
   }
   async function refreshOnline(retry) {
@@ -579,7 +598,7 @@
         if (activeTab === "guard") renderTab();
       }
       // Preserve both unsaved fields and their revision. Refresh once the
-      // form is left, explicitly refreshed, or successfully submitted.
+      // drafts are explicitly discarded or successfully submitted.
       if (backgroundRefresh && !formEdited && !modal) await load();
     } catch (_) {
       /* Explicit refresh shows errors; background polling never interrupts typing. */

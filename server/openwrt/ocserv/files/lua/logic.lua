@@ -168,18 +168,22 @@ function M.password_hash(value)
     return M.text(value,512) and value:match("^%$[A-Za-z0-9]+%$[^:%s]+%$[./A-Za-z0-9]+$")~=nil
 end
 function M.user_group(value) return value and value~="" and value or "*" end
+function M.user_status(u)
+    local password=type(u.password)=="string" and u.password or ""
+    local group=M.user_group(u.group)
+    local valid_name,valid_group=M.username(u.name),M.group(group)
+    local valid_password=M.password_hash((password:gsub("^!+","")))
+    local valid_access=access.valid_mode(u.access)
+    return {id=u.id, name=type(u.name)=="string" and u.name or "",
+        group=type(group)=="string" and group or "", invalid_group=not valid_group,
+        invalid_name=not valid_name,
+        access=valid_access and access.mode(u.access) or "invalid", invalid_access=not valid_access,
+        enabled=valid_name and valid_group and valid_access and valid_password and password:sub(1,1)~="!",
+        needs_password=not valid_password}
+end
 function M.public_users(users)
     local rows = {}
-    for _, u in ipairs(users) do
-        local valid_name=M.username(u.name)
-        local password=type(u.password)=="string" and u.password or ""
-        local valid=M.password_hash((password:gsub("^!+","")))
-        local valid_access=access.valid_mode(u.access)
-        rows[#rows+1] = { id=u.id, name=type(u.name)=="string" and u.name or "", group=M.user_group(u.group),
-            invalid_name=not valid_name,
-            access=valid_access and access.mode(u.access) or "invalid", invalid_access=not valid_access,
-            enabled=valid_name and valid_access and valid and password:sub(1,1)~="!", needs_password=not valid }
-    end
+    for _, u in ipairs(users) do rows[#rows+1]=M.user_status(u) end
     return rows
 end
 function M.passwd(users)
@@ -188,11 +192,10 @@ function M.passwd(users)
         if M.username(u.name) then
             M.require(not seen[u.name], "duplicate_user")
             seen[u.name] = true
-            local group=M.user_group(u.group)
-            M.require(M.group(group), "invalid_group")
-            local password=type(u.password)=="string" and u.password or ""
-            -- Invalid records cannot authenticate; reset their passwords in LuCI.
-            if not access.valid_mode(u.access) or not M.password_hash((password:gsub("^!+",""))) then password="!" end
+            local status=M.user_status(u)
+            -- Keep malformed records repairable without admitting them to auth.
+            local group=status.invalid_group and "*" or status.group
+            local password=not status.invalid_group and not status.invalid_access and not status.needs_password and u.password or "!"
             rows[#rows+1] = u.name .. ":" .. group .. ":" .. password .. "\n"
         end
     end
@@ -223,7 +226,7 @@ function M.change_user(users, request, hash_password)
         M.require(type(password) == "string", "invalid_password")
         M.require(target or password ~= "", "password_required")
         if password ~= "" then M.require(M.password(password), "invalid_password") end
-        local previous = target and target.password or ""
+        local previous = target and type(target.password)=="string" and target.password or ""
         M.require(password~="" or M.password_hash((previous:gsub("^!+",""))),"password_required")
         local encoded = password ~= "" and hash_password(password) or previous:gsub("^!+", "")
         M.require(M.password_hash(encoded), "hash_failed")

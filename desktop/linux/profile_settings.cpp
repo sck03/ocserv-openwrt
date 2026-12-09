@@ -6,10 +6,19 @@
 #include <fstream>
 #include <memory>
 #include <set>
+#include <vector>
 
 namespace lansyra {
+bool profile_source_changed(NMConnection *existing, const std::string &server) {
+    auto *vpn = existing ? nm_connection_get_setting_vpn(existing) : nullptr;
+    const char *previous = vpn ? nm_setting_vpn_get_data_item(vpn, "gateway") : nullptr;
+    return existing && (!previous || server_identity(previous) != server_identity(server));
+}
 NMConnection *profile_candidate(NMConnection *existing, const std::string &name, const std::string &server,
-                                const std::string &username, const std::string &ca) {
+                                const std::string &username, const std::string &ca, ProfileEditIntent intent) {
+    const bool changed = profile_source_changed(existing, server);
+    const auto login = changed && !intent.username ? std::string() : username;
+    const auto certificate = changed && !intent.ca ? std::string() : ca;
     auto *connection = existing ? nm_simple_connection_new_clone(existing) : nm_simple_connection_new();
     auto *setting = nm_connection_get_setting_connection(connection);
     if (!setting) {
@@ -26,17 +35,27 @@ NMConnection *profile_candidate(NMConnection *existing, const std::string &name,
         vpn = NM_SETTING_VPN(nm_setting_vpn_new());
         nm_connection_add_setting(connection, NM_SETTING(vpn));
     }
-    g_object_set(vpn, NM_SETTING_VPN_SERVICE_TYPE, Service, NM_SETTING_VPN_USER_NAME, username.c_str(),
+    g_object_set(vpn, NM_SETTING_VPN_SERVICE_TYPE, Service, NM_SETTING_VPN_USER_NAME, login.c_str(),
                  nullptr);
     nm_setting_vpn_add_data_item(vpn, "gateway", server.c_str());
     nm_setting_vpn_add_data_item(vpn, "protocol", "anyconnect");
-    if (ca.empty()) {
+    if (changed) {
+        // Helper form defaults and certificate decisions belong to the old origin.
+        std::vector<std::string> stale;
+        nm_setting_vpn_foreach_data_item(vpn, [](const char *key, const char *, gpointer data) {
+            if (g_str_has_prefix(key, "form:") || g_str_has_prefix(key, "certificate:") ||
+                !strcmp(key, "last-host") || !strcmp(key, "xmlconfig"))
+                static_cast<std::vector<std::string> *>(data)->emplace_back(key);
+        }, &stale);
+        for (const auto &key : stale) nm_setting_vpn_remove_data_item(vpn, key.c_str());
+    }
+    if (certificate.empty()) {
         // Only undo our CA policy on the transition from a configured CA.
         if (nm_setting_vpn_get_data_item(vpn, "cacert"))
             nm_setting_vpn_remove_data_item(vpn, "prevent_invalid_cert");
         nm_setting_vpn_remove_data_item(vpn, "cacert");
     } else {
-        nm_setting_vpn_add_data_item(vpn, "cacert", ca.c_str());
+        nm_setting_vpn_add_data_item(vpn, "cacert", certificate.c_str());
         nm_setting_vpn_add_data_item(vpn, "prevent_invalid_cert", "yes");
     }
     nm_connection_clear_secrets(connection);

@@ -98,7 +98,7 @@ function M.event(env)
         if s.account_policy~="1" then return end
         local user
         for _,row in ipairs(users) do if row.name==env.USERNAME then logic.require(not user,"duplicate_user"); user=row end end
-        logic.require(user and logic.password_hash(user.password),"access_denied")
+        logic.require(user and logic.user_status(user).enabled,"access_denied")
         local mode=access.mode(user.access)
         logic.require(access.contains(access.validate(s,"all")[mode],env.IP_REMOTE),"access_denied")
         logic.require(not env.IPV6_REMOTE or env.IPV6_REMOTE=="","access_denied")
@@ -127,7 +127,7 @@ function M.prepare()
         storage.directory(access.directory)
         local keep={}
         for _,user in ipairs(users) do
-            if logic.username(user.name) then
+            if logic.user_status(user).enabled then
                 logic.require(not keep[user.name],"invalid_existing_user")
                 keep[user.name]=true
                 storage.keep(access.directory.."/"..user.name,access.profile(s,user,dns))

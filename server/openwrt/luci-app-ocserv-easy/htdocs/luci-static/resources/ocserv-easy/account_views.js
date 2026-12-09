@@ -125,7 +125,7 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
             );
           },
         );
-        if (user.needs_password || user.invalid_access || user.invalid_name) toggle.disabled = true;
+        if (user.needs_password || user.invalid_access || user.invalid_name || user.invalid_group) toggle.disabled = true;
         var presence = element("span", { "data-account": user.name });
         renderPresence(presence);
         return element("tr", {}, [
@@ -135,13 +135,15 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
             (user.access === "proxy" ? t("允许代理", "Allow proxy") : t("主路由直连", "Direct via main router")) +
             (state.settings.account_policy === "1" ? "" : t("（未生效）", " (inactive)")) }),
           element("td", {
-            className: user.needs_password || user.invalid_access || user.invalid_name
+            className: user.needs_password || user.invalid_access || user.invalid_name || user.invalid_group
               ? "easy-bad"
               : user.enabled
                 ? "easy-good"
                 : "easy-muted",
             text: user.invalid_name
               ? t("需修复账号名称", "Repair username")
+              : user.invalid_group
+              ? t("需修复用户组", "Repair group")
               : user.invalid_access
               ? t("需修复权限", "Repair policy")
               : user.needs_password
@@ -186,7 +188,7 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
     accountList.update(array(state.users));
     if (
       array(state.users).some(function (user) {
-        return user.needs_password || user.invalid_access;
+        return user.needs_password || user.invalid_access || user.invalid_name || user.invalid_group;
       })
     )
       content.appendChild(

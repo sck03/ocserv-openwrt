@@ -1,0 +1,33 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const context = {window: {}};
+vm.runInNewContext(fs.readFileSync("server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/drafts.js", "utf8"), context);
+const drafts = context.window.OcservEasyDrafts();
+function form() {
+  const events = {};
+  return {addEventListener: (name, handler) => { events[name] = handler; }, edit: () => events.input()};
+}
+let page = form(), inputs = {dpd: {value: "60"}, udp: {type: "checkbox", checked: true}};
+assert.equal(drafts.bind("settings", inputs, page, "original"), "original");
+inputs.dpd.value = "61"; inputs.udp.checked = false; page.edit();
+assert(drafts.hasChanges());
+page = form(); inputs = {dpd: {value: "90"}, udp: {type: "checkbox", checked: true}};
+assert.equal(drafts.bind("settings", inputs, page, "external-update"), "original");
+assert.equal(inputs.dpd.value, "61");
+assert.equal(inputs.udp.checked, false);
+const other = form(), profile = {server: {value: "saved.test"}};
+drafts.bind("export", profile, other, "external-update");
+profile.server.value = "edited.test"; other.edit();
+drafts.clear("settings");
+assert(drafts.hasChanges(), "saving one tab must retain the other tab's draft");
+const restored = {server: {value: "saved.test"}};
+assert.equal(drafts.bind("export", restored, form(), "newest"), "external-update");
+assert.equal(restored.server.value, "edited.test");
+profile.server.value = "saved.test"; other.edit();
+assert(!drafts.hasChanges(), "undoing edits clears the dirty state");
+inputs.dpd.value = "62"; page.edit();
+drafts.clear();
+assert(!drafts.hasChanges());
+console.log(JSON.stringify({passed: 5, boundary: "Real page draft model; independent forms, checkbox restoration and revision conflicts"}));

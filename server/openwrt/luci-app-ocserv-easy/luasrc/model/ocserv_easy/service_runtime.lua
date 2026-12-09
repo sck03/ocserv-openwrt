@@ -6,7 +6,6 @@ local logic = require "ocserv.logic"
 local run = require("ocserv.process").run
 local read = require("ocserv.storage").read
 local query_cache = require "luci.model.ocserv_easy.query_cache"
-local proxy = require "luci.model.ocserv_easy.proxy"
 local occtl = "/usr/bin/occtl"
 local M = {}
 
@@ -45,6 +44,7 @@ function M.reload_firewall(mark)
     logic.require(run({"/etc/init.d/firewall","reload"},20)==0,"firewall_reload_failed")
 end
 function M.wait_proxy(name,managed,code)
+    local proxy = require "luci.model.ocserv_easy.proxy"
     for _=1,30 do if proxy.ready(name,managed) then return end nixio.poll({},1000) end
     logic.fail(code)
 end

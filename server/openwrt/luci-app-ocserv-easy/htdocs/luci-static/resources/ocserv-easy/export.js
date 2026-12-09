@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutationButton, button, complete, notice, errorText }) {
+window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutationButton, button, complete, notice, errorText, drafts }) {
   var active = null, finishDownload = null, syncControls = function () {};
   function cancel() {
     var previous = active;
@@ -88,6 +88,7 @@ window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutati
         if (!form.reportValidity()) return;
         complete({
           action: "client_profile",
+          revision: revision,
           server: server.value.trim(),
           cert_mode: trust.value,
           platform: platform.value,
@@ -162,6 +163,8 @@ window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutati
       }),
       element("div", { className: "easy-buttons" }, [save, profile]),
     ]);
+    var revision = drafts.bind("export", {platform: platform, server: server, trust: trust}, form, state.revision);
+    selectPlatform();
     if (!state.certificates_ready)
       content.appendChild(
         element("section", { className: "easy-card" }, [

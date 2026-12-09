@@ -1,8 +1,8 @@
 #include "agent.h"
+#include "credentials.h"
 #include "helper_process.h"
 #include "protocol.h"
 #include <gio/gio.h>
-#include <libsecret/secret.h>
 
 using namespace lansyra;
 std::string lansyra_auth_dialog() {
@@ -211,34 +211,13 @@ void save_secrets(NMSecretAgentOld *agent, NMConnection *connection, const char 
 }
 void delete_secrets(NMSecretAgentOld *agent, NMConnection *connection, const char *,
                     NMSecretAgentOldDeleteSecretsFunc callback, gpointer data) {
-    static const SecretSchema schema = [] {
-        SecretSchema value{};
-        value.name = "org.freedesktop.NetworkManager.openconnect";
-        value.flags = SECRET_SCHEMA_DONT_MATCH_NAME;
-        value.attributes[0] = {"vpn_uuid", SECRET_SCHEMA_ATTRIBUTE_STRING};
-        return value;
-    }();
-    struct Cleanup {
-        NMSecretAgentOld *agent;
-        NMConnection *connection;
-        NMSecretAgentOldDeleteSecretsFunc callback;
-        gpointer data;
-    };
-    auto *cleanup = new Cleanup{NM_SECRET_AGENT_OLD(g_object_ref(agent)),
-                                NM_CONNECTION(g_object_ref(connection)), callback, data};
-    secret_password_clear(
-        &schema, nullptr,
-        [](GObject *, GAsyncResult *result, gpointer context) {
-            auto *cleanup = static_cast<Cleanup *>(context);
-            GError *error = nullptr;
-            secret_password_clear_finish(result, &error);
-            cleanup->callback(cleanup->agent, cleanup->connection, error, cleanup->data);
-            g_clear_error(&error);
-            g_object_unref(cleanup->agent);
-            g_object_unref(cleanup->connection);
-            delete cleanup;
-        },
-        cleanup, "vpn_uuid", nm_connection_get_uuid(connection), nullptr);
+    g_object_ref(agent);
+    g_object_ref(connection);
+    lansyra::clear_credentials(nm_connection_get_uuid(connection), [agent, connection, callback, data](GError *error) {
+        callback(agent, connection, error, data);
+        g_object_unref(agent);
+        g_object_unref(connection);
+    });
 }
 void finalize(GObject *object) {
     auto *agent = reinterpret_cast<LansyraAgent *>(object);

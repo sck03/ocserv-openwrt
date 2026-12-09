@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasySettings = function ({ t, element, field, array, writable, isBusy, errors, confirm, readSlot, notice, errorText }) {
+window.OcservEasySettings = function ({ t, element, field, array, writable, isBusy, errors, confirm, readSlot, notice, errorText, drafts }) {
   var preview = readSlot("action"), finishPlanning = null, syncControls = function () {};
   function cancel() {
     preview.cancel();
@@ -290,6 +290,9 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
         save,
       ]),
     ]);
+    var revision = drafts.bind("settings", inputs, form, state.revision);
+    routeVisibility();
+    accessVisibility();
     var draftVersion = 0, planning = false;
     syncControls = function () { save.disabled = planning || !canSave(); };
     function edited() { ++draftVersion; }
@@ -350,11 +353,11 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
           var description = changes.length ? t("本次操作将：", "This operation will: ") + changes.join(t("；", "; ")) + "。" : t("保存配置，无需重启服务。", "Save configuration without restarting services.");
           if (impact.next_start) description += t("VPN 参数将在下次启动时使用。", "VPN parameters will be used on its next start.");
           confirm(t("应用服务设置", "Apply service settings"), description,
-            { action: "settings", settings: values, allow_restart: true, impact_token: plan.impact_token },
+            { action: "settings", settings: values, revision: revision, allow_restart: true, impact_token: plan.impact_token },
             function () {
               if (!form.isConnected || plannedVersion !== draftVersion) throw { code: "settings_draft_changed" };
             });
-        }, { action: "settings_plan", settings: values, revision: state.revision });
+        }, { action: "settings_plan", settings: values, revision: revision });
       } catch (error) { if (form.isConnected) notice(errorText(error), true); }
       finally { finish(); }
     });

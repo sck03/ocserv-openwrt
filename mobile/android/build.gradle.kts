@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.sck03.lansyra"
         minSdk = 26
         targetSdk = 37
-        versionCode = 32
-        versionName = "0.4.4"
+        versionCode = 33
+        versionName = "0.4.5"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "OPENCONNECT_VERSION", "\"${providers.gradleProperty("openconnect.version").get()}\"")
     }

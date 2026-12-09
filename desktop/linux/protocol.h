@@ -42,6 +42,22 @@ inline std::string gateway(std::string text) {
     g_uri_unref(uri);
     return valid ? text : std::string();
 }
+inline std::string server_identity(const std::string &server) {
+    const auto normalized = gateway(server);
+    if (normalized.empty()) return {};
+    const auto flags = static_cast<GUriFlags>(G_URI_FLAGS_ENCODED_PATH | G_URI_FLAGS_ENCODED_QUERY);
+    GUri *uri = g_uri_parse(normalized.c_str(), flags, nullptr);
+    g_autofree char *host = g_ascii_strdown(g_uri_get_host(uri), -1);
+    const char *path = g_uri_get_path(uri);
+    GUri *identity = g_uri_build(flags, "https", nullptr, host,
+        g_uri_get_port(uri) == -1 ? 443 : g_uri_get_port(uri),
+        path && *path ? path : "/", g_uri_get_query(uri), nullptr);
+    g_autofree char *text = g_uri_to_string(identity);
+    std::string result(text);
+    g_uri_unref(identity);
+    g_uri_unref(uri);
+    return result;
+}
 // The OpenConnect authentication helper returns key/value lines followed by an
 // empty line. Keep only the ephemeral secrets required by the system VPN service.
 class AuthReply {

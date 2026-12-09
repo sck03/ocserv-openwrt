@@ -48,16 +48,16 @@ function data() response(function()
     local settings=write and can_write("firewall")
     for _,name in ipairs(require("ocserv.proxy_registry").names(true)) do settings=settings and can_write(name) end
     local guard=settings and can_write("dhcp")
-    return require("luci.model.ocserv_easy.backend").data(require("luci.http").getenv("REMOTE_ADDR"),
+    return require("luci.model.ocserv_easy.state_reader").data(require("luci.http").getenv("REMOTE_ADDR"),
         {write=write,settings=settings,guard=guard})
 end) end
-function client_status() response(function() return require("luci.model.ocserv_easy.backend").client_status() end) end
+function client_status() response(function() return require("luci.model.ocserv_easy.state_reader").client_status() end) end
 function guard_status() response(function() return require("luci.model.ocserv_easy.guard").status(require("luci.http").getenv("REMOTE_ADDR")) end) end
 function guard_log() response(function() return require("luci.model.ocserv_easy.guard_log").read() end) end
 function proxy_status() response(function() return require("luci.model.ocserv_easy.backend").proxy_status() end) end
-function online() response(function() return require("luci.model.ocserv_easy.backend").status() end) end
+function online() response(function() return require("luci.model.ocserv_easy.state_reader").status() end) end
 function status() response(function()
-    local result=require("luci.model.ocserv_easy.backend").summary()
+    local result=require("luci.model.ocserv_easy.state_reader").summary()
     result.guard=require("luci.model.ocserv_easy.guard").status(require("luci.http").getenv("REMOTE_ADDR"),false)
     return result
 end) end
@@ -69,7 +69,7 @@ function action()
         logic.require(type(raw)=="string" and #raw<=65536,"bad_request")
         logic.require(not logic.json_has_null(raw),"bad_request")
         local request=require("luci.jsonc").parse(raw)
-        logic.require(type(request)=="table" and request.api_version==8,"interface_mismatch")
+        logic.require(type(request)=="table" and request.api_version==9,"interface_mismatch")
         local settings=request.action=="settings" or request.action=="settings_plan"
         local packages=request.action=="guard" and {"firewall","dhcp"} or settings and {"firewall"} or {}
         if request.action=="guard" or settings then

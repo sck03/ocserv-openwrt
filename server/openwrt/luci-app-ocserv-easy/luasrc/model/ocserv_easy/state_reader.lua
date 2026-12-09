@@ -5,10 +5,7 @@ local uci = require "luci.model.uci"
 local logic = require "ocserv.logic"
 local read = require("ocserv.storage").read
 local run = require("ocserv.process").run
-local guard = require "luci.model.ocserv_easy.guard"
 local service = require "luci.model.ocserv_easy.service_runtime"
-local client_profile = require "luci.model.ocserv_easy.client_profile"
-local distribution = require "luci.model.ocserv_easy.client_distribution"
 local online_query = require "luci.model.ocserv_easy.online_query"
 local config_path = "/etc/config/ocserv"
 local firewall_path = "/etc/config/firewall"
@@ -49,7 +46,7 @@ end
 function M.data(admin,permissions)
     local s=M.snapshot(); local state=M.summary()
     state.version=service.version()
-    state.api_version=8
+    state.api_version=9
     state.ui_version=require("luci.model.ocserv_easy.package_version").read()
     state.permissions=permissions or {write=true,settings=true,guard=true}
     state.supported=logic.supported_version(state.version)
@@ -60,27 +57,25 @@ function M.data(admin,permissions)
     state.settings=logic.settings(s.config,s.dns,s.routes)
     local capacity_ok,capacity=pcall(require("ocserv.capacity").describe,state.settings)
     state.capacity=capacity_ok and capacity or false
-    local bandwidth_ok,bandwidth=pcall(require("ocserv.bandwidth").plan,state.settings)
-    state.bandwidth=bandwidth_ok and bandwidth or false
     state.offloading=require("ocserv.offloading").status(s.cursor,state.settings.account_policy=="1")
     state.transport={mptcp_kernel=require("ocserv.transport").mptcp_kernel(read("/proc/sys/net/mptcp/enabled",16))}
     state.settings_supported=(s.config.auth or "plain")=="plain" and s.config.proxy_arp~="1"
     state.autostart=run({"/etc/init.d/ocserv","enabled"},1)==0
     state.installation_pending=fs.access("/etc/ocserv/easy-install-pending")==true
     state.client_profile={cert_mode=s.config.easy_cert_mode or "pin",platform=s.config.easy_client_platform or "windows"}
-    state.client_targets=client_profile.targets()
-    state.guard=guard.status(admin,false)
+    state.client_targets=require("luci.model.ocserv_easy.client_profile").targets()
+    state.guard=require("luci.model.ocserv_easy.guard").status(admin,false)
     return state
 end
 -- Slow, optional capabilities never prevent reading the saved configuration.
 function M.client_status()
     local s=M.snapshot()
     local ok,value=pcall(M.rendered,s)
-    local trust,ready=distribution.status(s,ok and value or nil)
+    local trust,ready=require("luci.model.ocserv_easy.client_distribution").status(s,ok and value or nil)
     if not ok then
         local code=type(value)=="table" and value.code or "invalid_settings"
         for _,mode in ipairs({"pin","profile","address"}) do trust[mode]={available=false,error=code} end
     end
-    return {api_version=8,revision=s.revision,client_trust=trust,certificates_ready=ready}
+    return {api_version=9,revision=s.revision,client_trust=trust,certificates_ready=ready}
 end
 return M

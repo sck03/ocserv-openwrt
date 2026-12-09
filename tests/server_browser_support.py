@@ -3,6 +3,14 @@ import hashlib
 import json
 
 
+def refresh_page(page):
+    """Explicitly discard fixture edits before requesting a fresh server snapshot."""
+    page.get_by_role('button', name='刷新', exact=True).click()
+    discard = page.get_by_role('dialog').get_by_role('button', name='放弃并刷新', exact=True)
+    if discard.is_visible():
+        discard.click()
+
+
 def online_payload(payload):
     data = dict(payload['data'])
     rows = data.get('online', []) if data.get('running') else []

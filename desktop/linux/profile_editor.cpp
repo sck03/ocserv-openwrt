@@ -33,15 +33,23 @@ std::optional<ProfileDraft> edit_profile(GtkWindow *owner, NMConnection *existin
         gtk_entry_set_text(GTK_ENTRY(entries[1]), imported->server.c_str());
         gtk_entry_set_text(GTK_ENTRY(entries[3]), imported->ca.c_str());
     }
+    ProfileEditIntent intent;
+    auto edited = G_CALLBACK(+[](GtkEditable *, gpointer value) { *static_cast<bool *>(value) = true; });
+    g_signal_connect(entries[2], "changed", edited, &intent.username);
+    g_signal_connect(entries[3], "changed", edited, &intent.ca);
+    auto *originHint = gtk_label_new("更换服务器地址时，会清除旧服务器的保存密码、认证记录以及未重新编辑的用户名和 CA。请确保系统钥匙串已解锁。");
+    gtk_label_set_line_wrap(GTK_LABEL(originHint), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(originHint), 54);
+    gtk_grid_attach(GTK_GRID(grid), originHint, 0, 4, 2, 1);
     auto *validation = gtk_label_new("");
     gtk_label_set_line_wrap(GTK_LABEL(validation), TRUE);
-    gtk_grid_attach(GTK_GRID(grid), validation, 0, 4, 2, 1);
+    gtk_grid_attach(GTK_GRID(grid), validation, 0, 5, 2, 1);
     gtk_widget_show_all(dialog);
     std::optional<ProfileDraft> result;
     while (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_OK) {
         ProfileDraft draft{
             gtk_entry_get_text(GTK_ENTRY(entries[0])), gateway(gtk_entry_get_text(GTK_ENTRY(entries[1]))),
-            gtk_entry_get_text(GTK_ENTRY(entries[2])), gtk_entry_get_text(GTK_ENTRY(entries[3]))};
+            gtk_entry_get_text(GTK_ENTRY(entries[2])), gtk_entry_get_text(GTK_ENTRY(entries[3])), intent};
         if (!draft.name.empty() && field(draft.name) && !draft.server.empty() && field(draft.username) &&
             (draft.ca.empty() || g_file_test(draft.ca.c_str(), G_FILE_TEST_IS_REGULAR))) {
             result = std::move(draft);

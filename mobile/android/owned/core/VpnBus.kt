@@ -70,7 +70,10 @@ object VpnBus {
     }
 
     fun updateInfo(transform: (TunnelInfo) -> TunnelInfo) {
-        _status.update { it.copy(info = transform(it.info)) }
+        _status.update { current ->
+            val info = transform(current.info)
+            if (info == current.info) current else current.copy(info = info)
+        }
     }
 
     fun setError(message: String) {

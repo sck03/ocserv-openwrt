@@ -50,12 +50,12 @@ local function change_user(s,request)
     return transaction(s,was_running,function(mark)
         write_users(s,users); commit(s)
         local retained={}
-        for _,user in ipairs(users) do if logic.username(user.name) then retained[user.name]=true end end
+        for _,user in ipairs(users) do if logic.user_status(user).enabled then retained[user.name]=true end end
         if s.config.account_policy=="1" then
             directory(access.directory)
             local settings=logic.settings(s.config,s.dns,s.routes)
             for _,user in ipairs(users) do
-                if logic.username(user.name) and user.name==request.name then
+                if retained[user.name] and user.name==request.name then
                     local value=access.profile(settings,user,s.dns)
                     local path=access.directory.."/"..user.name
                     local before=read(path)

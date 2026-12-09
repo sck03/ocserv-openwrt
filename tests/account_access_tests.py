@@ -143,6 +143,7 @@ class AccountAccessTests(unittest.TestCase):
             package.loaded["ocserv.process"]={run=function(argv)
                 commands[#commands+1]=table.concat(argv," ")
                 if fail_nft then return 1,"failure" end
+                if argv[2]=="-c" then return 0,"" end
                 if argv[2]=="get" then return sets[argv[6]][argv[7]:sub(3,-3)] and 0 or 1,"" end
                 if argv[2]=="-f" then
                     local text=files[argv[3]]
@@ -171,6 +172,28 @@ class AccountAccessTests(unittest.TestCase):
             users[1].password="!"..users[1].password
             fails("access_denied",function()event("1","vpns1","10.77.0.5")end)
             assert(next(sets.direct)==nil and files[runtime.root.."/1.session"]==nil)
+        ''')
+
+    def test_prepare_isolates_bad_accounts_and_removes_their_old_profiles(self):
+        self.events()
+        self.lua.execute('''
+            local hash=users[1].password
+            users[2]={name="badpolicy",access="damaged",password=hash}
+            users[3]={name="badgroup",group="invalid group",password=hash}
+            users[4]={name="badpassword",password={"damaged"}}
+            users[5]={name="disabled",password="!"..hash}
+            local storage=require "ocserv.storage"
+            storage.keep=storage.atomic
+            runtime.topology=function()return "br-lan","192.168.19.254" end
+            package.loaded["uci"]={cursor=function()return {} end}
+            package.loaded["ocserv.access_proxy"]={plan=function()return {} end,matches=function()return true end}
+            require("ocserv.access_routes").apply=function()end
+            for _,user in ipairs(users) do files[access.directory.."/"..user.name]="stale" end
+            runtime.prepare()
+            assert(files[access.directory.."/staff"]:find("ipv4-network",1,true))
+            for i=2,#users do assert(not files[access.directory.."/"..users[i].name]) end
+            users[1].group="invalid group"
+            fails("access_denied",function()event("1","vpns1","10.77.0.5")end)
         ''')
 
     def test_late_disconnect_does_not_remove_reconnected_interface(self):

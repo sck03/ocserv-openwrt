@@ -47,6 +47,30 @@ class AccountBackendTests(unittest.TestCase):
             assert(not logic.password("password"..string.char(10)))
         ''')
 
+    def test_non_string_password_can_be_reset_through_the_real_backend(self):
+        self.lua.execute('''
+            s.db[2].password={"damaged"};save_fixture()
+            local user=b.data().users[1]
+            assert(user.needs_password and not user.enabled)
+            f.request({action="save_user",id=user.id,name=user.name,group="*",
+                password="NewPassword123",enabled=true,access="direct"})
+            assert(b.data().users[1].enabled and not b.data().users[1].needs_password)
+        ''')
+
+    def test_multiple_invalid_groups_can_be_repaired_and_deleted_independently(self):
+        self.lua.execute('''
+            s.db[2].group="invalid group"
+            local other=f.clone(s.db[2]);other[".name"]="badgroup2";other.name="other";other.group={"damaged"}
+            table.insert(s.db,other);save_fixture()
+            for _,user in ipairs(b.data().users) do assert(user.invalid_group and not user.enabled) end
+            f.request({action="save_user",id=b.data().users[1].id,name="employee01",group="*",
+                password="NewPassword123",enabled=true,access="direct"})
+            assert(b.data().users[1].enabled and b.data().users[2].invalid_group)
+            assert(s.files["/var/etc/ocpasswd"]:find("other:*:!",1,true))
+            f.request({action="delete_user",id="badgroup2"})
+            assert(#b.data().users==1)
+        ''')
+
     def test_invalid_access_is_readable_and_can_be_repaired_or_deleted(self):
         self.lua.execute('''
             s.db[2].access="damaged";save_fixture()

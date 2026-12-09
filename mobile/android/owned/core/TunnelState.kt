@@ -38,7 +38,13 @@ data class TunnelInfo(
     val certFingerprint: String? = null,
     /** Display name of the active connected profile. */
     val profileDisplayName: String? = null,
-)
+) {
+    fun withTransport(cstp: String?, dtls: String?, cstpEncoding: String?, dtlsEncoding: String?): TunnelInfo =
+        if (cstpCipher == cstp && dtlsCipher == dtls &&
+            cstpCompression == cstpEncoding && dtlsCompression == dtlsEncoding) this
+        else copy(cstpCipher = cstp, dtlsCipher = dtls,
+            cstpCompression = cstpEncoding, dtlsCompression = dtlsEncoding)
+}
 
 @Immutable
 data class TunnelStatus(

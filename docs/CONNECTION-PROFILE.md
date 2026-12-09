@@ -50,9 +50,11 @@ IPv4、IPv6 的服务器包含列表分别处理；已协商的地址族没有�
 
 ## 管理接口
 
-账号快照按 UCI ID 返回每条记录；名称缺失或非法时返回字符串名称（缺失为空）、`invalid_name: true` 和 `enabled: false`。`invalid_access`、`needs_password` 分别描述权限和密码问题。修复或删除按 UCI ID 定位，非法名称不进入认证文件或派生配置。
+账号快照按 UCI ID 返回每条记录；名称缺失或非法时返回字符串名称（缺失为空）、`invalid_name: true` 和 `enabled: false`。`invalid_group`、`invalid_access`、`needs_password` 分别描述组、权限和密码问题；所有异常状态均禁止登录和快捷启用。组始终返回字符串，非字符串归一为空。修复或删除按 UCI ID 定位，非法名称不进入认证文件；非法组账号写入禁用记录，异常或停用账号不保留派生访问策略。
 
-基础快照 `/data` 包含 `api_version: 8`、操作权限、配置修订号、目标客户端清单和安装包版本。`/client-status` 独立返回带同一 `revision` 的 `client_trust` 与 `certificates_ready`；`/guard-status` 独立返回拓扑探测结果。HTTP 修改请求必须带数值 `api_version: 8` 及当前 `revision`，旧接口与未知版本直接拒绝。页面版本及静态资源缓存标记读取已安装 APK 元数据。
+基础快照 `/data` 包含 `api_version: 9`、操作权限、配置修订号、目标客户端清单和安装包版本。`/client-status` 独立返回带同一 `revision` 的 `client_trust` 与 `certificates_ready`；`/guard-status` 独立返回拓扑探测结果。HTTP 修改请求必须带数值 `api_version: 9` 及当前 `revision`，旧接口与未知版本直接拒绝。页面版本及静态资源缓存标记读取已安装 APK 元数据。
+
+`/data` 不再输出未消费的 `bandwidth` 派生对象；有效带宽与容量影响由设置预检返回，前端确认框使用该结果。未保存草稿保留首次读取的 `revision`，不能用后续刷新得到的新修订号覆盖草稿的并发保护。
 
 ocserv 的配置渲染模块使用 `settings_contract = 7`。管理包与服务包须成套全新安装，不提供旧配置迁移。服务设置拒绝未知字段，`split_dns` 已删除；自定义配置也不能覆盖 `split-dns` 或 `tunnel-all-dns`。服务设置、保存客户端设置和临时导出共用 DNS 校验。入口是 IP 地址时，该地址不能同时用作隧道 DNS。仅配置 IPv4 地址池时，下发的 DNS 中至少需要一个 IPv4 地址。
 

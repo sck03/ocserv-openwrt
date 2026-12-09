@@ -1,6 +1,8 @@
 # macOS 与 Linux 桌面客户端
 
-macOS 0.2.1 支持 macOS 13+，同一应用包含 Apple Silicon 和 Intel；Linux 0.3.0 支持 Debian 13 / Ubuntu 26.04 的 amd64、arm64。Windows 0.9.1 支持 Windows 10/11，见[Windows 使用说明](CLIENT.md)。
+macOS 0.2.2 支持 macOS 13+，同一应用包含 Apple Silicon 和 Intel；Linux 0.3.2 支持 Debian 13 / Ubuntu 26.04 的 amd64、arm64。Windows 0.9.3 支持 Windows 10/11，见[Windows 使用说明](CLIENT.md)。
+
+Linux 编辑服务器时按规范化 HTTPS 地址判断来源：主机大小写、默认 443 端口和空路径等价，主机、端口、路径或查询变化则清除旧来源认证状态。未重新编辑的用户名与 CA 不继承，本次明确输入保留。保存和删除共用系统钥匙串清理入口；清理失败保留原配置并返回失败，清理成功但系统配置保存失败时需重新输入旧服务器密码。该操作保留 UUID、既有路由、DNS 和代理设置。
 
 | 平台 | 界面与隧道 | 认证与密码 | 安装包 |
 |---|---|---|---|

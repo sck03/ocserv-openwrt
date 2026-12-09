@@ -81,7 +81,7 @@ window.OcservEasyAccounts = function ({ t, element, field, showModal, complete, 
         ]),
       ]),
     ]);
-    var advanced = element("details", {}, [
+    var advanced = element("details", { open: !!(user && user.invalid_group) }, [
       element("summary", { text: t("用户组（可选）", "Group (optional)") }),
       field(
         t("用户组", "Group"),

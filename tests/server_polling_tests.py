@@ -6,7 +6,7 @@ from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parents[1]
 from playwright.sync_api import sync_playwright, expect
-from server_browser_support import online_payload, summary_payload
+from server_browser_support import online_payload, summary_payload, refresh_page
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--url', default='http://127.0.0.1:22981/')
@@ -33,6 +33,18 @@ with sync_playwright() as pw:
         expect(page.get_by_label(field, exact=True)).to_have_value(value)
         assert page.evaluate('editedForm === document.querySelector("#easy-panel form")')
     checks.append('reselecting the current tab by pointer or keyboard retains unsaved settings and profile fields')
+    page.get_by_role('tab', name='服务设置', exact=True).click()
+    expect(page.get_by_label('服务端口（TCP）', exact=True)).to_have_value('5555')
+    page.get_by_role('tab', name='客户端配置', exact=True).click()
+    expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_have_value('unsaved.example.com:10443')
+    page.get_by_role('button', name='刷新', exact=True).click()
+    page.get_by_role('dialog').get_by_role('button', name='取消', exact=True).click()
+    expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_have_value('unsaved.example.com:10443')
+    page.get_by_role('button', name='刷新', exact=True).click()
+    page.get_by_role('dialog').get_by_role('button', name='放弃并刷新', exact=True).click()
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(page.locator('.easy-edit-state')).to_be_hidden()
+    checks.append('cross-tab drafts survive navigation and cancelled refresh; explicit discard clears both')
     page.get_by_role('tab', name='VPN 专用上网', exact=True).click()
     expect(page.get_by_role('button', name='开启', exact=True)).to_be_enabled()
 
@@ -85,6 +97,8 @@ with sync_playwright() as pw:
     expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_be_enabled()
     page.unroute('**/easy/action')
     checks.append('a rejected save restores editable controls and preserves entered values')
+    refresh_page(page)
+    expect(page.get_by_role('dialog')).to_have_count(0)
 
     # Each read-only dialog owns and cancels its request, including on replacement.
     page.evaluate("""() => {
@@ -200,7 +214,7 @@ with sync_playwright() as pw:
     def delayed_refresh(route):
         refreshes.append((route, route.fetch()))
     page.route('**/easy/data', delayed_refresh)
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     page.wait_for_function('true')
     page.get_by_role('tab', name='服务设置', exact=True).click()
     page.get_by_label('每个账号最多在线设备数', exact=True).fill('3')
@@ -211,7 +225,7 @@ with sync_playwright() as pw:
     checks.append('a delayed full refresh preserves input entered after the request started')
 
     page.route('**/easy/data', delayed_refresh)
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     page.wait_for_function('true')
     page.get_by_role('tab', name='账号与在线用户', exact=True).click()
     page.get_by_role('button', name='＋ 添加账号', exact=True).click()
@@ -265,7 +279,7 @@ with sync_playwright() as pw:
         else:
             route.continue_()
     page.route('**/easy/data', old_refresh)
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     page.get_by_role('tab', name='账号与在线用户', exact=True).click()
     page.get_by_role('button', name='＋ 添加账号', exact=True).click()
     dialog = page.get_by_role('dialog')
@@ -281,7 +295,7 @@ with sync_playwright() as pw:
     checks.append('a delayed refresh cannot overwrite a successful mutation with old data')
     older.clear()
     page.route('**/easy/data', old_refresh)
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     page.get_by_role('button', name='＋ 添加账号', exact=True).click()
     dialog = page.get_by_role('dialog')
     dialog.get_by_label('登录账号', exact=True).fill('refresh-error-race')
@@ -403,13 +417,18 @@ with sync_playwright() as pw:
     page.get_by_role('tab', name='VPN 专用上网', exact=True).click()
     full = page.request.get(args.url + 'easy/data').json()
     status = page.request.get(args.url + 'easy/status').json()
+    page.clock.run_for(3000)
+    assert not background_loads, 'leaving the edited tab discarded its draft'
+    page.get_by_role('tab', name='服务设置', exact=True).click()
+    expect(page.get_by_label('每个账号最多在线设备数', exact=True)).to_have_value('3')
+    page.get_by_role('tab', name='VPN 专用上网', exact=True).click()
     with page.expect_response('**/easy/data'):
-        page.clock.run_for(3000)
+        refresh_page(page)
     expect(page.get_by_role('button', name='开启', exact=True)).to_be_enabled()
     assert len(background_loads) == 1
     page.clock.run_for(9000)
     assert len(background_loads) == 1, 'completed deferred refresh was repeated'
-    checks.append('leaving the edited form performs one deferred refresh and restores guard availability')
+    checks.append('cross-tab drafts defer recovery refresh until explicit discard; discard refreshes exactly once')
     page.unroute('**/easy/status')
     page.unroute('**/easy/data')
     page.unroute('**/easy/action')
@@ -432,7 +451,7 @@ with sync_playwright() as pw:
     stall_reads(['data', 'status'])
     page.clock.run_for(3000)
     page.wait_for_function('window.stalledReads.length === 1')
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     assert page.evaluate('window.stalledReads[0].signal.aborted'), 'full refresh retained the obsolete status query'
     page.route('**/easy/action', lambda route: route.fulfill(status=409, json={'ok': False, 'error': 'stale_revision'}))
     page.get_by_role('button', name='关闭开机启动', exact=True).click()
@@ -445,13 +464,13 @@ with sync_playwright() as pw:
     stall_reads(['data'])
     page.get_by_role('tab', name='服务设置', exact=True).click()
     for index in range(50):
-        page.get_by_role('button', name='刷新', exact=True).click()
+        refresh_page(page)
         page.get_by_label('每个账号最多在线设备数', exact=True).fill(str(index % 3 + 1))
         assert page.evaluate('window.stalledReads.every(read => read.signal.aborted)'), 'editing retained an obsolete refresh'
     assert page.evaluate('window.stalledReads.length') == 50, 'canceled refresh blocked its replacement'
     expect(page.get_by_label('每个账号最多在线设备数', exact=True)).to_have_value('2')
     checks.append('50 refresh/edit cycles retain the input and leave no obsolete fetches')
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     page.get_by_role('tab', name='账号与在线用户', exact=True).click()
     page.get_by_role('button', name='＋ 添加账号', exact=True).click()
     assert page.evaluate('window.stalledReads.every(read => read.signal.aborted)'), 'opening a form retained the old refresh'
@@ -469,11 +488,11 @@ with sync_playwright() as pw:
             : original(url, options);
     }""")
     page.get_by_role('tab', name='服务设置', exact=True).click()
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     page.get_by_label('每个账号最多在线设备数', exact=True).fill('3')
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     page.evaluate("window.delayedReads[0].reject(new Error('obsolete failure'))")
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     assert page.evaluate('window.delayedReads.length') == 2, 'old completion released its replacement'
     expect(page.locator('#ocserv-easy > .easy-notice.error')).to_have_count(0)
     page.evaluate("data => window.delayedReads[1].resolve({ok:true,json:async () => data})", full)
@@ -517,12 +536,12 @@ with sync_playwright() as pw:
     expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_be_visible()
     checks.append('failed optional capability requests have an explicit working retry')
     page.get_by_role('tab', name='服务设置', exact=True).click()
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     expect(page.get_by_label('服务端口（TCP）', exact=True)).to_be_visible()
     revision = page.request.get(args.url + 'easy/data').json()['data']['revision']
     changed = page.request.post(args.url + 'easy/action', form={
         'token': 'local-preview-only', 'payload': json.dumps({
-            'api_version': 8, 'revision': revision, 'action': 'save_user',
+            'api_version': 9, 'revision': revision, 'action': 'save_user',
             'name': 'capability-fixture', 'password': 'FixturePassword123', 'group': '*', 'enabled': True})})
     assert changed.ok and changed.json()['ok'], changed.text()
     page.get_by_role('tab', name='客户端配置', exact=True).click()
@@ -552,7 +571,7 @@ with sync_playwright() as pw:
         receipts.append(route)
         page.evaluate('window.receiptWaiting = true')
     page.route('**/easy/operation?*', capture_receipt)
-    page.get_by_role('button', name='刷新', exact=True).click()
+    refresh_page(page)
     expect(page.locator('#ocserv-easy')).to_have_attribute('aria-busy', 'true')
     with page.expect_request('**/easy/operation?*'):
         page.clock.run_for(1500)
