@@ -239,13 +239,18 @@ typedef struct {
     const char *root;
     uint64_t now;
     unsigned apply_count,restore_count;
-    bool apply_fails,restore_fails,boot_restore;
+    unsigned prepare_delay;
+    bool prepare_fails,apply_fails,restore_fails,boot_restore;
 } Fixture;
 static void persisted_phase(const char *root,const char *phase) {
     Error err={0}; J *state=NULL;
     CHECK(guard_state_load(root,&state,&err) && field_eq(state,"phase",phase)); json_object_put(state);
 }
 static uint64_t fixture_now(void *context) { return ((Fixture *)context)->now; }
+static bool fixture_prepare(J *state,void *context,Error *error) {
+    Fixture *f=context; persisted_phase(f->root,"queued"); CHECK(!flag(state,"started"));
+    f->now+=f->prepare_delay; return !f->prepare_fails || fail(error,"config_check_failed");
+}
 static bool fixture_apply(J *state,void *context,Error *error) {
     Fixture *f=context; persisted_phase(f->root,"applying"); CHECK(flag(state,"started"));
     f->apply_count++; f->now+=3; return !f->apply_fails || fail(error,"guard_proxy_failed");
@@ -257,7 +262,7 @@ static bool fixture_restore(J *state,bool boot,size_t *preserved,void *context,E
 static void worker(void) {
     char root[]="/tmp/lansyra-guard-worker-XXXXXX"; CHECK(mkdtemp(root));
     Error err={0}; Fixture f={.root=root,.now=100};
-    GuardWorker job={.root=root,.context=&f,.now=fixture_now,.apply=fixture_apply,.restore=fixture_restore};
+    GuardWorker job={.root=root,.context=&f,.now=fixture_now,.prepare=fixture_prepare,.apply=fixture_apply,.restore=fixture_restore};
     J *q=queued();
     CHECK(guard_work_locked(&job,false,&err) && !f.apply_count && !f.restore_count);
     CHECK(guard_queue_locked(root,q,&err));
@@ -286,6 +291,15 @@ static void worker(void) {
     out=guard_saved_status(root,ADMIN,f.now,true);
     CHECK(field_eq(member(out,"last"),"failure","guard_confirmation_expired")); json_object_put(out);
     CHECK(guard_control_locked(root,GUARD_DISABLE,f.now,NULL,NULL,&err));
+
+    f.now=100; f.prepare_fails=true; CHECK(guard_queue_locked(root,q,&err));
+    CHECK(guard_work_locked(&job,false,&err) && f.apply_count==3 && f.restore_count==4);
+    out=guard_saved_status(root,ADMIN,f.now,true);
+    CHECK(field_eq(out,"phase","disabled") && field_eq(member(out,"last"),"failure","config_check_failed")); json_object_put(out);
+    f.prepare_fails=false; f.prepare_delay=140; CHECK(guard_queue_locked(root,q,&err));
+    CHECK(guard_work_locked(&job,false,&err) && f.apply_count==3 && f.restore_count==4);
+    out=guard_saved_status(root,ADMIN,f.now,true);
+    CHECK(field_eq(out,"phase","disabled") && field_eq(member(out,"last"),"failure","guard_confirmation_expired")); json_object_put(out);
 
     Text path={0}; text_format(&path,"%s/state.json",root);
     CHECK(file_write(path.data,"bad",3,GUARD_STATE_LIMIT,&err));
@@ -366,6 +380,9 @@ static void staging(void) {
 
     /* Even an unchanged package is a precondition of the apply plan. */
     CHECK(guard_stage_build(&stage,q,root,false,&err));
+    CHECK(str_eq(guard_stage_candidate(&stage,GUARD_LOCAL_FILE)->data,"new"));
+    CHECK(str_eq(guard_stage_candidate(&stage,"/etc/config/ocserv")->data,"private password archive"));
+    CHECK(!guard_stage_candidate(&stage,"/etc/config/network"));
     stage_fixture_write(root,"/etc/config/ocserv","foreign edit");
     CHECK(!guard_stage_commit(&stage,&err) && str_eq(err.code,"stale_revision")); err.code=NULL;
     stage_fixture_expect(root,"/etc/config/firewall",firewall);

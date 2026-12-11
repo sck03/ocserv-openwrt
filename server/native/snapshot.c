@@ -43,16 +43,21 @@ void snapshot_close(Snapshot *s) {
     config_close(&s->uci); json_object_put(s->config); json_object_put(s->users); json_object_put(s->dns); json_object_put(s->routes);
     file_free(&s->source); file_free(&s->firewall); file_free(&s->template); file_free(&s->extra); journal_close(&s->journal); memset(s,0,sizeof(*s));
 }
+char *render_runtime_config(const File *template,const File *extra,J *section,J *dns,J *routes,const char *domain,Error *error) {
+    J *input=settings_read(section,dns,routes), *validated=settings_validate(input,error); json_object_put(input);
+    if(!validated) return NULL;
+    J *config=json_clone(section), *settings=member(validated,"settings");
+    json_object_object_foreach(settings,key,value) json_object_object_add(config,key,json_clone(value));
+    char *result=config_render(template->exists ? template->data : "",extra->exists ? extra->data : "",config,
+        member(validated,"dns"),member(validated,"routes"),domain,error);
+    json_object_put(config); json_object_put(validated); return result;
+}
 char *snapshot_render(Snapshot *s,Error *error) {
     if(!config_load(&s->uci,"dhcp",error)) return NULL;
     J *rows=config_sections(&s->uci,"dhcp","dnsmasq");
     const char *domain=string_member(json_object_array_get_idx(rows,0),"domain","");
-    J *input=settings_read(s->config,s->dns,s->routes), *validated=settings_validate(input,error); json_object_put(input);
-    if(!validated) { json_object_put(rows); return NULL; }
-    J *config=json_clone(s->config), *settings=member(validated,"settings");
-    json_object_object_foreach(settings,key,value) json_object_object_add(config,key,json_clone(value));
-    char *result=config_render(s->template.data ? s->template.data : "",s->extra.data ? s->extra.data : "",config,member(validated,"dns"),member(validated,"routes"),domain,error);
-    json_object_put(config); json_object_put(validated); json_object_put(rows); return result;
+    char *out=render_runtime_config(&s->template,&s->extra,s->config,s->dns,s->routes,domain,error);
+    json_object_put(rows); return out;
 }
 char *transaction_path(const char *name,void *context) {
     (void)context;

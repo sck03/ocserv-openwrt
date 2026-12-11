@@ -7,6 +7,7 @@ typedef struct {
     const char *root;
     void *context;
     uint64_t (*now)(void *); /* Monotonic seconds, defaults to the system clock. */
+    bool (*prepare)(J *,void *,Error *); /* Optional; no persistent writes or service changes. */
     bool (*apply)(J *,void *,Error *);
     bool (*restore)(J *,bool boot,size_t *preserved,void *,Error *);
 } GuardWorker;

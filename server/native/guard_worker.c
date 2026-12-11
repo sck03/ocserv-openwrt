@@ -54,11 +54,16 @@ bool guard_work_locked(const GuardWorker *worker,bool boot,Error *error) {
     J *state=NULL; if(!guard_state_load(worker->root,&state,error)) return false;
     uint64_t now=now_at(worker); GuardWork next=guard_next_work(state,now,boot,error); bool ok=true;
     if(next==GUARD_APPLY) {
-        ok=guard_transition(state,GUARD_START,now,NULL,NULL,error) && checkpoint(worker->root,state,error);
-        if(ok) {
-            Error stage={0};
-            if(!worker->apply(state,worker->context,&stage) || !guard_transition(state,GUARD_APPLIED,now_at(worker),NULL,NULL,&stage) ||
-                !checkpoint(worker->root,state,&stage)) {
+        Error stage={0};
+        if((worker->prepare && !worker->prepare(state,worker->context,&stage)) ||
+            !guard_transition(state,GUARD_START,now_at(worker),NULL,NULL,&stage)) {
+            /* Before START there is nothing on disk or in the running
+             * services to undo, including when preparation uses the deadline. */
+            ok=restore(worker,state,false,stage.code ? stage.code : "guard_worker_failed",error);
+        } else {
+            ok=checkpoint(worker->root,state,error);
+            if(ok && (!worker->apply(state,worker->context,&stage) || !guard_transition(state,GUARD_APPLIED,now_at(worker),NULL,NULL,&stage) ||
+                !checkpoint(worker->root,state,&stage))) {
                 ok=restore(worker,state,false,stage.code ? stage.code : "guard_worker_failed",error);
             }
         }

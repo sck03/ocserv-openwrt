@@ -83,7 +83,15 @@ bool guard_stage_build(GuardStage *stage,J *state,const char *prefix,bool restor
     for(size_t i=0;ok && i<GUARD_PACKAGE_COUNT;i++) ok=stage_config(stage,state,prefix,guard_packages[i],restore,error);
     for(size_t i=0;ok && i<json_object_array_length(files);i++) ok=stage_file(stage,json_object_array_get_idx(files,i),prefix,restore,error);
     if(!ok) { guard_stage_free(stage); return false; }
-    stage->valid=true; return true;
+    stage->valid=true; stage->prefix_length=prefix ? strlen(prefix) : 0; return true;
+}
+const File *guard_stage_candidate(const GuardStage *stage,const char *path) {
+    if(!stage->valid) return NULL;
+    for(size_t i=0;i<stage->count;i++) {
+        const GuardFileChange *entry=&stage->files[i];
+        if(str_eq(entry->path+stage->prefix_length,path)) return entry->changed ? &entry->after : &entry->before;
+    }
+    return NULL;
 }
 static bool unmodified(GuardFileChange *entry,Error *error) {
     File current={0}; bool ok=file_read(entry->path,FILE_LIMIT,&current,error) && (file_equal(&entry->before,&current) || fail(error,"stale_revision"));

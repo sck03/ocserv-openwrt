@@ -20,6 +20,7 @@ bool snapshot_open(Snapshot *,Error *);
 bool snapshot_current(const Snapshot *,Error *);
 void snapshot_close(Snapshot *);
 char *snapshot_render(Snapshot *,Error *);
+char *render_runtime_config(const File *template,const File *extra,J *config,J *dns,J *routes,const char *domain,Error *);
 char *transaction_path(const char *,void *);
 bool transaction_begin(Snapshot *,bool,bool,Error *);
 bool transaction_commit(Snapshot *,const char *,const File *,Error *);
