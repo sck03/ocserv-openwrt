@@ -20,21 +20,22 @@ static bool backup_directory(const char *path,Error *error) {
     if(!ok) return fail(error,"write_failed");
     return !created || file_sync_parent(path,error);
 }
-static bool backup_file(const char *root,const char *name,const File *file,Error *error) {
-    if(!file->exists) return true;
+static bool backup_file(const char *root,const char *name,const File *file,bool empty_if_missing,Error *error) {
+    if(!file->exists && !empty_if_missing) return true;
     Text path={0}; text_format(&path,"%s/%s",root,name);
-    bool ok=file_keep(path.data,file->data,file->length,FILE_LIMIT,error); text_free(&path); return ok;
+    const char *data=file->exists ? file->data : ""; size_t length=file->exists ? file->length : 0;
+    bool ok=file_keep(path.data,data,length,FILE_LIMIT,error); text_free(&path); return ok;
 }
 bool transaction_begin_at(Snapshot *snapshot,bool was_running,bool include_firewall,const char *backup_root,const char *passwd_path,Error *error) {
     if(!snapshot || !snapshot->journal.root || !snapshot->journal.resolve || snapshot->journal.state) return fail(error,"write_failed");
     if(include_firewall && !snapshot->firewall.exists) return fail(error,"firewall_unavailable");
     if(!backup_root || !backup_directory(backup_root,error) ||
-       !backup_file(backup_root,"ocserv.uci",&snapshot->source,error) ||
-       !backup_file(backup_root,"ocserv.conf.template",&snapshot->template,error) ||
-       !backup_file(backup_root,"ocserv.conf.local",&snapshot->extra,error) ||
-       (include_firewall && !backup_file(backup_root,"firewall.uci",&snapshot->firewall,error))) return false;
+       !backup_file(backup_root,"ocserv.uci",&snapshot->source,false,error) ||
+       !backup_file(backup_root,"ocserv.conf.template",&snapshot->template,true,error) ||
+       !backup_file(backup_root,"ocserv.conf.local",&snapshot->extra,true,error) ||
+       (include_firewall && !backup_file(backup_root,"firewall.uci",&snapshot->firewall,false,error))) return false;
     if(passwd_path) {
-        File passwd={0}; bool ok=file_read(passwd_path,FILE_LIMIT,&passwd,error) && backup_file(backup_root,"ocpasswd",&passwd,error);
+        File passwd={0}; bool ok=file_read(passwd_path,FILE_LIMIT,&passwd,error) && backup_file(backup_root,"ocpasswd",&passwd,false,error);
         file_free(&passwd); if(!ok) return false;
     }
     return journal_begin(&snapshot->journal,was_running,error);

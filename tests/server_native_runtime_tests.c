@@ -94,6 +94,8 @@ static void transaction_tests(const char *root) {
     CHECK(file_read(backup_file_path.data,FILE_LIMIT,&backup_file,&error) && backup_file.exists && !strcmp(backup_file.data,"old")); file_free(&backup_file); text_free(&backup_file_path);
     text_format(&backup_file_path,"%s/firewall.uci",backup.data);
     CHECK(file_read(backup_file_path.data,FILE_LIMIT,&backup_file,&error) && backup_file.exists && !strcmp(backup_file.data,"firewall-old")); file_free(&backup_file); text_free(&backup_file_path);
+    const char *empty_backups[]={"ocserv.conf.template","ocserv.conf.local"};
+    for(size_t i=0;i<2;i++) { text_format(&backup_file_path,"%s/%s",backup.data,empty_backups[i]); CHECK(file_read(backup_file_path.data,FILE_LIMIT,&backup_file,&error) && backup_file.exists && !backup_file.length); file_free(&backup_file); text_free(&backup_file_path); }
     CHECK(snapshot.source.exists && !strcmp(snapshot.source.data,"new"));
     CHECK(journal_mark(&snapshot.journal,"service",NULL,&error) && journal_mark(&snapshot.journal,"access",NULL,&error));
     CHECK(journal_mark(&snapshot.journal,"firewall",NULL,&error) && journal_mark(&snapshot.journal,"proxy","openclash",&error));
@@ -127,8 +129,8 @@ static void transaction_tests(const char *root) {
     text_format(&path,"%s/state.json",journal.data); CHECK(file_write(path.data,"{}",2,FILE_LIMIT,&error));
     CHECK(!journal_restore(&snapshot.journal,false,&error) && str_eq(error.code,"rollback_failed") && !snapshot.journal.state); error.code=NULL;
     CHECK(file_remove(path.data,false,&error)); text_free(&path);
-    const char *backup_names[]={"ocserv.uci","firewall.uci"};
-    for(size_t i=0;i<2;i++) { text_format(&path,"%s/%s",backup.data,backup_names[i]); CHECK(file_remove(path.data,false,&error)); text_free(&path); }
+    const char *backup_names[]={"ocserv.uci","firewall.uci","ocserv.conf.template","ocserv.conf.local"};
+    for(size_t i=0;i<4;i++) { text_format(&path,"%s/%s",backup.data,backup_names[i]); CHECK(file_remove(path.data,false,&error)); text_free(&path); }
     text_format(&path,"%s/live/firewall",root); CHECK(file_remove(path.data,false,&error)); text_free(&path);
     snapshot_close(&snapshot); text_free(&recovery.order); CHECK(!rmdir(backup.data) && !rmdir(journal.data) && !rmdir(live.data)); text_free(&backup); text_free(&journal); text_free(&live);
 }
