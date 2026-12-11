@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "guard_ownership.h"
 #include "guard_preflight.h"
+#include "guard_plan.h"
 #include "guard_state.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -167,6 +168,71 @@ static void eligibility(void) {
     CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_requires_adapter"));
     json_object_put(settings); json_object_put(interfaces); json_object_put(http); json_object_put(ssh);
 }
-int main(void) {
-    schema(); transitions(); status(); ownership(); eligibility(); printf("%u native guard checks\n",checks); return 0;
+static void plan_config(Config *c,J *before,const char *package,const char *text) {
+    Error err={0}; File source={.data=(char *)text,.length=strlen(text),.exists=true};
+    CHECK(config_import(c,package,&source,&err)); if(before) put_string(before,package,text);
+}
+static void planning(const char *template_path) {
+    Error err={0}; Config c={0}; CHECK(config_open(&c,&err));
+    J *before=json("{\"ocserv\":false,\"dhcp\":false,\"firewall\":false,\"openclash\":false,\"nikki\":false,\"momo\":false}");
+    const char ocserv[]="config ocserv config\n option zone 'lan'\n option ip6addr 'fd01::/64'\n"
+        "config dns upstream\n option ip '192.0.2.1'\nconfig routes custom\n option ip '192.0.2.0'\n option netmask '255.255.255.0'\n";
+    plan_config(&c,before,"ocserv",ocserv);
+    plan_config(&c,before,"firewall","config defaults defaults\n option flow_offloading '1'\nconfig zone localnet\n option name 'lan'\n"
+        " list device 'br-lan'\n list device 'vpns*'\n list network 'lan'\n list network 'ocvpn_vlan'\n"
+        "config zone oldvpn\n option name 'ocvpn'\n option forward 'ACCEPT'\n option extra_field 'keep'\n");
+    plan_config(&c,before,"dhcp","config dnsmasq main\n");
+    plan_config(&c,before,"nikki","config config config\n option enabled '1'\nconfig proxy proxy\n option lan_proxy '0'\n"
+        " list lan_inbound_interface 'lan'\nconfig lan_access_control external\n option enabled '1'\n option dns '0'\n");
+    plan_config(&c,before,"openclash","config config config\n option enable '1'\n option lan_ac_mode '0'\n list lan_ac_white_macs '02:00:00:00:00:31'\n");
+    plan_config(&c,NULL,"network","config interface ocvpn_vlan\n option device 'vpns+'\n");
+    J *settings=settings_defaults(),*net=json("{\"interface\":[{\"interface\":\"lan\",\"up\":true,\"device\":\"br-lan\","
+        "\"ipv4-address\":[{\"address\":\"192.0.2.1\",\"mask\":24}]}]}"),*empty=json_object_new_array();
+    put_string(settings,"ipaddr","198.51.100.0"); put_string(settings,"netmask","255.255.255.0"); put_string(settings,"udp","0");
+    GuardInfo info={0}; CHECK(guard_parameters(settings,net,empty,empty,ADMIN,&info,&err)); info.proxy=proxy_provider("nikki");
+    char local[]="# kept\n device = custom\ndns = 192.0.2.1\nroute=192.0.2.0/24\nkeepalive = 60\n";
+    char proxy[]="const lan_inbound_device = [];\n";
+    GuardPlanSource source={.uci=&c,.before=before,.was_running=true,
+        .local={.data=local,.length=strlen(local),.exists=true},.proxy_template={.data=proxy,.length=strlen(proxy),.exists=true}};
+    CHECK(file_read(template_path,FILE_LIMIT,&source.rule_template,&err) && source.rule_template.exists);
+    J *plan=guard_make_plan(&source,&info,TOKEN,111,&err);
+    CHECK(plan && !err.code && guard_state_validate(plan,&err) && json_object_get_int64(member(plan,"deadline"))==351);
+    CHECK(str_eq(config_get(&c,"firewall","defaults","flow_offloading",NULL),"1")); /* never edits the supplied UCI cursor */
+    J *files=member(plan,"files"); CHECK(json_object_array_length(files)==3);
+    const char *extra=string_value(member(json_object_array_get_idx(files,0),"after"));
+    CHECK(extra && strstr(extra,"# kept") && strstr(extra,"keepalive = 60") && strstr(extra,"route = default\nroute = 192.0.2.0/255.255.255.0") &&
+        !strstr(extra,"device = custom") && !strstr(extra,"dns = 192.0.2.1"));
+    const char *rules=string_value(member(json_object_array_get_idx(files,1),"after"));
+    CHECK(rules && !strchr(rules,'@') && strstr(rules,"define ADMIN_ADDRESS = " ADMIN) && strstr(rules,"# ip daddr $LAN_ADDRESS udp dport"));
+    CHECK(strstr(string_value(member(json_object_array_get_idx(files,2),"after")),"[\"vpns*\"]"));
+    const char *const touched[]={"firewall","ocserv","nikki"}; size_t changed,preserved;
+    for(size_t i=0;i<3;i++) CHECK(guard_merge_config(&c,plan,touched[i],false,&changed,&preserved,&err) && changed && !preserved);
+    CHECK(str_eq(config_get(&c,"firewall","oldvpn","forward",NULL),"REJECT") && str_eq(config_get(&c,"firewall","oldvpn","extra_field",NULL),"keep"));
+    J *lan=config_section(&c,"firewall","localnet");
+    CHECK(json_object_array_length(member(lan,"device"))==1 && json_object_array_length(member(lan,"network"))==1); json_object_put(lan);
+    CHECK(!config_get(&c,"ocserv","custom",NULL,NULL) && str_eq(config_get(&c,"ocserv","lansyra_guard_dns","ip",NULL),"198.51.100.1"));
+    CHECK(str_eq(config_get(&c,"nikki","external","enabled",NULL),"0") && str_eq(config_get(&c,"nikki","external","dns",NULL),"0"));
+    for(size_t i=0;i<3;i++) CHECK(guard_merge_config(&c,plan,touched[i],true,&changed,&preserved,&err) && changed && !preserved);
+    CHECK(str_eq(config_get(&c,"ocserv","upstream","ip",NULL),"192.0.2.1") && !config_get(&c,"nikki","lansyra_guard",NULL,NULL)); json_object_put(plan);
+
+    info.proxy=proxy_provider("openclash"); info.udp_enabled=true;
+    plan=guard_make_plan(&source,&info,TOKEN,111,&err);
+    CHECK(plan && json_object_array_length(member(plan,"files"))==2);
+    CHECK(guard_merge_config(&c,plan,"openclash",false,&changed,&preserved,&err) && changed>0);
+    CHECK(str_eq(config_get(&c,"openclash","config","lan_ac_mode",NULL),"1"));
+    CHECK(guard_merge_config(&c,plan,"openclash",true,&changed,&preserved,&err) && changed>0 && !preserved); json_object_put(plan);
+    info.accounts=true;
+    CHECK(pool4("203.0.113.0","255.255.255.0",&info.proxy_pool,&err));
+    plan=guard_make_plan(&source,&info,TOKEN,111,&err); CHECK(plan && guard_state_validate(plan,&err));
+    files=member(plan,"files"); rules=string_value(member(json_object_array_get_idx(files,1),"after"));
+    CHECK(json_object_array_length(files)==2 && rules && strstr(rules,"{ 198.51.100.0/24, 203.0.113.0/24 }") && strstr(rules,"# iifname $VPN_DEVICE"));
+    CHECK(guard_merge_config(&c,plan,"ocserv",false,&changed,&preserved,&err) && str_eq(config_get(&c,"ocserv","upstream","ip",NULL),"192.0.2.1"));
+    CHECK(guard_merge_config(&c,plan,"openclash",false,&changed,&preserved,&err) && !changed); json_object_put(plan);
+    source.rule_exists=true;
+    CHECK(!guard_make_plan(&source,&info,TOKEN,111,&err) && str_eq(err.code,"guard_section_conflict"));
+    file_free(&source.rule_template); config_close(&c); json_object_put(before); json_object_put(settings); json_object_put(net); json_object_put(empty);
+}
+int main(int argc,char **argv) {
+    CHECK(argc==2); schema(); transitions(); status(); ownership(); eligibility(); planning(argv[1]);
+    printf("%u native guard checks\n",checks); return 0;
 }
