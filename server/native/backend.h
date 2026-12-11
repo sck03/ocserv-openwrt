@@ -3,6 +3,7 @@
 #define LANSYRA_BACKEND_H
 #include "config.h"
 #include "journal.h"
+#include "online.h"
 #define API_VERSION 10
 #define WORK_ROOT "/var/run/ocserv-easy"
 #define ACCESS_ROOT "/var/run/ocserv-access"
@@ -20,6 +21,7 @@ char *snapshot_render(Snapshot *,Error *);
 char *transaction_path(const char *,void *);
 bool transaction_begin(Snapshot *,bool,bool,Error *);
 bool transaction_commit(Snapshot *,const char *,const File *,Error *);
+bool transaction_commit_from(Snapshot *,const char *,const File *,const File *,Error *);
 bool transaction_recover(bool,Error *);
 bool service_running(void);
 bool service_wait(bool,const char *,Error *);
@@ -27,8 +29,6 @@ bool service_command(const char *,unsigned,const char *,Error *);
 bool service_certificates(Error *);
 bool runtime_start(Error *);
 bool runtime_check(const char *,const char *,Error *);
-void online_invalidate(void);
-J *online_status(bool,bool,Error *);
 J *bus_call(const char *,const char *,J *,unsigned,Error *);
 bool proxy_ready(const char *,bool);
 bool access_prepare(Error *);

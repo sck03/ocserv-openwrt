@@ -82,7 +82,7 @@ bool journal_restore(Journal *journal,bool boot,Error *error) {
        (member(state,"proxy") && (!proxy || (strcmp(proxy,"openclash") && strcmp(proxy,"nikki") && strcmp(proxy,"momo"))))) {
         json_object_put(state); return fail(error,"rollback_failed");
     }
-    journal->state=state; J *files=member(state,"files"), *seen=json_object_new_object();
+    J *files=member(state,"files"), *seen=json_object_new_object();
     struct {char *target; File before; bool needed;} changes[10]={0}; size_t count=json_object_array_length(files);
     for(size_t i=0;ok && i<count;i++) {
         J *item=json_object_array_get_idx(files,i); const char *name=string_value(member(item,"name"));
@@ -109,7 +109,8 @@ bool journal_restore(Journal *journal,bool boot,Error *error) {
     }
     for(size_t i=0;i<count;i++) { free(changes[i].target); file_free(&changes[i].before); }
     json_object_put(seen);
-    if(!ok) { if(error) error->code="rollback_failed"; return false; }
+    if(!ok) { json_object_put(state); if(error) error->code="rollback_failed"; return false; }
+    journal->state=state;
     return true;
 }
 bool journal_finish(Journal *journal,Error *error) {

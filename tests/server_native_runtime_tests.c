@@ -3,6 +3,8 @@
 #include "runtime.h"
 #include "service.h"
 #include "proxy_runtime.h"
+#include "transaction.h"
+#include "online.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,12 +63,111 @@ static void proxy_tests(void) {
     CHECK(proxy_proc_port_line("  0: 00000000000000000000000000000000:0035 00000000000000000000000000000000:0000 07 00000000:00000000 00:00000000 00000000 0 0 124",&port,state) && port==53 && !strcmp(state,"07"));
     CHECK(!proxy_proc_port_line("not a socket row",&port,state));
 }
+typedef struct { const char *root; } TransactionFixture;
+typedef struct { Text order; bool enabled,ready,fail_access; unsigned invalidated; } RecoveryFixture;
+static void recovery_add(RecoveryFixture *f,const char *text) { text_add(&f->order,text); }
+static bool recovery_command(const char *service,unsigned timeout,const char *action,Error *error,void *context) {
+    (void)timeout; (void)error; RecoveryFixture *f=context; text_format(&f->order,"S:%s:%s;",service,action); return true;
+}
+static bool recovery_wait(bool expected,const char *code,Error *error,void *context) {
+    (void)code; (void)error; RecoveryFixture *f=context; recovery_add(f,expected ? "W:1;" : "W:0;"); return true;
+}
+static bool recovery_access(Error *error,void *context) { RecoveryFixture *f=context; recovery_add(f,"A;"); return !f->fail_access || fail(error,"fixture_access_failed"); }
+static bool recovery_firewall(Error *error,void *context) { (void)error; recovery_add(context,"F;"); return true; }
+static bool recovery_proxy_enabled(const char *name,void *context) { (void)name; return ((RecoveryFixture *)context)->enabled; }
+static bool recovery_proxy_ready(const char *name,void *context) { (void)name; RecoveryFixture *f=context; recovery_add(f,"P;"); return f->ready; }
+static void recovery_invalidate(void *context) { RecoveryFixture *f=context; f->invalidated++; recovery_add(f,"I;"); }
+static char *resolve_transaction(const char *name,void *context) {
+    if(strcmp(name,"ocserv") && strcmp(name,"firewall") && strcmp(name,"user_alice")) return NULL;
+    Text path={0}; text_format(&path,"%s/live/%s",((TransactionFixture *)context)->root,name); return text_take(&path);
+}
+static void transaction_tests(const char *root) {
+    Text live={0},journal={0},path={0}; text_format(&live,"%s/live",root); text_format(&journal,"%s/journal",root); CHECK(!mkdir(live.data,0700));
+    TransactionFixture fixture={.root=root}; Snapshot snapshot={0}; snapshot.journal=(Journal){.root=journal.data,.resolve=resolve_transaction,.context=&fixture};
+    Error error={0}; text_format(&path,"%s/live/ocserv",root); CHECK(file_write(path.data,"old",3,FILE_LIMIT,&error));
+    CHECK(file_read(path.data,FILE_LIMIT,&snapshot.source,&error)); File next={.data="new",.length=3,.exists=true};
+    CHECK(transaction_begin(&snapshot,true,false,&error) && transaction_commit(&snapshot,"ocserv",&next,&error));
+    CHECK(snapshot.source.exists && !strcmp(snapshot.source.data,"new"));
+    CHECK(journal_mark(&snapshot.journal,"service",NULL,&error) && journal_mark(&snapshot.journal,"access",NULL,&error));
+    CHECK(journal_mark(&snapshot.journal,"firewall",NULL,&error) && journal_mark(&snapshot.journal,"proxy","openclash",&error));
+    RecoveryFixture recovery={.enabled=true,.ready=true};
+    TransactionHooks hooks={.service_command=recovery_command,.service_wait=recovery_wait,.access_prepare=recovery_access,
+        .firewall_check=recovery_firewall,.proxy_enabled=recovery_proxy_enabled,.proxy_ready=recovery_proxy_ready,
+        .invalidate_online=recovery_invalidate,.context=&recovery};
+    CHECK(transaction_recover_journal(&snapshot.journal,false,&hooks,&error));
+    CHECK(recovery.invalidated==1 && !strcmp(recovery.order.data,"I;S:ocserv:stop;W:0;A;F;S:firewall:reload;S:openclash:restart;P;S:ocserv:restart;W:1;"));
+    File current={0}; CHECK(file_read(path.data,FILE_LIMIT,&current,&error) && !strcmp(current.data,"old")); file_free(&current);
+    file_free(&snapshot.source); CHECK(file_read(path.data,FILE_LIMIT,&snapshot.source,&error));
+    CHECK(transaction_begin(&snapshot,false,false,&error)); CHECK(file_write(path.data,"external",8,FILE_LIMIT,&error));
+    CHECK(!transaction_commit_from(&snapshot,"ocserv",&snapshot.source,&next,&error) && str_eq(error.code,"stale_revision")); error.code=NULL;
+    CHECK(journal_finish(&snapshot.journal,&error)); CHECK(file_read(path.data,FILE_LIMIT,&current,&error) && !strcmp(current.data,"external")); file_free(&current);
+    text_free(&path); text_format(&path,"%s/live/user_alice",root); CHECK(file_write(path.data,"old-profile",11,FILE_LIMIT,&error));
+    File before={0}; CHECK(file_read(path.data,FILE_LIMIT,&before,&error)); File profile={.data="new-profile",.length=11,.exists=true};
+    CHECK(transaction_begin(&snapshot,false,false,&error) && transaction_commit_from(&snapshot,"user_alice",&before,&profile,&error));
+    CHECK(journal_mark(&snapshot.journal,"service",NULL,&error));
+    size_t recorded=recovery.order.length;
+    CHECK(transaction_recover_journal(&snapshot.journal,true,&hooks,&error) && recovery.order.length==recorded);
+    CHECK(file_read(path.data,FILE_LIMIT,&current,&error) && file_equal(&current,&profile)); file_free(&current); file_free(&before);
+    File previous={0}; CHECK(file_read(path.data,FILE_LIMIT,&previous,&error));
+    CHECK(transaction_begin(&snapshot,false,false,&error) && transaction_commit_from(&snapshot,"user_alice",&previous,&profile,&error));
+    CHECK(journal_mark(&snapshot.journal,"access",NULL,&error)); recovery.fail_access=true;
+    CHECK(!transaction_recover_journal(&snapshot.journal,false,&hooks,&error) && str_eq(error.code,"rollback_failed")); error.code=NULL;
+    bool pending=false; CHECK(journal_pending(&snapshot.journal,&pending,&error) && pending);
+    CHECK(file_read(path.data,FILE_LIMIT,&current,&error) && file_equal(&current,&previous)); file_free(&current);
+    recovery.fail_access=false; CHECK(transaction_recover_journal(&snapshot.journal,false,&hooks,&error)); file_free(&previous);
+    CHECK(file_remove(path.data,false,&error)); text_free(&path);
+    text_format(&path,"%s/live/ocserv",root); CHECK(file_remove(path.data,false,&error)); text_free(&path);
+    text_format(&path,"%s/state.json",journal.data); CHECK(file_write(path.data,"{}",2,FILE_LIMIT,&error));
+    CHECK(!journal_restore(&snapshot.journal,false,&error) && str_eq(error.code,"rollback_failed") && !snapshot.journal.state); error.code=NULL;
+    CHECK(file_remove(path.data,false,&error)); text_free(&path);
+    snapshot_close(&snapshot); text_free(&recovery.order); CHECK(!rmdir(journal.data) && !rmdir(live.data)); text_free(&journal); text_free(&live);
+}
+typedef struct { uint64_t now; unsigned calls,id; bool invalidate_during_query; OnlineCache *cache; } OnlineFixture;
+static uint64_t online_clock(void *context) { return ((OnlineFixture *)context)->now; }
+static J *online_query(void *context) {
+    OnlineFixture *fixture=context; fixture->calls++;
+    J *value=json_object_new_object(),*rows=json_object_new_array(),*row=json_object_new_object(); char id[16];
+    snprintf(id,sizeof(id),"%u",fixture->id); put_string(row,"id",id); put_string(row,"name","fixture");
+    put_string(row,"ip","192.0.2.1"); put_string(row,"vpn_ip","10.77.0.2"); put_string(row,"since","now");
+    put_string(row,"state","connected"); json_object_array_add(rows,row); json_object_object_add(value,"online",rows);
+    put_bool(value,"online_error",false);
+    if(fixture->invalidate_during_query) { fixture->invalidate_during_query=false; (void)online_cache_invalidate(fixture->cache); }
+    return value;
+}
+static void online_tests(const char *root) {
+    Text directory={0},blocked={0}; text_format(&directory,"%s/online",root); CHECK(!mkdir(directory.data,0700));
+    OnlineFixture fixture={.now=1000,.id=1}; OnlineCache cache={.root=directory.data,.query=online_query,.clock=online_clock,.context=&fixture,.ttl_seconds=5}; fixture.cache=&cache;
+    Error error={0}; J *value=online_cache_status(&cache,false,false,&error);
+    CHECK(value && !strcmp(string_member(value,"online_version",""),"stopped") && fixture.calls==0); json_object_put(value);
+    value=online_cache_status(&cache,true,false,&error); const char *first=string_member(value,"online_version",""); char version[33]; snprintf(version,sizeof(version),"%s",first);
+    CHECK(value && fixture.calls==1 && json_object_get_int(member(value,"online_count"))==1 && strlen(version)==32); json_object_put(value);
+    value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==1 && !strcmp(string_member(value,"online_version",""),version)); json_object_put(value);
+    fixture.now+=5001; fixture.id=2; value=online_cache_status(&cache,true,false,&error);
+    CHECK(value && fixture.calls==2 && strcmp(string_member(value,"online_version",""),version)); snprintf(version,sizeof(version),"%s",string_member(value,"online_version","")); json_object_put(value);
+    value=online_cache_status(&cache,true,true,&error); CHECK(value && fixture.calls==3 && !strcmp(string_member(value,"online_version",""),version)); json_object_put(value);
+    value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==3); json_object_put(value);
+    CHECK(online_cache_invalidate(&cache)); value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==4); json_object_put(value);
+    fixture.id=3; fixture.invalidate_during_query=true; value=online_cache_status(&cache,true,true,&error); CHECK(value && fixture.calls==5); json_object_put(value);
+    value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==6); json_object_put(value);
+    Text cache_file={0},marker={0}; text_format(&cache_file,"%s/query-online.json",directory.data); text_format(&marker,"%s/query-online.generation",directory.data);
+    CHECK(file_write(cache_file.data,"{",1,4096,&error)); value=online_cache_status(&cache,true,false,&error);
+    CHECK(value && fixture.calls==7 && !error.code); json_object_put(value);
+    CHECK(file_write(marker.data,"invalid",7,32,&error)); value=online_cache_status(&cache,true,false,&error);
+    CHECK(value && fixture.calls==8 && !error.code); json_object_put(value); text_free(&cache_file); text_free(&marker);
+    text_format(&blocked,"%s/not-a-directory",root); CHECK(file_write(blocked.data,"x",1,8,&error));
+    OnlineCache unavailable={.root=blocked.data,.query=online_query,.clock=online_clock,.context=&fixture,.ttl_seconds=5};
+    value=online_cache_status(&unavailable,true,false,&error); CHECK(value && !error.code); json_object_put(value);
+    CHECK(file_remove(blocked.data,false,&error)); text_free(&blocked);
+    const char *suffixes[]={".json",".generation",".lock"};
+    for(size_t i=0;i<3;i++) { Text path={0}; text_format(&path,"%s/query-online%s",directory.data,suffixes[i]); CHECK(file_remove(path.data,false,&error)); text_free(&path); }
+    CHECK(!rmdir(directory.data)); text_free(&directory);
+}
 static void check_absent(const char *prefix) {
     const char *suffix[]={".conf",".passwd"};
     for(size_t i=0;i<2;i++) { Text path={0}; File file={0}; Error error={0}; text_format(&path,"%s%s",prefix,suffix[i]); CHECK(file_read(path.data,FILE_LIMIT,&file,&error) && !file.exists); file_free(&file); text_free(&path); }
 }
 int main(void) {
-    char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests();
+    char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests(); transaction_tests(root); online_tests(root);
     Text prefix={0}; text_format(&prefix,"%s/preflight",root);
     Fixture fixture={.prefix=prefix.data}; RuntimeRunner runner={.execute=execute,.context=&fixture};
     const char *config="auth = \"plain[passwd=/var/etc/ocpasswd]\"\n"; Error error={0};

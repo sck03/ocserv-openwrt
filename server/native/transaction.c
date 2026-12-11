@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "backend.h"
+#include "transaction.h"
+#include "proxy_runtime.h"
+#include "service.h"
+#include <stdlib.h>
+#include <string.h>
+
+bool transaction_begin(Snapshot *snapshot,bool was_running,bool include_firewall,Error *error) {
+    if(!snapshot || !snapshot->journal.root || !snapshot->journal.resolve || snapshot->journal.state) return fail(error,"write_failed");
+    if(include_firewall && !snapshot->firewall.exists) return fail(error,"firewall_unavailable");
+    return journal_begin(&snapshot->journal,was_running,error);
+}
+static bool snapshot_file(Snapshot *snapshot,const char *name,File **file) {
+    if(!strcmp(name,"ocserv")) { *file=&snapshot->source; return true; }
+    if(!strcmp(name,"firewall")) { *file=&snapshot->firewall; return true; }
+    return false;
+}
+static void file_assign(File *destination,const File *source) {
+    File copy={.length=source->length,.exists=source->exists};
+    if(source->exists) copy.data=copy_string(source->data);
+    file_free(destination); *destination=copy;
+}
+bool transaction_commit_from(Snapshot *snapshot,const char *name,const File *before,const File *after,Error *error) {
+    if(!snapshot || !snapshot->journal.state || !name || !before || !after) return fail(error,"write_failed");
+    char *path=transaction_path(name,NULL); if(!path) return fail(error,"write_failed"); free(path);
+    bool ok=journal_replace(&snapshot->journal,name,before,after,error);
+    File *current=NULL;
+    if(ok && snapshot_file(snapshot,name,&current)) file_assign(current,after);
+    return ok;
+}
+bool transaction_commit(Snapshot *snapshot,const char *name,const File *after,Error *error) {
+    if(!snapshot || !name || !after || !snapshot->journal.state) return fail(error,"write_failed");
+    File *known=NULL; File loaded={0}; const File *before=NULL;
+    if(snapshot_file(snapshot,name,&known)) before=known;
+    else {
+        char *path=transaction_path(name,NULL);
+        if(!path) return fail(error,"write_failed");
+        bool ok=file_read(path,FILE_LIMIT,&loaded,error); free(path);
+        if(!ok) return false;
+        before=&loaded;
+    }
+    bool ok=transaction_commit_from(snapshot,name,before,after,error);
+    file_free(&loaded);
+    return ok;
+}
+static bool rollback_failed(Error *error) { if(error) error->code="rollback_failed"; return false; }
+static bool command_step(const TransactionHooks *hooks,const char *service,unsigned timeout,const char *action,Error *error) {
+    bool ok=hooks && hooks->service_command ? hooks->service_command(service,timeout,action,error,hooks->context) : service_command(service,timeout,action,error);
+    return ok || rollback_failed(error);
+}
+static bool wait_step(const TransactionHooks *hooks,bool expected,Error *error) {
+    bool ok=hooks && hooks->service_wait ? hooks->service_wait(expected,"rollback_failed",error,hooks->context) : service_wait(expected,"rollback_failed",error);
+    return ok || rollback_failed(error);
+}
+static bool firewall_check(Error *error) {
+    const char *args[]={"/sbin/fw4","check",NULL}; Text output={0};
+    CommandOptions options={.timeout_ms=10000,.limit=COMMAND_LIMIT}; int status=command_run(args,&options,&output); text_free(&output);
+    return status==0 || rollback_failed(error);
+}
+static bool proxy_enabled(const char *name) {
+    const char *option=!strcmp(name,"openclash") ? "enable" : "enabled"; Config config={0}; Error error={0};
+    bool ok=config_open(&config,&error) && config_load(&config,name,&error);
+    bool enabled=ok && str_eq(config_get(&config,name,"config",option,""),"1"); config_close(&config); return enabled;
+}
+static bool proxy_wait(const TransactionHooks *hooks,const char *name,Error *error) {
+    for(unsigned i=0;i<30;i++) {
+        bool ready=hooks && hooks->proxy_ready ? hooks->proxy_ready(name,hooks->context) : proxy_ready(name,false);
+        if(ready) return true;
+        if(i<29) delay_ms(1000);
+    }
+    return rollback_failed(error);
+}
+bool transaction_recover_journal(Journal *journal,bool boot,const TransactionHooks *hooks,Error *error) {
+    if(!journal || !journal_restore(journal,boot,error)) return rollback_failed(error);
+    J *state=journal->state; if(!state) return true;
+    bool service=flag(state,"service"),access=flag(state,"access"),firewall=flag(state,"firewall");
+    const char *proxy=string_value(member(state,"proxy")); bool was_running=flag(state,"was_running");
+    if(!boot) {
+        if(service || access) {
+            if(hooks && hooks->invalidate_online) hooks->invalidate_online(hooks->context);
+            else online_invalidate();
+        }
+        if(access) {
+            if(!command_step(hooks,"ocserv",15,"stop",error) || !wait_step(hooks,false,error)) return false;
+            bool ok=hooks && hooks->access_prepare ? hooks->access_prepare(error,hooks->context) : access_prepare(error);
+            if(!ok) return rollback_failed(error);
+        }
+        if(firewall) {
+            bool checked=hooks && hooks->firewall_check ? hooks->firewall_check(error,hooks->context) : firewall_check(error);
+            if(!checked || !command_step(hooks,"firewall",20,"reload",error)) return rollback_failed(error);
+        }
+        if(proxy) {
+            if(!command_step(hooks,proxy,90,"restart",error)) return false;
+            bool enabled=hooks && hooks->proxy_enabled ? hooks->proxy_enabled(proxy,hooks->context) : proxy_enabled(proxy);
+            if(enabled && !proxy_wait(hooks,proxy,error)) return false;
+        }
+        if(service) {
+            if(!command_step(hooks,"ocserv",15,was_running ? "restart" : "stop",error) || !wait_step(hooks,was_running,error)) return false;
+        }
+    }
+    return journal_finish(journal,error) || rollback_failed(error);
+}
+bool transaction_recover(bool boot,Error *error) {
+    Journal journal={.root="/etc/ocserv/easy-transaction",.resolve=transaction_path};
+    bool ok=transaction_recover_journal(&journal,boot,NULL,error); journal_close(&journal); return ok;
+}
