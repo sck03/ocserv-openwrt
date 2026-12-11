@@ -43,7 +43,9 @@ class ServerPackageTests(unittest.TestCase):
         (self.root / "server/openwrt/luci-app-ocserv-easy/Makefile").write_text(
             "PKG_VERSION:=0.4.1\nPKG_RELEASE:=2\n")
         shutil.copyfile(ROOT / "LICENSE", self.root / "LICENSE")
-        for name in ("ocserv-1.6.0-r3.apk", "luci-app-ocserv-easy-0.4.1-r2.apk", "lansyra-backend-0.18.0-r1.apk"):
+        (self.root / "server/openwrt/lansyra-backend/Makefile").write_text(
+            "PKG_VERSION:=0.4.1\nPKG_RELEASE:=5\n")
+        for name in ("ocserv-1.6.0-r3.apk", "luci-app-ocserv-easy-0.4.1-r2.apk", "lansyra-backend-0.4.1-r5.apk"):
             self.write("bin/packages/aarch64/fixture/" + name, b"synthetic APK")
         server_root = self.sdk / "extracted/ocserv-1.6.0-r3"
         self.service_stage = server_root
@@ -66,7 +68,7 @@ class ServerPackageTests(unittest.TestCase):
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ui / "root" / relative, destination)
         shutil.copytree(ui / "htdocs", self.ui_stage / "www")
-        self.backend_stage = self.sdk / "extracted/lansyra-backend-0.18.0-r1"
+        self.backend_stage = self.sdk / "extracted/lansyra-backend-0.4.1-r5"
         self.write(self.backend_stage.relative_to(self.sdk) / "lib/apk/packages/lansyra-backend.list", b"/usr/libexec/lansyra-backend\n/usr/libexec/lansyra-maintenance\n")
         self.runtime_names = {"ocserv", "ocserv-render", "ocserv-access", "ocserv-certcheck", "ocserv-easy-operation",
                               "ocserv-easy-guard", "ocserv-account", "lansyra-uninstall", "lansyra-backend", "lansyra-maintenance"}
