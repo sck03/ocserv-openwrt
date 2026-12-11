@@ -3,6 +3,7 @@
 #include "read_model.h"
 #include "network_config.h"
 #include "profile.h"
+#include "proxy_runtime.h"
 #include "service.h"
 #include <fcntl.h>
 #include <stdio.h>
@@ -76,8 +77,8 @@ J *project_configuration(Snapshot *s,const BackendPermissions *permissions,const
 
 J *backend_query(const char *method,J *request,const BackendPermissions *permissions,Error *error) {
     bool data=str_eq(method,"data"),summary=str_eq(method,"status"),online=str_eq(method,"online"),
-        client=str_eq(method,"client-status"),export=str_eq(method,"download");
-    if(!data && !summary && !online && !client && !export) { fail(error,"bad_request"); return NULL; }
+        client=str_eq(method,"client-status"),export=str_eq(method,"download"),proxy=str_eq(method,"proxy-status");
+    if(!data && !summary && !online && !client && !export && !proxy) { fail(error,"bad_request"); return NULL; }
     if(online || summary) {
         bool running=service_running(); J *out=online_status(running,false,error);
         if(out) { put_bool(out,"running",running); if(summary) json_object_object_del(out,"online"); }
@@ -88,6 +89,10 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
     J *out=NULL;
     if(client) out=distribution_status(&snapshot,error);
     else if(export) out=distribution_export(&snapshot,request,error);
+    else if(proxy) {
+        out=proxy_diagnostics(&snapshot.uci,snapshot.config,NULL,error);
+        if(out && !snapshot_current(&snapshot,error)) { json_object_put(out); out=NULL; }
+    }
     else {
         bool running=service_running(); out=online_status(running,false,error);
         if(out) {

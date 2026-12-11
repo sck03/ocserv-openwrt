@@ -3,7 +3,10 @@
 #define LANSYRA_PROXY_CONFIG_H
 #include "network_config.h"
 typedef bool (*FileReader)(const char *,size_t,File *,void *,Error *);
-extern const char *const proxy_names[7];
+enum { MANAGED_PROXY_COUNT=3, PROXY_COUNT=7 };
+typedef struct { const char *name,*label,*enabled_option,*table,*dns,*redirect,*tproxy,*ingress; } ProxyProvider;
+extern const ProxyProvider proxy_providers[PROXY_COUNT];
+const ProxyProvider *proxy_provider(const char *);
 const char *proxy_select(Config *,J *,Error *);
 char *proxy_template(const char *,bool,Error *);
 J *proxy_plan(Config *,J *,FileReader,void *,Error *);

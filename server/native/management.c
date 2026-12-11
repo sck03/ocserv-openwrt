@@ -34,7 +34,7 @@ J *backend_action(J *request,const char *admin,Error *error) {
     if(!config_pending("ocserv",error)) goto done;
     if(settings) {
         if(!config_pending("firewall",error)) goto done;
-        for(size_t i=0;i<sizeof(proxy_names)/sizeof(proxy_names[0]);i++) if(!config_pending(proxy_names[i],error)) goto done;
+        for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) if(!config_pending(proxy_providers[i].name,error)) goto done;
         if(guard_clear(error)) result=settings_action(&snapshot,request,error);
     } else if(account) result=account_action(&snapshot,request,error);
     else if(profile) result=distribution_save(&snapshot,request,error);

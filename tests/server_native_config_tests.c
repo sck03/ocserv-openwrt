@@ -21,7 +21,7 @@ static J *settings(void) {
 static void open_config(Config *config) {
     Error error={0}; CHECK(config_open(config,&error));
     load(config,"ocserv","config ocserv config\n"); load(config,"firewall","config defaults defaults\n option flow_offloading 1\n");
-    for(size_t i=0;i<3;i++) load(config,proxy_names[i],"config disabled config\n");
+    for(size_t i=0;i<3;i++) load(config,proxy_providers[i].name,"config disabled config\n");
 }
 static bool fixture_read(const char *path,size_t limit,File *file,void *context,Error *error) {
     (void)limit; const char *content=context;

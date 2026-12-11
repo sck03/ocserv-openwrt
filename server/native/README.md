@@ -15,7 +15,7 @@
 - bus.c、access_runtime.c：通过 libubus 读取网络拓扑，并以有界子进程隔离可能阻塞的同步调用；账号连接钩子先持久化所有权再添加 nft 授权，撤销失败时保留会话记录。启动/停止路径按 nft table 实际存在状态处理，不能把任意命令失败误判为“表不存在”。
 - runtime.c：从一致快照渲染并预检 ocserv 配置，启动前校验源配置未变，再以原子文件替换发布派生密码与运行配置；部分写入失败时只恢复仍等于本次候选值的文件。
 - service.c：通过 PID 文件与进程可执行文件确认 ocserv 状态，限定服务名和动作白名单，并为初始化、重启与状态等待设置明确超时。
-- proxy_runtime.c：只读核验 procd 实例、受管入口 set、DNS 重定向目标及 TCP/UDP 实际监听；读取 proc 网络表时按行扫描，每张表最多 4 MiB，不缓存完整大文件。
+- proxy_runtime.c：`proxy-status` 按实际 procd 实例、nft 入口与链、TCP/UDP 监听及 TUN 路由表投影诊断，不读取订阅或探测外网。单次诊断对每张 proc 网络表最多流读 4 MiB，只保留目标端口；表无法完整读取时不把未知监听状态显示为未监听。通用网关模式不会探测本地代理进程。
 - transaction.c：保留 easy-backup 快照，并以持久 journal 记录原子文件替换；先完整检查所有恢复目标，再按服务、访问授权、防火墙和代理依赖顺序恢复，任一步失败都保留恢复记录。
 - online.c：在线会话按 TTL 缓存，使用持久 generation 令牌跨进程失效、独立锁合并并发刷新；缓存 IO 失败退回实时查询，内容版本只在展示数据变化时更新。
 - settings_impact.c：纯设置变更分类，统一判断服务重启、防火墙重载、账户授权重建和下次启动影响，避免计划与应用使用不同的重启决策。
@@ -24,7 +24,7 @@
 - operation.c：同一时刻只允许一个后台任务，回执按已认证会话隔离，重复提交不重放。只允许设置、初始化证书和服务操作；按字段投影队列内容，拒绝嵌套的任意数据，不写入账号密码。工作进程先持久化领取状态并移除请求再执行；排队超时或 PID/启动时间不符显示为已中断。最多保留 32 条已归档回执，TTL 30 分钟；不读取或覆盖旧 Lua 回执。
 - certificate.c、profile.c、distribution.c：直接使用 GnuTLS 校验证书私钥匹配、SPKI pin、CA 链、TLS 服务端用途和主机名；导出 CA 前拒绝非证书数据，导出前复核证书快照。保持 `.vpn` 版本 1、原平台选项和文件名。无 Lua 或子进程依赖的证书校验，不影响客户端程序。
 - management.c：管理动作共用租约、恢复日志、修订校验和 UCI 暂存冲突检查。动作仍是内部接口，未接认证 RPC；Guard 状态存在时拒绝原生设置变更。服务操作保留停止/重启确认，只有在开始执行前未取得租约的 `busy` 允许后台重试。
-- read_model.c：独立投影保存设置与账号、在线概要/明细及证书能力；只把 UI 所需字段放入响应，不返回密码哈希，缺少经认证的权限上下文时默认为只读。APK 版本从本地元数据有界流读。Guard 和代理诊断字段仍未接入。
+- read_model.c：独立投影保存设置与账号、在线概要/明细、证书能力和代理诊断；只把 UI 所需字段放入响应，不返回密码哈希，缺少经认证的权限上下文时默认为只读。APK 版本从本地元数据有界流读。Guard 字段仍未接入；这些接口未替换生产 Lua。
 
 Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c/GnuTLS/libcrypt 开发包、OpenSSL 命令行和 Python lupa，运行 `sh scripts/test-native-server.sh`。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试（含账号动作故障回滚）及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 

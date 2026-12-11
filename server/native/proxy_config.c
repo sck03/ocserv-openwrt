@@ -3,7 +3,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *const proxy_names[7]={"openclash","nikki","momo","passwall","passwall2","homeproxy","shadowsocksr"};
+/* Keep the managed adapters first; external providers have no writable recipe. */
+const ProxyProvider proxy_providers[PROXY_COUNT]={
+    {"openclash","OpenClash","enable","fw4","openclash_dns_redirect","openclash","openclash_mangle",NULL},
+    {"nikki","Nikki","enabled","nikki","lan_dns_hijack","lan_redirect","lan_tproxy","lan_inbound_device"},
+    {"momo","Momo","enabled","momo","lan_dns_hijack","lan_redirect","lan_tproxy","lan_inbound_device"},
+    {.name="passwall",.label="PassWall"},
+    {.name="passwall2",.label="PassWall 2"},
+    {.name="homeproxy",.label="HomeProxy"},
+    {.name="shadowsocksr",.label="SSR Plus+"}
+};
+const ProxyProvider *proxy_provider(const char *name) {
+    for(size_t i=0;i<PROXY_COUNT;i++) if(str_eq(name,proxy_providers[i].name)) return &proxy_providers[i];
+    return NULL;
+}
 static const char *const options[]={"enabled","lan_proxy","ipv4_proxy","ipv4_dns_hijack"};
 static const char *const ids[]={"lansyra_accounts_direct","lansyra_accounts_proxy"};
 static const char *marker_id="lansyra_accounts";
@@ -21,10 +34,10 @@ static const char *prior_get(J *row,const char *key) {
 const char *proxy_select(Config *config,J *settings,Error *error) {
     const char *enabled=NULL,*owner=NULL;
     bool active=field_eq(settings,"account_policy","1"),gateway=field_eq(settings,"proxy_mode","gateway");
-    for(size_t i=0;i<3;i++) {
-        const char *name=proxy_names[i];
+    for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) {
+        const ProxyProvider *provider=&proxy_providers[i]; const char *name=provider->name;
         if(!config_load(config,name,error)) return NULL;
-        if(str_eq(config_get(config,name,"config",i ? "enabled" : "enable",""),"1")) {
+        if(str_eq(config_get(config,name,"config",provider->enabled_option,""),"1")) {
             if(active && !gateway && enabled) { fail(error,"guard_proxy_conflict"); return NULL; }
             enabled=name;
         }

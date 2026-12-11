@@ -161,7 +161,7 @@ static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *i
     if(!transaction_commit_config(snapshot,"ocserv",&snapshot->source,error)) return false;
     if(proxy_changed&&proxy_name) {
         if(!journal_mark(&snapshot->journal,"proxy",proxy_name,error)||!proxy_apply(&snapshot->uci,proxy_plan_value,error)) return false;
-        size_t index=!strcmp(proxy_name,proxy_names[0]) ? 0 : !strcmp(proxy_name,proxy_names[1]) ? 1 : 2;
+        size_t index=!strcmp(proxy_name,proxy_providers[0].name) ? 0 : !strcmp(proxy_name,proxy_providers[1].name) ? 1 : 2;
         if(!transaction_commit_config(snapshot,proxy_name,&proxies[index],error)) return false;
         J *file=member(proxy_plan_value,"file"); const char *before=string_value(member(file,"before")),*after=string_value(member(file,"after"));
         if(before&&after) {
@@ -197,18 +197,18 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     proposed=settings_proposed(previous,values,dns,routes);
     if(!config_pending("ocserv",error)||!config_pending("firewall",error)) goto done;
     for(size_t i=0;i<3;i++) {
-        if(!config_pending(proxy_names[i],error)||!read_proxy(proxy_names[i],&proxies[i],error)) goto done;
-        if(proxies[i].exists&&!config_import(&snapshot->uci,proxy_names[i],&proxies[i],error)) goto done;
+        if(!config_pending(proxy_providers[i].name,error)||!read_proxy(proxy_providers[i].name,&proxies[i],error)) goto done;
+        if(proxies[i].exists&&!config_import(&snapshot->uci,proxy_providers[i].name,&proxies[i],error)) goto done;
     }
     proxy_plan_value=proxy_plan(&snapshot->uci,values,read_file,NULL,error);
     if(error->code) goto done;
     proxy_name=string_member(proxy_plan_value,"name",NULL);
-    for(size_t i=0;i<3;i++) if(!proxy_unchanged(proxy_names[i],&proxies[i],error)) goto done;
+    for(size_t i=0;i<3;i++) if(!proxy_unchanged(proxy_providers[i].name,&proxies[i],error)) goto done;
     proxy_changed=!proxy_matches(&snapshot->uci,proxy_plan_value);
     if(proxy_name) {
-        size_t index=!strcmp(proxy_name,proxy_names[0]) ? 0 : !strcmp(proxy_name,proxy_names[1]) ? 1 : 2;
+        size_t index=!strcmp(proxy_name,proxy_providers[0].name) ? 0 : !strcmp(proxy_name,proxy_providers[1].name) ? 1 : 2;
         if(!proxies[index].exists) { fail(error,"access_requires_proxy"); goto done; }
-        const char *option=index ? "enabled" : "enable";
+        const char *option=proxy_providers[index].enabled_option;
         proxy_enabled=str_eq(config_get(&snapshot->uci,proxy_name,"config",option,""),"1");
     }
     if(field_eq(values,"account_policy","1")) {

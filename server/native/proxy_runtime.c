@@ -6,29 +6,35 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #define PORT_LIMIT 256
+#define PORT_TOTAL (3 * PORT_LIMIT)
 #define SOCKET_TABLE_LIMIT ((size_t)4194304)
-typedef struct { const char *name,*table,*dns,*ingress; } ProxyRuntimeInfo;
-static const ProxyRuntimeInfo entries[]={
-    {"openclash","fw4","openclash_dns_redirect",NULL},
-    {"nikki","nikki","lan_dns_hijack","lan_inbound_device"},
-    {"momo","momo","lan_dns_hijack","lan_inbound_device"}
-};
+
 bool proxy_process_running(J *data,const char *name) {
-    if(!name || !*name) return false;
-    J *service=member(data,name),*instances=member(service,"instances"),*instance=member(instances,name);
-    return flag(instance,"running");
+    const ProxyProvider *provider=proxy_provider(name);
+    if(!provider) return false;
+    J *instances=member(member(data,name),"instances");
+    if(provider->enabled_option) return flag(member(instances,name),"running");
+    if(json_object_is_type(instances,json_type_object)) {
+        json_object_object_foreach(instances,key,value) { (void)key; if(flag(value,"running")) return true; }
+    }
+    return false;
+}
+static int port_compare(const void *a,const void *b) {
+    unsigned x=*(const unsigned *)a,y=*(const unsigned *)b;
+    return (x>y)-(x<y);
 }
 static bool parse_port(J *value,unsigned *port) {
     uint64_t number=0;
     if(json_object_is_type(value,json_type_int)) number=json_object_get_uint64(value);
     else if(json_object_is_type(value,json_type_string)) {
-        if(!decimal(json_object_get_string(value),65535,&number)) return false;
+        if(!decimal(string_value(value),65535,&number)) return false;
     } else if(json_object_is_type(value,json_type_double)) {
         double number_double=json_object_get_double(value);
         if(!isfinite(number_double) || number_double<1 || number_double>65535) return false;
@@ -56,7 +62,7 @@ bool proxy_target_ports(J *data,const char *kind,unsigned *ports,size_t capacity
             ports[(*count)++]=port;
         }
     }
-    for(size_t i=0;i<*count;i++) for(size_t j=i+1;j<*count;j++) if(ports[j]<ports[i]) { unsigned swap=ports[i]; ports[i]=ports[j]; ports[j]=swap; }
+    qsort(ports,*count,sizeof(*ports),port_compare);
     return true;
 }
 static bool hex_port(const char *start,const char *end,unsigned *port) {
@@ -86,24 +92,36 @@ bool proxy_proc_port_line(const char *line,unsigned *port,char state[3]) {
     if(strlen(p)<2 || !isxdigit((unsigned char)p[0]) || !isxdigit((unsigned char)p[1])) return false;
     state[0]=(char)toupper((unsigned char)p[0]); state[1]=(char)toupper((unsigned char)p[1]); state[2]=0; return true;
 }
-static void mark_port_line(const char *line,const char *wanted_state,unsigned char *found,const unsigned *ports,size_t count,size_t *remaining) {
-    unsigned port; char state[3];
-    if(!proxy_proc_port_line(line,&port,state) || strcmp(state,wanted_state) || found[port]) return;
-    for(size_t j=0;j<count;j++) if(ports[j]==port) { found[port]=1; (*remaining)--; break; }
+typedef struct {
+    unsigned ports[PORT_TOTAL];
+    unsigned char found[PORT_TOTAL];
+    size_t count;
+    bool known[2];
+} SocketEvidence;
+
+static size_t port_index(const SocketEvidence *s,unsigned port) {
+    const unsigned *entry=bsearch(&port,s->ports,s->count,sizeof(*entry),port_compare);
+    return entry ? (size_t)(entry-s->ports) : s->count;
 }
-static bool scan_table(const char *path,const char *wanted_state,unsigned char *found,const unsigned *ports,size_t count,size_t *remaining) {
+static void mark_port_line(const char *line,unsigned protocol,SocketEvidence *s,size_t *remaining) {
+    unsigned port; char state[3];
+    if(!proxy_proc_port_line(line,&port,state) || strcmp(state,protocol ? "07" : "0A")) return;
+    size_t index=port_index(s,port); unsigned mask=1u<<protocol;
+    if(index<s->count && !(s->found[index]&mask)) { s->found[index]|=mask; (*remaining)--; }
+}
+static bool scan_table(const char *path,unsigned protocol,SocketEvidence *s,size_t *remaining) {
     int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK); if(fd<0) return false;
     struct stat st; if(fstat(fd,&st) || !S_ISREG(st.st_mode)) { close(fd); return false; }
     char chunk[4096],line[512]; size_t total=0,used=0; bool complete=true,overflow=false;
     for(;;) {
         ssize_t n=read(fd,chunk,sizeof(chunk));
         if(n<0) { if(errno==EINTR) continue; complete=false; break; }
-        if(!n) { if(used && !overflow) { line[used]=0; mark_port_line(line,wanted_state,found,ports,count,remaining); } break; }
+        if(!n) { if(used && !overflow) { line[used]=0; mark_port_line(line,protocol,s,remaining); } break; }
         total+=(size_t)n; if(total>SOCKET_TABLE_LIMIT) { complete=false; break; }
         for(ssize_t i=0;i<n;i++) {
             if(chunk[i]=='\n') {
                 line[used]=0;
-                if(!overflow) mark_port_line(line,wanted_state,found,ports,count,remaining);
+                if(!overflow) mark_port_line(line,protocol,s,remaining);
                 used=0; overflow=false;
                 if(!*remaining) goto done;
             } else if(used+1<sizeof(line) && !overflow) line[used++]=chunk[i];
@@ -114,36 +132,167 @@ done:
     if(close(fd)) complete=false;
     return complete;
 }
-static bool listeners_ready(const unsigned *ports,size_t count) {
-    for(size_t protocol=0;protocol<2;protocol++) {
-        unsigned char *found=calloc(65536,1); if(!found) return false;
-        size_t remaining=count; const char *name=protocol ? "udp" : "tcp",*state=protocol ? "07" : "0A";
+static void probe_listeners(SocketEvidence *s,const ProxyProbe *probe) {
+    qsort(s->ports,s->count,sizeof(*s->ports),port_compare);
+    size_t unique=0;
+    for(size_t i=0;i<s->count;i++) if(!unique || s->ports[unique-1]!=s->ports[i]) s->ports[unique++]=s->ports[i];
+    s->count=unique;
+    for(unsigned protocol=0;protocol<2;protocol++) {
+        size_t remaining=unique; s->known[protocol]=true;
         for(size_t family=0;family<2 && remaining;family++) {
-            Text path={0}; text_format(&path,"/proc/net/%s%s",name,family ? "6" : "");
-            (void)scan_table(path.data,state,found,ports,count,&remaining); text_free(&path);
+            Text path={0}; text_format(&path,"%s/%s%s",probe->proc_net,protocol ? "udp" : "tcp",family ? "6" : "");
+            if(!scan_table(path.data,protocol,s,&remaining)) s->known[protocol]=false;
+            text_free(&path);
         }
-        bool ready=!remaining; free(found); if(!ready) return false;
     }
-    return true;
 }
-bool proxy_ready(const char *name,bool managed) {
-    if(!name) return false;
-    const ProxyRuntimeInfo *entry=NULL;
-    for(size_t i=0;i<sizeof(entries)/sizeof(entries[0]);i++) if(!strcmp(name,entries[i].name)) entry=&entries[i];
-    if(!entry) return false;
+static bool default_installed(const char *name,void *context) {
+    (void)context;
+    Text path={0}; text_format(&path,"/etc/init.d/%s",name);
+    bool installed=access(path.data,F_OK)==0; text_free(&path); return installed;
+}
+static J *default_services(const char *name,void *context) {
+    (void)context;
     J *input=json_object_new_object(); put_string(input,"name",name); Error error={0};
     J *data=bus_call("service","list",input,3000,&error); json_object_put(input);
-    bool ready=data && proxy_process_running(data,name); json_object_put(data); if(!ready || !managed) return ready;
-    if(entry->ingress) {
-        const char *args[]={"/usr/sbin/nft","list","set","inet",entry->table,entry->ingress,NULL}; Text output={0};
-        CommandOptions options={.timeout_ms=3000,.limit=COMMAND_LIMIT};
-        ready=command_run(args,&options,&output)==0 && strstr(output.data ? output.data : "", "\"vpns*\"")!=NULL; text_free(&output);
-        if(!ready) return false;
-    }
-    const char *args[]={"/usr/sbin/nft","-j","list","chain","inet",entry->table,entry->dns,NULL}; Text output={0};
+    return data;
+}
+static int default_command(const char *const *args,Text *output,void *context) {
+    (void)context;
     CommandOptions options={.timeout_ms=3000,.limit=COMMAND_LIMIT};
-    int status=command_run(args,&options,&output); J *chain=status==0 ? parse_json(output.data,output.length,false,&error) : NULL; text_free(&output);
-    unsigned ports[PORT_LIMIT]; size_t count=0;
-    ready=chain && proxy_target_ports(chain,"redirect",ports,PORT_LIMIT,&count) && count>0 && listeners_ready(ports,count);
-    json_object_put(chain); return ready;
+    return command_run(args,&options,output);
+}
+static const ProxyProbe default_probe={.installed=default_installed,.service_list=default_services,
+    .command=default_command,.proc_net="/proc/net"};
+
+static bool provider_running(const ProxyProvider *provider,const ProxyProbe *probe) {
+    J *data=probe->service_list(provider->name,probe->context);
+    bool running=proxy_process_running(data,provider->name); json_object_put(data); return running;
+}
+const ProxyProvider *proxy_select_live(Config *config,const ProxyProbe *probe,Error *error) {
+    if(!probe) probe=&default_probe;
+    const ProxyProvider *selected=NULL;
+    for(size_t i=0;i<PROXY_COUNT;i++) {
+        const ProxyProvider *candidate=&proxy_providers[i]; const char *name=candidate->name; bool enabled;
+        if(candidate->enabled_option) {
+            if(!config_load(config,name,error)) return NULL;
+            enabled=str_eq(config_get(config,name,"config",candidate->enabled_option,""),"1");
+        } else enabled=probe->installed(name,probe->context) && provider_running(candidate,probe);
+        if(enabled) {
+            if(selected) { fail(error,"guard_proxy_conflict"); return NULL; }
+            selected=candidate;
+        }
+    }
+    return selected;
+}
+static bool ingress_ready(const ProxyProvider *provider,const ProxyProbe *probe) {
+    if(!provider->ingress) return true;
+    const char *args[]={"/usr/sbin/nft","list","set","inet",provider->table,provider->ingress,NULL}; Text output={0};
+    bool ready=probe->command(args,&output,probe->context)==0 && output.data && strstr(output.data,"\"vpns*\"");
+    text_free(&output); return ready;
+}
+static J *command_json(const ProxyProbe *probe,const char *const *args) {
+    Text output={0}; Error ignored={0};
+    /* nft represents verdicts such as return as null-valued expressions. */
+    J *result=probe->command(args,&output,probe->context)==0 ? parse_json(output.data,output.length,true,&ignored) : NULL;
+    text_free(&output); return result;
+}
+static bool chain_ports(const ProxyProvider *provider,const ProxyProbe *probe,const char *chain,const char *kind,
+    unsigned ports[PORT_LIMIT],size_t *count) {
+    const char *args[]={"/usr/sbin/nft","-j","list","chain","inet",provider->table,chain,NULL};
+    J *data=command_json(probe,args);
+    bool available=proxy_target_ports(data,kind,ports,PORT_LIMIT,count);
+    json_object_put(data); if(!available) *count=0;
+    return available;
+}
+bool proxy_ready(const char *name,bool managed) {
+    const ProxyProvider *provider=proxy_provider(name); const ProxyProbe *probe=&default_probe;
+    if(!provider || !provider->enabled_option || !provider_running(provider,probe)) return false;
+    if(!managed) return true;
+    SocketEvidence sockets={0};
+    if(!ingress_ready(provider,probe) || !chain_ports(provider,probe,provider->dns,"redirect",sockets.ports,&sockets.count) || !sockets.count) return false;
+    probe_listeners(&sockets,probe);
+    for(size_t i=0;i<sockets.count;i++) if(sockets.found[i]!=3) return false;
+    return true;
+}
+static void add_target(J *targets,const ProxyProvider *provider,const ProxyProbe *probe,SocketEvidence *s,
+    const char *chain,const char *kind,const char *label) {
+    J *target=json_object_new_object(),*ports=json_object_new_array(); size_t count=0;
+    bool available=chain_ports(provider,probe,chain,kind,s->ports+s->count,&count);
+    put_string(target,"label",label); put_bool(target,"available",available);
+    for(size_t i=0;i<count;i++) {
+        J *row=json_object_new_object(); put_int(row,"port",s->ports[s->count+i]); json_object_array_add(ports,row);
+    }
+    s->count+=count;
+    json_object_object_add(target,"ports",ports); json_object_object_add(targets,chain,target);
+}
+static J *tun_status(Config *config,const char *name,const ProxyProbe *probe) {
+    J *out=json_object_new_object(); uint64_t table;
+    if(!decimal(config_get(config,name,"routing","tun_route_table","81"),UINT32_MAX,&table) || !table) return out;
+    put_int(out,"table",(int64_t)table);
+    char number[11]; snprintf(number,sizeof(number),"%u",(unsigned)table);
+    const char *route_args[]={"/sbin/ip","-j","-4","route","show","table",number,NULL};
+    J *routes=command_json(probe,route_args);
+    if(json_object_is_type(routes,json_type_array)) {
+        for(size_t i=0;i<json_object_array_length(routes);i++) {
+            J *route=json_object_array_get_idx(routes,i); const char *device=string_value(member(route,"dev"));
+            if(field_eq(route,"dst","default") && device) { put_string(out,"device",device); break; }
+        }
+    }
+    json_object_put(routes);
+    const char *rule_args[]={"/sbin/ip","-j","-4","rule","show",NULL};
+    J *rules=command_json(probe,rule_args);
+    if(json_object_is_type(rules,json_type_array)) {
+        bool found=false;
+        for(size_t i=0;i<json_object_array_length(rules);i++) {
+            J *rule=json_object_array_get_idx(rules,i),*value=member(rule,"table"); uint64_t parsed=0;
+            if(json_object_is_type(value,json_type_int)) parsed=json_object_get_uint64(value);
+            else (void)decimal(string_value(value),UINT32_MAX,&parsed);
+            if(parsed==table && member(rule,"fwmark")) { found=true; break; }
+        }
+        put_bool(out,"rule",found);
+    }
+    json_object_put(rules); return out;
+}
+J *proxy_diagnostics(Config *config,J *settings,const ProxyProbe *probe,Error *error) {
+    if(!probe) probe=&default_probe;
+    if(field_eq(settings,"account_policy","1") && field_eq(settings,"proxy_mode","gateway")) {
+        J *out=json_object_new_object(); put_string(out,"mode","gateway"); put_string(out,"proxy","gateway");
+        const char *gateway=string_value(member(settings,"proxy_gateway")),*dns=string_value(member(settings,"proxy_dns"));
+        if(gateway) put_string(out,"gateway",gateway);
+        if(dns) put_string(out,"dns",dns);
+        return out;
+    }
+    const ProxyProvider *provider=proxy_select_live(config,probe,error);
+    if(!provider) { fail(error,"guard_requires_proxy"); return NULL; }
+    const char *name=provider->name;
+    bool supported=provider->enabled_option!=NULL, running=!supported || provider_running(provider,probe);
+    J *out=json_object_new_object(),*targets=json_object_new_object(); put_string(out,"proxy",name); put_string(out,"label",provider->label);
+    put_bool(out,"supported",supported); put_bool(out,"running",running); json_object_object_add(out,"targets",targets);
+    if(!running || !supported) return out;
+    const char *tcp=NULL,*udp=NULL; bool modes=provider->ingress!=NULL;
+    if(modes) {
+        put_bool(out,"ingress_ready",ingress_ready(provider,probe));
+        tcp=config_get(config,name,"proxy","tcp_mode",NULL); udp=config_get(config,name,"proxy","udp_mode",NULL);
+        if(tcp) put_string(out,"tcp_mode",tcp);
+        if(udp) put_string(out,"udp_mode",udp);
+    }
+    SocketEvidence sockets={0};
+    add_target(targets,provider,probe,&sockets,provider->dns,"redirect","DNS");
+    if(!modes || str_eq(tcp,"redirect")) add_target(targets,provider,probe,&sockets,provider->redirect,"redirect","Redirect");
+    if(!modes || str_eq(tcp,"tproxy") || str_eq(udp,"tproxy")) add_target(targets,provider,probe,&sockets,provider->tproxy,"tproxy","TPROXY");
+    probe_listeners(&sockets,probe);
+    json_object_object_foreach(targets,chain,target) {
+        (void)chain; J *ports=member(target,"ports");
+        for(size_t i=0;i<json_object_array_length(ports);i++) {
+            J *row=json_object_array_get_idx(ports,i); size_t index=port_index(&sockets,(unsigned)json_object_get_int(member(row,"port")));
+            if(index==sockets.count) continue;
+            for(unsigned p=0;p<2;p++) {
+                bool found=(sockets.found[index]&(1u<<p))!=0;
+                if(found || sockets.known[p]) put_bool(row,p ? "udp" : "tcp",found);
+            }
+        }
+    }
+    if(str_eq(tcp,"tun") || str_eq(udp,"tun")) json_object_object_add(out,"tun",tun_status(config,name,probe));
+    return out;
 }
