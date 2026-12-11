@@ -25,9 +25,10 @@
 - certificate.c、profile.c、distribution.c：直接使用 GnuTLS 校验证书私钥匹配、SPKI pin、CA 链、TLS 服务端用途和主机名；导出 CA 前拒绝非证书数据，导出前复核证书快照。保持 `.vpn` 版本 1、原平台选项和文件名。无 Lua 或子进程依赖的证书校验，不影响客户端程序。
 - management.c：管理动作共用租约、恢复日志、修订校验和 UCI 暂存冲突检查。动作仍是内部接口，未接认证 RPC；Guard 状态存在时拒绝原生设置变更。服务操作保留停止/重启确认，只有在开始执行前未取得租约的 `busy` 允许后台重试。
 - read_model.c：独立投影保存设置与账号、在线概要/明细、证书能力、代理诊断和已保存的 Guard 状态；只把 UI 所需字段放入响应，不返回密码哈希，缺少经认证的权限上下文时默认为只读。APK 版本从本地元数据有界流读。这些接口未替换生产 Lua。
-- guard_state.c、guard_ownership.c：验证并只读投影旧 Guard v5 状态；损坏日志报告需要恢复，不覆盖原件。确认要求有效期限、原管理员 IPv4 和一次性令牌；读接口只有在已验证相应权限且可信 HTTP 对端与原管理员一致时才返回令牌。恢复比较原始快照、已应用值和当前值，保留其他编辑器的更改。状态转换和 UCI 合并目前仅在内存执行；尚未接入持久化工作进程、网络规则应用和服务恢复。
+- guard_state.c、guard_ownership.c：验证并投影 Guard v5 状态；损坏日志报告需要恢复，不覆盖原件。确认要求有效期限、原管理员 IPv4 和一次性令牌；读接口只有在已验证相应权限且可信 HTTP 对端与原管理员一致时才返回令牌。恢复比较原始快照、已应用值和当前值，保留其他编辑器的更改。
 - guard_preflight.c：按需读取 Guard 可用性。一次 netifd 快照验证 LAN/WAN，区分 WAN 不存在与查询失败；检查管理端地址、代理模式、端口冲突、硬件加速旁路及 VPN 地址池。浏览器请求字段不能补填管理端地址。该模块只读，仍未接生产管理入口。
 - guard_plan.c：在内存生成 Guard 防火墙、VPN 与受管代理的候选修改，沿用原 nft 模板；按选项记录并保留未接管的设置，不写 UCI、不运行命令。Linux 回归用实际模板和隔离的 libuci 游标验证计划、应用投影及回退。
+- guard_worker.c、guard_files.c：在管理租约下先持久化状态，再准备和执行受管文件计划。提交前核对快照，每个文件独立原子替换；不把多个文件视为一次原子写入，也不承诺锁外编辑器与替换之间没有竞态。部分失败后丢弃旧计划，从日志和当前值重建回退，成功后才移除活动日志。回退失败留待显式重试或开机恢复，不在普通工作进程唤醒时反复重启服务。测试只使用临时目录和故障注入；生产回调和 procd 入口尚未接线。
 
 Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c/GnuTLS/libcrypt 开发包、OpenSSL 命令行和 Python lupa，运行 `sh scripts/test-native-server.sh`。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试（含账号动作故障回滚）及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 

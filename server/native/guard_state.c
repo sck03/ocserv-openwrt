@@ -6,7 +6,7 @@
 
 typedef enum { INVALID, QUEUED, APPLYING, PENDING, ENABLED, RESTORING, RECOVERY_FAILED } Phase;
 static const char *const phases[]={NULL,"queued","applying","pending","enabled","restoring","recovery_failed"};
-static const char *const packages[]={"firewall","dhcp","ocserv","openclash","nikki","momo"};
+const char *const guard_packages[GUARD_PACKAGE_COUNT]={"firewall","dhcp","openclash","nikki","momo","ocserv"};
 typedef struct { const char *package,*id,*key; } OpKey;
 
 static Phase phase(J *state) {
@@ -107,9 +107,9 @@ bool guard_state_validate(J *state,Error *error) {
     J *token=member(state,"token");
     if((p==ENABLED && token) || ((p==QUEUED || p==APPLYING || p==PENDING || token) && !token_valid(string_value(token))))
         return fail(error,"guard_state_invalid");
-    if(!json_object_is_type(before,json_type_object) || (size_t)json_object_object_length(before)!=sizeof(packages)/sizeof(packages[0]))
+    if(!json_object_is_type(before,json_type_object) || (size_t)json_object_object_length(before)!=GUARD_PACKAGE_COUNT)
         return fail(error,"guard_state_invalid");
-    for(size_t i=0;i<sizeof(packages)/sizeof(packages[0]);i++) if(!saved_file(member(before,packages[i]))) return fail(error,"guard_state_invalid");
+    for(size_t i=0;i<GUARD_PACKAGE_COUNT;i++) if(!saved_file(member(before,guard_packages[i]))) return fail(error,"guard_state_invalid");
     return (operations_valid(member(state,"ops"),proxy,accounts) && files_valid(member(state,"files"),proxy,accounts)) || fail(error,"guard_state_invalid");
 }
 static bool same_peer(J *state,const char *trusted_peer) {
@@ -149,22 +149,29 @@ GuardWork guard_next_work(J *state,uint64_t now,bool boot,Error *error) {
     switch(phase(state)) {
     case QUEUED: return !boot && now<deadline(state) ? GUARD_APPLY : GUARD_RESTORE;
     case PENDING: return !boot && now<deadline(state) ? GUARD_WAIT : GUARD_RESTORE;
-    case APPLYING: case RESTORING: case RECOVERY_FAILED: return GUARD_RESTORE;
+    case APPLYING: case RESTORING: return GUARD_RESTORE;
+    case RECOVERY_FAILED: return boot ? GUARD_RESTORE : GUARD_IDLE;
     default: return GUARD_IDLE;
     }
 }
-static const char *failure_code(J *record) {
+const char *guard_public_failure(const char *value) {
     static const char *const codes[]={"guard_worker_failed","guard_firewall_failed","guard_dns_failed","guard_proxy_failed",
         "guard_confirmation_expired","stale_revision","pending_changes","restart_failed","config_check_failed",
         "guard_state_invalid","write_failed","internal_error"};
-    const char *value=string_value(member(record,"failure"));
     for(size_t i=0;i<sizeof(codes)/sizeof(codes[0]);i++) if(str_eq(value,codes[i])) return codes[i];
     return value ? "internal_error" : NULL;
 }
+static const char *failure_code(J *record) { return guard_public_failure(string_value(member(record,"failure"))); }
+bool guard_state_load(const char *root,J **result,Error *error) {
+    Text path={0}; text_format(&path,"%s/state.json",root); Error local={0};
+    *result=file_json_read(path.data,GUARD_STATE_LIMIT,&local); text_free(&path);
+    if(!local.code && (!*result || guard_state_validate(*result,&local))) return true;
+    json_object_put(*result); *result=NULL;
+    return fail(error,"guard_state_invalid");
+}
 J *guard_saved_status(const char *root,const char *peer,uint64_t now,bool include_last) {
-    Text path={0}; text_format(&path,"%s/state.json",root); Error error={0};
-    J *state=file_json_read(path.data,GUARD_STATE_LIMIT,&error),*out=json_object_new_object(); text_free(&path);
-    if((state && !guard_state_validate(state,&error)) || error.code) {
+    Text path={0}; Error error={0}; J *state=NULL,*out=json_object_new_object();
+    if(!guard_state_load(root,&state,&error)) {
         put_string(out,"phase","recovery_failed"); put_bool(out,"enabled",true); put_string(out,"reason","guard_state_invalid");
     } else if(state) {
         J *info=member(state,"info"); Phase p=phase(state); Text pool={0};

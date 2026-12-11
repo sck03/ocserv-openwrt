@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
+#include "guard_files.h"
 #include "guard_ownership.h"
 #include "guard_preflight.h"
 #include "guard_plan.h"
 #include "guard_state.h"
+#include "guard_worker.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static unsigned checks;
@@ -232,7 +235,148 @@ static void planning(const char *template_path) {
     CHECK(!guard_make_plan(&source,&info,TOKEN,111,&err) && str_eq(err.code,"guard_section_conflict"));
     file_free(&source.rule_template); config_close(&c); json_object_put(before); json_object_put(settings); json_object_put(net); json_object_put(empty);
 }
+typedef struct {
+    const char *root;
+    uint64_t now;
+    unsigned apply_count,restore_count;
+    bool apply_fails,restore_fails,boot_restore;
+} Fixture;
+static void persisted_phase(const char *root,const char *phase) {
+    Error err={0}; J *state=NULL;
+    CHECK(guard_state_load(root,&state,&err) && field_eq(state,"phase",phase)); json_object_put(state);
+}
+static uint64_t fixture_now(void *context) { return ((Fixture *)context)->now; }
+static bool fixture_apply(J *state,void *context,Error *error) {
+    Fixture *f=context; persisted_phase(f->root,"applying"); CHECK(flag(state,"started"));
+    f->apply_count++; f->now+=3; return !f->apply_fails || fail(error,"guard_proxy_failed");
+}
+static bool fixture_restore(J *state,bool boot,size_t *preserved,void *context,Error *error) {
+    Fixture *f=context; persisted_phase(f->root,"restoring"); CHECK(flag(state,"started") && !member(state,"token"));
+    f->restore_count++; f->boot_restore=boot; *preserved=1; return !f->restore_fails || fail(error,"guard_firewall_failed");
+}
+static void worker(void) {
+    char root[]="/tmp/lansyra-guard-worker-XXXXXX"; CHECK(mkdtemp(root));
+    Error err={0}; Fixture f={.root=root,.now=100};
+    GuardWorker job={.root=root,.context=&f,.now=fixture_now,.apply=fixture_apply,.restore=fixture_restore};
+    J *q=queued();
+    CHECK(guard_work_locked(&job,false,&err) && !f.apply_count && !f.restore_count);
+    CHECK(guard_queue_locked(root,q,&err));
+    CHECK(!guard_queue_locked(root,q,&err) && str_eq(err.code,"busy")); err.code=NULL;
+    CHECK(guard_work_locked(&job,false,&err) && f.apply_count==1); persisted_phase(root,"pending");
+    CHECK(guard_work_locked(&job,false,&err) && f.apply_count==1 && !f.restore_count);
+    CHECK(!guard_control_locked(root,GUARD_CONFIRM,f.now,"192.0.2.123",TOKEN,&err) && str_eq(err.code,"guard_confirmation_expired")); err.code=NULL;
+    CHECK(guard_control_locked(root,GUARD_CONFIRM,f.now,ADMIN,TOKEN,&err)); persisted_phase(root,"enabled");
+    CHECK(guard_work_locked(&job,true,&err) && !f.restore_count);
+    CHECK(guard_control_locked(root,GUARD_DISABLE,f.now,NULL,NULL,&err));
+    CHECK(guard_work_locked(&job,false,&err) && f.restore_count==1);
+    J *out=guard_saved_status(root,ADMIN,f.now,true);
+    CHECK(field_eq(out,"phase","disabled") && json_object_get_int64(member(member(out,"last"),"preserved"))==1); json_object_put(out);
+
+    f.apply_fails=f.restore_fails=true; CHECK(guard_queue_locked(root,q,&err));
+    CHECK(!guard_work_locked(&job,false,&err) && str_eq(err.code,"guard_firewall_failed") && f.apply_count==2 && f.restore_count==2);
+    err.code=NULL; persisted_phase(root,"recovery_failed"); f.apply_fails=f.restore_fails=false;
+    CHECK(guard_work_locked(&job,false,&err) && f.apply_count==2 && f.restore_count==2);
+    CHECK(guard_work_locked(&job,true,&err) && f.apply_count==2 && f.restore_count==3 && f.boot_restore);
+    out=guard_saved_status(root,NULL,f.now,true);
+    CHECK(field_eq(member(out,"last"),"failure","guard_proxy_failed")); json_object_put(out);
+    CHECK(guard_queue_locked(root,q,&err) && guard_work_locked(&job,true,&err) && f.apply_count==2 && f.restore_count==3);
+
+    CHECK(guard_queue_locked(root,q,&err) && guard_work_locked(&job,false,&err) && f.apply_count==3);
+    f.now+=121; CHECK(guard_work_locked(&job,false,&err) && f.restore_count==4 && !f.boot_restore);
+    out=guard_saved_status(root,ADMIN,f.now,true);
+    CHECK(field_eq(member(out,"last"),"failure","guard_confirmation_expired")); json_object_put(out);
+    CHECK(guard_control_locked(root,GUARD_DISABLE,f.now,NULL,NULL,&err));
+
+    Text path={0}; text_format(&path,"%s/state.json",root);
+    CHECK(file_write(path.data,"bad",3,GUARD_STATE_LIMIT,&err));
+    CHECK(!guard_work_locked(&job,false,&err) && str_eq(err.code,"guard_state_invalid")); err.code=NULL;
+    CHECK(!guard_queue_locked(root,q,&err) && str_eq(err.code,"guard_state_invalid")); err.code=NULL;
+    File unchanged={0}; CHECK(file_read(path.data,16,&unchanged,&err) && str_eq(unchanged.data,"bad")); file_free(&unchanged);
+    CHECK(file_remove(path.data,false,&err)); text_free(&path);
+    text_format(&path,"%s/last-backup.json",root); CHECK(file_remove(path.data,false,&err)); text_free(&path);
+    text_format(&path,"%s/result.json",root); CHECK(file_remove(path.data,false,&err)); text_free(&path);
+    CHECK(!rmdir(root)); json_object_put(q);
+}
+
+static void stage_directory(const char *root,const char *name,bool create) {
+    Text path={0}; text_format(&path,"%s%s",root,name);
+    CHECK(create ? !mkdir(path.data,0700) : !rmdir(path.data)); text_free(&path);
+}
+static void stage_fixture_write(const char *root,const char *name,const char *text) {
+    Text path={0}; text_format(&path,"%s%s",root,name); Error err={0};
+    CHECK(text ? file_write(path.data,text,strlen(text),FILE_LIMIT,&err) : file_remove(path.data,false,&err)); text_free(&path);
+}
+static File stage_fixture_read(const char *root,const char *name) {
+    Text path={0}; text_format(&path,"%s%s",root,name); Error err={0}; File value={0};
+    CHECK(file_read(path.data,FILE_LIMIT,&value,&err)); text_free(&path); return value;
+}
+static void stage_fixture_expect(const char *root,const char *name,const char *text) {
+    File actual=stage_fixture_read(root,name);
+    CHECK(text ? actual.exists && str_eq(actual.data,text) : !actual.exists); file_free(&actual);
+}
+static void stage_firewall(const char *root,const char *flow,const char *hw,bool guard) {
+    File source=stage_fixture_read(root,"/etc/config/firewall"); Error err={0}; Config config={0};
+    CHECK(source.exists && config_open(&config,&err) && config_import(&config,"firewall",&source,&err));
+    CHECK(str_eq(config_get(&config,"firewall","defaults","flow_offloading",NULL),flow));
+    CHECK(str_eq(config_get(&config,"firewall","defaults","flow_offloading_hw",NULL),hw));
+    CHECK(guard==str_eq(config_get(&config,"firewall","lansyra_guard","path",NULL),GUARD_RULE_FILE));
+    config_close(&config); file_free(&source);
+}
+static void staging(void) {
+    char root[]="/tmp/lansyra-guard-files-XXXXXX"; CHECK(mkdtemp(root));
+    stage_directory(root,"/etc",true); stage_directory(root,"/etc/config",true);
+    stage_directory(root,"/etc/ocserv",true); stage_directory(root,GUARD_ROOT,true);
+    stage_fixture_write(root,"/etc/config/firewall",firewall);
+    stage_fixture_write(root,"/etc/config/ocserv","private password archive");
+    stage_fixture_write(root,GUARD_LOCAL_FILE,"old");
+    J *q=queued(); Error err={0}; GuardStage stage={0};
+
+    /* Even an unchanged package is a precondition of the apply plan. */
+    CHECK(guard_stage_build(&stage,q,root,false,&err));
+    stage_fixture_write(root,"/etc/config/ocserv","foreign edit");
+    CHECK(!guard_stage_commit(&stage,&err) && str_eq(err.code,"stale_revision")); err.code=NULL;
+    stage_fixture_expect(root,"/etc/config/firewall",firewall);
+    stage_fixture_expect(root,GUARD_LOCAL_FILE,"old"); stage_fixture_expect(root,GUARD_RULE_FILE,NULL);
+    stage_fixture_write(root,"/etc/config/ocserv","private password archive");
+    CHECK(!guard_stage_commit(&stage,&err) && str_eq(err.code,"guard_state_invalid")); err.code=NULL;
+    guard_stage_free(&stage);
+
+    CHECK(guard_stage_build(&stage,q,root,false,&err) && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+    stage_firewall(root,"0","0",true); stage_fixture_expect(root,GUARD_LOCAL_FILE,"new");
+    stage_fixture_expect(root,GUARD_RULE_FILE,"guard rules");
+    stage_fixture_write(root,"/etc/config/firewall","config defaults defaults\n option flow_offloading '0'\n"
+        " option flow_offloading_hw '9'\nconfig include lansyra_guard\n option path '" GUARD_RULE_FILE "'\n option enabled '1'\n");
+    stage_fixture_write(root,GUARD_LOCAL_FILE,"foreign edit");
+    CHECK(guard_stage_build(&stage,q,root,true,&err) && stage.preserved==2 && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+    stage_firewall(root,"1","9",false); stage_fixture_expect(root,GUARD_LOCAL_FILE,"foreign edit");
+    stage_fixture_expect(root,GUARD_RULE_FILE,NULL);
+    CHECK(guard_stage_build(&stage,q,root,true,&err) && stage.preserved==2 && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+
+    /* Fail at the final file's write after two successful renames. Recovery
+     * reconstructs the inverse from fresh reads and the durable journal. */
+    stage_directory(root,GUARD_ROOT,false);
+    stage_fixture_write(root,"/etc/config/firewall",firewall); stage_fixture_write(root,GUARD_LOCAL_FILE,"old");
+    char journal[]="/tmp/lansyra-guard-stage-journal-XXXXXX"; CHECK(mkdtemp(journal));
+    CHECK(guard_queue_locked(journal,q,&err));
+    CHECK(guard_transition(q,GUARD_START,100,NULL,NULL,&err));
+    Text checkpoint={0}; text_format(&checkpoint,"%s/state.json",journal);
+    CHECK(file_json_write(checkpoint.data,q,GUARD_STATE_LIMIT,&err));
+    CHECK(guard_stage_build(&stage,q,root,false,&err));
+    CHECK(!guard_stage_commit(&stage,&err) && str_eq(err.code,"write_failed")); err.code=NULL;
+    CHECK(!guard_stage_commit(&stage,&err) && str_eq(err.code,"guard_state_invalid")); err.code=NULL;
+    guard_stage_free(&stage); stage_firewall(root,"0","0",true);
+    stage_fixture_expect(root,GUARD_LOCAL_FILE,"new"); stage_fixture_expect(root,GUARD_RULE_FILE,NULL);
+    J *persisted=NULL; CHECK(guard_state_load(journal,&persisted,&err) && field_eq(persisted,"phase","applying"));
+    CHECK(guard_stage_build(&stage,persisted,root,true,&err) && !stage.preserved && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+    stage_firewall(root,"1","1",false); stage_fixture_expect(root,GUARD_LOCAL_FILE,"old"); stage_fixture_expect(root,GUARD_RULE_FILE,NULL);
+
+    json_object_put(persisted); json_object_put(q);
+    CHECK(file_remove(checkpoint.data,false,&err) && !rmdir(journal)); text_free(&checkpoint);
+    stage_fixture_write(root,GUARD_LOCAL_FILE,NULL); stage_fixture_write(root,"/etc/config/firewall",NULL);
+    stage_fixture_write(root,"/etc/config/ocserv",NULL); stage_directory(root,"/etc/config",false);
+    stage_directory(root,"/etc/ocserv",false); stage_directory(root,"/etc",false); CHECK(!rmdir(root));
+}
 int main(int argc,char **argv) {
-    CHECK(argc==2); schema(); transitions(); status(); ownership(); eligibility(); planning(argv[1]);
+    CHECK(argc==2); schema(); transitions(); status(); ownership(); eligibility(); planning(argv[1]); worker(); staging();
     printf("%u native guard checks\n",checks); return 0;
 }
