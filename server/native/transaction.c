@@ -3,13 +3,44 @@
 #include "transaction.h"
 #include "proxy_runtime.h"
 #include "service.h"
+#include <errno.h>
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
-bool transaction_begin(Snapshot *snapshot,bool was_running,bool include_firewall,Error *error) {
+static bool backup_directory(const char *path,Error *error) {
+    bool created=mkdir(path,0755)==0;
+    if(!created && errno!=EEXIST) return fail(error,"write_failed");
+    int fd=open(path,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW);
+    if(fd<0) return fail(error,"write_failed");
+    struct stat st; bool ok=!fstat(fd,&st) && S_ISDIR(st.st_mode);
+    if(close(fd)) ok=false;
+    if(!ok) return fail(error,"write_failed");
+    return !created || file_sync_parent(path,error);
+}
+static bool backup_file(const char *root,const char *name,const File *file,Error *error) {
+    if(!file->exists) return true;
+    Text path={0}; text_format(&path,"%s/%s",root,name);
+    bool ok=file_keep(path.data,file->data,file->length,FILE_LIMIT,error); text_free(&path); return ok;
+}
+bool transaction_begin_at(Snapshot *snapshot,bool was_running,bool include_firewall,const char *backup_root,const char *passwd_path,Error *error) {
     if(!snapshot || !snapshot->journal.root || !snapshot->journal.resolve || snapshot->journal.state) return fail(error,"write_failed");
     if(include_firewall && !snapshot->firewall.exists) return fail(error,"firewall_unavailable");
+    if(!backup_root || !backup_directory(backup_root,error) ||
+       !backup_file(backup_root,"ocserv.uci",&snapshot->source,error) ||
+       !backup_file(backup_root,"ocserv.conf.template",&snapshot->template,error) ||
+       !backup_file(backup_root,"ocserv.conf.local",&snapshot->extra,error) ||
+       (include_firewall && !backup_file(backup_root,"firewall.uci",&snapshot->firewall,error))) return false;
+    if(passwd_path) {
+        File passwd={0}; bool ok=file_read(passwd_path,FILE_LIMIT,&passwd,error) && backup_file(backup_root,"ocpasswd",&passwd,error);
+        file_free(&passwd); if(!ok) return false;
+    }
     return journal_begin(&snapshot->journal,was_running,error);
+}
+bool transaction_begin(Snapshot *snapshot,bool was_running,bool include_firewall,Error *error) {
+    return transaction_begin_at(snapshot,was_running,include_firewall,"/etc/ocserv/easy-backup","/var/etc/ocpasswd",error);
 }
 static bool snapshot_file(Snapshot *snapshot,const char *name,File **file) {
     if(!strcmp(name,"ocserv")) { *file=&snapshot->source; return true; }

@@ -12,5 +12,6 @@ typedef struct {
     void (*invalidate_online)(void *);
     void *context;
 } TransactionHooks;
+bool transaction_begin_at(Snapshot *,bool,bool,const char *,const char *,Error *);
 bool transaction_recover_journal(Journal *,bool,const TransactionHooks *,Error *);
 #endif

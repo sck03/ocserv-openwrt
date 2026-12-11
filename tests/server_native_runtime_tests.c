@@ -82,11 +82,18 @@ static char *resolve_transaction(const char *name,void *context) {
     Text path={0}; text_format(&path,"%s/live/%s",((TransactionFixture *)context)->root,name); return text_take(&path);
 }
 static void transaction_tests(const char *root) {
-    Text live={0},journal={0},path={0}; text_format(&live,"%s/live",root); text_format(&journal,"%s/journal",root); CHECK(!mkdir(live.data,0700));
+    Text live={0},journal={0},backup={0},path={0}; text_format(&live,"%s/live",root); text_format(&journal,"%s/journal",root); text_format(&backup,"%s/backup",root); CHECK(!mkdir(live.data,0700));
     TransactionFixture fixture={.root=root}; Snapshot snapshot={0}; snapshot.journal=(Journal){.root=journal.data,.resolve=resolve_transaction,.context=&fixture};
     Error error={0}; text_format(&path,"%s/live/ocserv",root); CHECK(file_write(path.data,"old",3,FILE_LIMIT,&error));
+    text_free(&path); text_format(&path,"%s/live/firewall",root); CHECK(file_write(path.data,"firewall-old",12,FILE_LIMIT,&error));
+    CHECK(file_read(path.data,FILE_LIMIT,&snapshot.firewall,&error));
+    text_free(&path); text_format(&path,"%s/live/ocserv",root);
     CHECK(file_read(path.data,FILE_LIMIT,&snapshot.source,&error)); File next={.data="new",.length=3,.exists=true};
-    CHECK(transaction_begin(&snapshot,true,false,&error) && transaction_commit(&snapshot,"ocserv",&next,&error));
+    CHECK(transaction_begin_at(&snapshot,true,true,backup.data,NULL,&error) && transaction_commit(&snapshot,"ocserv",&next,&error));
+    Text backup_file_path={0}; text_format(&backup_file_path,"%s/ocserv.uci",backup.data); File backup_file={0};
+    CHECK(file_read(backup_file_path.data,FILE_LIMIT,&backup_file,&error) && backup_file.exists && !strcmp(backup_file.data,"old")); file_free(&backup_file); text_free(&backup_file_path);
+    text_format(&backup_file_path,"%s/firewall.uci",backup.data);
+    CHECK(file_read(backup_file_path.data,FILE_LIMIT,&backup_file,&error) && backup_file.exists && !strcmp(backup_file.data,"firewall-old")); file_free(&backup_file); text_free(&backup_file_path);
     CHECK(snapshot.source.exists && !strcmp(snapshot.source.data,"new"));
     CHECK(journal_mark(&snapshot.journal,"service",NULL,&error) && journal_mark(&snapshot.journal,"access",NULL,&error));
     CHECK(journal_mark(&snapshot.journal,"firewall",NULL,&error) && journal_mark(&snapshot.journal,"proxy","openclash",&error));
@@ -98,18 +105,18 @@ static void transaction_tests(const char *root) {
     CHECK(recovery.invalidated==1 && !strcmp(recovery.order.data,"I;S:ocserv:stop;W:0;A;F;S:firewall:reload;S:openclash:restart;P;S:ocserv:restart;W:1;"));
     File current={0}; CHECK(file_read(path.data,FILE_LIMIT,&current,&error) && !strcmp(current.data,"old")); file_free(&current);
     file_free(&snapshot.source); CHECK(file_read(path.data,FILE_LIMIT,&snapshot.source,&error));
-    CHECK(transaction_begin(&snapshot,false,false,&error)); CHECK(file_write(path.data,"external",8,FILE_LIMIT,&error));
+    CHECK(transaction_begin_at(&snapshot,false,false,backup.data,NULL,&error)); CHECK(file_write(path.data,"external",8,FILE_LIMIT,&error));
     CHECK(!transaction_commit_from(&snapshot,"ocserv",&snapshot.source,&next,&error) && str_eq(error.code,"stale_revision")); error.code=NULL;
     CHECK(journal_finish(&snapshot.journal,&error)); CHECK(file_read(path.data,FILE_LIMIT,&current,&error) && !strcmp(current.data,"external")); file_free(&current);
     text_free(&path); text_format(&path,"%s/live/user_alice",root); CHECK(file_write(path.data,"old-profile",11,FILE_LIMIT,&error));
     File before={0}; CHECK(file_read(path.data,FILE_LIMIT,&before,&error)); File profile={.data="new-profile",.length=11,.exists=true};
-    CHECK(transaction_begin(&snapshot,false,false,&error) && transaction_commit_from(&snapshot,"user_alice",&before,&profile,&error));
+    CHECK(transaction_begin_at(&snapshot,false,false,backup.data,NULL,&error) && transaction_commit_from(&snapshot,"user_alice",&before,&profile,&error));
     CHECK(journal_mark(&snapshot.journal,"service",NULL,&error));
     size_t recorded=recovery.order.length;
     CHECK(transaction_recover_journal(&snapshot.journal,true,&hooks,&error) && recovery.order.length==recorded);
     CHECK(file_read(path.data,FILE_LIMIT,&current,&error) && file_equal(&current,&profile)); file_free(&current); file_free(&before);
     File previous={0}; CHECK(file_read(path.data,FILE_LIMIT,&previous,&error));
-    CHECK(transaction_begin(&snapshot,false,false,&error) && transaction_commit_from(&snapshot,"user_alice",&previous,&profile,&error));
+    CHECK(transaction_begin_at(&snapshot,false,false,backup.data,NULL,&error) && transaction_commit_from(&snapshot,"user_alice",&previous,&profile,&error));
     CHECK(journal_mark(&snapshot.journal,"access",NULL,&error)); recovery.fail_access=true;
     CHECK(!transaction_recover_journal(&snapshot.journal,false,&hooks,&error) && str_eq(error.code,"rollback_failed")); error.code=NULL;
     bool pending=false; CHECK(journal_pending(&snapshot.journal,&pending,&error) && pending);
@@ -120,7 +127,10 @@ static void transaction_tests(const char *root) {
     text_format(&path,"%s/state.json",journal.data); CHECK(file_write(path.data,"{}",2,FILE_LIMIT,&error));
     CHECK(!journal_restore(&snapshot.journal,false,&error) && str_eq(error.code,"rollback_failed") && !snapshot.journal.state); error.code=NULL;
     CHECK(file_remove(path.data,false,&error)); text_free(&path);
-    snapshot_close(&snapshot); text_free(&recovery.order); CHECK(!rmdir(journal.data) && !rmdir(live.data)); text_free(&journal); text_free(&live);
+    const char *backup_names[]={"ocserv.uci","firewall.uci"};
+    for(size_t i=0;i<2;i++) { text_format(&path,"%s/%s",backup.data,backup_names[i]); CHECK(file_remove(path.data,false,&error)); text_free(&path); }
+    text_format(&path,"%s/live/firewall",root); CHECK(file_remove(path.data,false,&error)); text_free(&path);
+    snapshot_close(&snapshot); text_free(&recovery.order); CHECK(!rmdir(backup.data) && !rmdir(journal.data) && !rmdir(live.data)); text_free(&backup); text_free(&journal); text_free(&live);
 }
 typedef struct { uint64_t now; unsigned calls,id; bool invalidate_during_query; OnlineCache *cache; } OnlineFixture;
 static uint64_t online_clock(void *context) { return ((OnlineFixture *)context)->now; }
