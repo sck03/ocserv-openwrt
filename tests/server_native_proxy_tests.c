@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "proxy_runtime.h"
+#include "proxy_lifecycle.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,7 +68,31 @@ static void table(const char *root,const char *name,const char *content) {
     text_free(&path);
 }
 
+static void ingress(void) {
+    char source[]="config proxy 'proxy'\n option enabled '0'\n option tcp_mode 'tproxy'\n"
+        "config lan_access_control 'first'\n option enabled '1'\n list ip '192.0.2.0/24'\n"
+        "config lan_access_control 'lansyra_vpn'\n list mac '00:01:02:03:04:05'\n option label 'preserve me'\n";
+    Error error={0}; Config config={0}; Pool pool={0}; bool changed=false;
+    File input={.data=source,.length=strlen(source),.exists=true};
+    CHECK(config_open(&config,&error) && config_import(&config,"nikki",&input,&error));
+    CHECK(pool4("198.51.100.0","255.255.255.0",&pool,&error));
+    const ProxyProvider *provider=proxy_provider("nikki");
+    CHECK(proxy_ingress_config(&config,provider,&pool,"2001:db8::/64",&changed,&error) && changed);
+    J *rows=config_sections(&config,"nikki","lan_access_control"),*row=json_object_array_get_idx(rows,0);
+    CHECK(field_eq(row,".name","lansyra_vpn") && field_eq(row,"label","preserve me") && !member(row,"mac"));
+    CHECK(str_eq(string_value(json_object_array_get_idx(member(row,"ip"),0)),"198.51.100.0/24"));
+    CHECK(str_eq(string_value(json_object_array_get_idx(member(row,"ip6"),0)),"2001:db8::/64"));
+    CHECK(field_eq(json_object_array_get_idx(rows,1),"enabled","1")); json_object_put(rows);
+    CHECK(proxy_ingress_config(&config,provider,&pool,"2001:db8::/64",&changed,&error) && !changed);
+    CHECK(proxy_ingress_config(&config,provider,&pool,"",&changed,&error) && changed);
+    CHECK(!config_get(&config,"nikki","lansyra_vpn","ip6",NULL));
+    CHECK(str_eq(config_get(&config,"nikki","proxy","tcp_mode",NULL),"tproxy"));
+    CHECK(config_string(&config,"nikki","lansyra_vpn",NULL,"foreign",&error));
+    CHECK(!proxy_ingress_config(&config,provider,&pool,"",&changed,&error) && str_eq(error.code,"guard_section_conflict"));
+    config_close(&config);
+}
 int main(void) {
+    ingress();
     Error error={0}; Config config={0}; CHECK(config_open(&config,&error));
     load(&config,"openclash","config main config\n option enable 0\n");
     load(&config,"nikki","config main config\n option enabled 1\nconfig proxy proxy\n option tcp_mode redirect\n option udp_mode tproxy\n");

@@ -43,7 +43,7 @@ if(UNIX)
   add_library(lansyra_access STATIC access_runtime.c)
   target_link_libraries(lansyra_access PUBLIC lansyra_config lansyra_bus)
   target_compile_options(lansyra_access PRIVATE -Wall -Wextra -Wpedantic -Werror)
-  add_library(lansyra_runtime STATIC runtime.c service.c proxy_runtime.c transaction.c online.c settings_action.c account_action.c operation.c distribution.c management.c read_model.c rpc_dispatch.c rpc_local.c
+  add_library(lansyra_runtime STATIC runtime.c service.c proxy_runtime.c proxy_lifecycle.c transaction.c online.c settings_action.c account_action.c account_cli.c operation.c distribution.c management.c read_model.c rpc_dispatch.c rpc_local.c
     guard_state.c guard_ownership.c guard_preflight.c guard_plan.c guard_worker.c guard_files.c guard_checks.c guard_services.c guard_nft.c guard_runtime.c guard_log.c guard_watch.c)
   find_library(CRYPT_LIBRARY crypt)
   include(CheckSymbolExists)

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
 #include "account_action.h"
+#include "account_cli.h"
 #include "config.h"
 #include <crypt.h>
 #include <dirent.h>
@@ -230,7 +231,24 @@ static void clean_directory(const char *path) {
     }
     CHECK(!closedir(dir) && !rmdir(path));
 }
+static void account_cli_projection(void) {
+    Error error={0}; Snapshot snapshot={.revision="fixture-revision"};
+    const char source[]="[{\"id\":\"cfg001\",\"name\":\"staff01\",\"group\":\"team1\",\"access\":\"proxy\",\"password\":\"!disabled\"}]";
+    snapshot.users=parse_json(source,sizeof(source)-1,false,&error); CHECK(snapshot.users);
+    J *request=account_cli_request(&snapshot,"staff01","","test-pass-01",&error);
+    CHECK(request && field_eq(request,"id","cfg001") && !flag(request,"enabled") && field_eq(request,"revision","fixture-revision"));
+    CHECK(field_eq(request,"access","proxy") && field_eq(request,"group","team1")); json_object_put(request);
+    request=account_cli_request(&snapshot,"staff02","direct","test-pass-02",&error);
+    CHECK(request && field_eq(request,"id","") && flag(request,"enabled") && field_eq(request,"group","*")); json_object_put(request);
+    json_object_array_add(snapshot.users,json_clone(json_object_array_get_idx(snapshot.users,0)));
+    CHECK(!account_cli_request(&snapshot,"staff01",NULL,"test-pass-01",&error) && str_eq(error.code,"duplicate_user"));
+    json_object_put(snapshot.users);
+    char input[]="test-pass-01\ntest-pass-02\n"; FILE *stream=fmemopen(input,sizeof(input)-1,"r"); CHECK(stream);
+    error=(Error){0}; CHECK(!account_cli("save","staff01",NULL,stream,&error) && str_eq(error.code,"password_mismatch"));
+    CHECK(!fclose(stream));
+}
 int main(void) {
+    account_cli_projection();
     Fixture fixture={0}; setup(&fixture); local_actions(&fixture); account_policy_actions(&fixture); live_actions(&fixture); preflight_failures(&fixture); stale_snapshot(&fixture);
     clean_directory(fixture.live); clean_directory(fixture.journal); clean_directory(fixture.backup);
     clean_directory(fixture.profiles); clean_directory(fixture.var_etc); CHECK(!rmdir(fixture.root));
