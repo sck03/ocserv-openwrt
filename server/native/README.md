@@ -45,6 +45,6 @@ bash server/tools/build-ocserv.sh /path/to/sdk --native-check-only
 python3 scripts/package-server.py /path/to/sdk --native-check
 ```
 
-输出在 `dist/native-check/<architecture>/`，含 APK、ELF 依赖核查、源码和 SHA256。打包脚本用 SDK 自带的宿主 `apk extract` 审计最终 APK，`BUILDINFO.json` 的 `binary_bytes` 和 `binary_sha256` 来自解包后的 ELF，而不是裁剪前的暂存目录。先核对校验和、固件架构和共享库 ABI。仅在测试设备上提取该 APK 的 `usr/libexec/lansyra-native-check` 到 `/tmp` 并运行 `--version` 和 `--check`；后者需 root 仅读出当前配置修订、ocserv 版本和证书能力，不写入 UCI、不输出密码/密钥、不注册 RPC、不重启任何服务。此 APK **不进入**生产 `install.sh`，不是升级包。
+输出在 `dist/native-check/<architecture>/`，含 APK、ELF 依赖核查、源码和 SHA256。打包脚本用 SDK 自带的宿主 `apk extract` 审计最终 APK，只允许诊断 ELF 和 OpenWrt 生成的本包文件索引；`BUILDINFO.json` 的 `binary_bytes` 和 `binary_sha256` 来自解包后的 ELF，而不是裁剪前的暂存目录。先核对校验和、固件架构和共享库 ABI。仅在测试设备上提取该 APK 的 `usr/libexec/lansyra-native-check` 到 `/tmp` 并运行 `--version` 和 `--check`；后者需 root 仅读出当前配置修订、ocserv 版本和证书能力，不写入 UCI、不输出密码/密钥、不注册 RPC、不重启任何服务。此 APK **不进入**生产 `install.sh`，不是升级包。
 
 最终入口仍需静态管理界面、受 rpcd 会话与 ACL 保护的 JSON-RPC，以及独立工作进程，避免长操作阻塞全局 rpcd 事件循环。Guard 地址只能由经过认证的 HTTP 边界从连接对端取得，并通过只有本机受信任进程能调用的接口传递；普通 JSON-RPC 请求参数和转发头不可提供或覆盖该值。若连接对端不可验证，应禁用相应操作。Guard 恢复、生产安装/卸载切换和实机端到端验收完成前保留旧实现，不删除仍在使用的 Lua、UCI 或恢复资料。

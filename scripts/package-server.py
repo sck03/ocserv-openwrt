@@ -27,6 +27,7 @@ def audit_elf(path, target):
 
 def audit_native_payload(sdk, package, target):
     relative = Path("usr/libexec/lansyra-native-check")
+    index = Path("lib/apk/packages/lansyra-native-check.list")
     # OpenWrt strips the staged .pkgdir tree when creating the APK. Audit the
     # actual payload with the SDK's host tool, never install or run the package.
     with tempfile.TemporaryDirectory(prefix="lansyra-audit-apk-") as directory:
@@ -34,11 +35,19 @@ def audit_native_payload(sdk, package, target):
         subprocess.run([str(sdk / "staging_dir/host/bin/apk"), "extract", "--allow-untrusted",
                         "--destination", str(root), str(package)], check=True, timeout=30)
         payload = {path.relative_to(root) for path in root.rglob("*")}
-        parents = {Path("usr"), relative.parent}
+        # OpenWrt records the installed paths in package-pack.mk. The package's
+        # own index is allowed, but no other metadata or runtime entry point is.
+        parents = (set(relative.parents) | set(index.parents)) - {Path(".")}
         binary = root / relative
-        if (payload != (parents | {relative}) or any((root / parent).is_symlink() for parent in parents) or
-                binary.is_symlink() or not binary.is_file() or not binary.stat().st_mode & 0o111):
-            raise RuntimeError("The native check APK must contain only its executable")
+        inventory = root / index
+        if (payload != (parents | {relative, index}) or
+                any((root / parent).is_symlink() or not (root / parent).is_dir() for parent in parents) or
+                any(path.is_symlink() or not path.is_file() for path in (binary, inventory)) or
+                not binary.stat().st_mode & 0o111 or binary.stat().st_mode & 0o7000):
+            raise RuntimeError("The native check APK must contain only its executable and OpenWrt package index")
+        expected_inventory = f"/{relative.as_posix()}\n".encode("ascii")
+        if inventory.stat().st_size != len(expected_inventory) or inventory.read_bytes() != expected_inventory:
+            raise RuntimeError("The native check APK has an unexpected OpenWrt package index")
         audit_elf(binary, target)
         dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True, timeout=30)
         if not all(re.search(rf"\(NEEDED\).*\[lib{lib}\.so(?:\.[^\]]+)?\]", dynamic) for lib in ("uci", "gnutls", "json-c")):

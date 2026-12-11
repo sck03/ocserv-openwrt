@@ -109,6 +109,7 @@ class ServerPackageTests(unittest.TestCase):
         self.write(f"build_dir/target-fixture/{name}-0.18.0/.pkgdir/{name}/usr/libexec/{name}", self.binary.read_bytes() + b"unstripped")
         path = Path(f"native-apk-fixture/usr/libexec/{name}")
         self.write(path, self.binary.read_bytes())
+        self.write(f"native-apk-fixture/lib/apk/packages/{name}.list", f"/usr/libexec/{name}\n".encode("ascii"))
         (self.root / "LICENSE").write_text("fixture license\n", encoding="ascii")
         binary = self.sdk / path
         binary.chmod(0o755)
@@ -171,6 +172,19 @@ class ServerPackageTests(unittest.TestCase):
             self.native_bundle(binary, "uci", "json-c", "gnutls")
         binary.write_bytes(self.binary.read_bytes())
         (binary.parents[2] / "etc").mkdir()
+        with self.assertRaisesRegex(RuntimeError, "only its executable"):
+            self.native_bundle(binary, "uci", "json-c", "gnutls")
+
+    def test_native_check_accepts_only_the_openwrt_index_for_its_own_binary(self):
+        binary = self.native_candidate()
+        fixture = binary.parents[2]
+        index = fixture / "lib/apk/packages/lansyra-native-check.list"
+        original = index.read_bytes()
+        index.write_bytes(original + b"/etc/init.d/native-check\n")
+        with self.assertRaisesRegex(RuntimeError, "unexpected OpenWrt package index"):
+            self.native_bundle(binary, "uci", "json-c", "gnutls")
+        index.write_bytes(original)
+        (index.parent / "another-package.list").write_bytes(original)
         with self.assertRaisesRegex(RuntimeError, "only its executable"):
             self.native_bundle(binary, "uci", "json-c", "gnutls")
 
