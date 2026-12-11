@@ -19,7 +19,8 @@ static J *list(const RuntimeRunner *runner,bool scoped,Error *error) {
     const char *const rules[]={"/usr/sbin/nft","-j","-a","list","table","inet",GUARD_TABLE,NULL};
     Text text={0}; int status=nft(runner,scoped ? rules : tables,&text);
     Error parse={0};
-    J *result=!status && text.length<=COMMAND_LIMIT ? parse_json(text.data,text.length,false,&parse) : NULL;
+    /* nft's JSON protocol represents verdicts such as drop as null. */
+    J *result=!status && text.length<=COMMAND_LIMIT ? parse_json(text.data,text.length,true,&parse) : NULL;
     text_free(&text);
     J *rows=member(result,"nftables");
     if(!array_limit(rows,4096)) { json_object_put(result); fail(error,"guard_firewall_failed"); return NULL; }

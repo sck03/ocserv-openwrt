@@ -1,8 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#define _GNU_SOURCE
 #include "guard_nft.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #define CHECK(expr) do { if(!(expr)) { fprintf(stderr,"%d: %s\n",__LINE__,#expr); exit(1); } } while(0)
 static const char owner[]="0123456789abcdef0123456789abcdef";
@@ -39,12 +43,13 @@ static int execute(const char *const *args,unsigned timeout,Text *output,void *c
             const char *names[]={"reject_unauthenticated_transit","before_proxy","nat_vpn_to_main_router"};
             for(unsigned i=0;i<3;i++) text_format(output,",{\"chain\":{\"family\":\"inet\",\"table\":\"lansyra_guard\",\"name\":\"%s\",\"hook\":\"%s\"}}",
                 names[i],i==2 ? "postrouting" : "prerouting");
+            text_add(output,",{\"rule\":{\"family\":\"inet\",\"table\":\"lansyra_guard\",\"expr\":[{\"drop\":null}]}}");
         }
         text_add(output,"]}");
     }
     return 0;
 }
-int main(void) {
+static void fixtures(void) {
     Fake fixture={0}; Error error={0}; RuntimeRunner runner={.execute=execute,.context=&fixture};
     CHECK(guard_nft_available(&runner,&error));
     CHECK(guard_nft_remove(&runner,owner,&error) && !fixture.deleted);
@@ -67,5 +72,33 @@ int main(void) {
     CHECK(!guard_nft_remove(&runner,owner,&error) && fixture.deleted==2 && fixture.table==foreign);
     error=(Error){0}; unsigned previous=fixture.calls;
     CHECK(!guard_nft_claim(&runner,"not an owner",&error) && fixture.calls==previous);
+}
+#ifdef __linux__
+static void kernel(void) {
+    /* Never install test policy in the host namespace, even as root. */
+    CHECK(unshare(CLONE_NEWNET)==0);
+    Error error={0}; CommandOptions options={.timeout_ms=5000,.limit=8192};
+    CHECK(guard_nft_available(NULL,&error) && guard_nft_claim(NULL,owner,&error));
+    CHECK(!guard_nft_claim(NULL,owner,&error)); error=(Error){0};
+    const char *const chain1[]={"/usr/sbin/nft","add","chain","inet",GUARD_TABLE,"reject_unauthenticated_transit","{ type filter hook prerouting priority -310; policy accept; }",NULL};
+    const char *const chain2[]={"/usr/sbin/nft","add","chain","inet",GUARD_TABLE,"before_proxy","{ type filter hook prerouting priority -190; policy accept; }",NULL};
+    const char *const chain3[]={"/usr/sbin/nft","add","chain","inet",GUARD_TABLE,"nat_vpn_to_main_router","{ type nat hook postrouting priority srcnat; policy accept; }",NULL};
+    const char *const verdict[]={"/usr/sbin/nft","add","rule","inet",GUARD_TABLE,"before_proxy","counter","drop",NULL};
+    CHECK(!command_run(chain1,&options,NULL) && !command_run(chain2,&options,NULL) && !command_run(chain3,&options,NULL));
+    CHECK(!command_run(verdict,&options,NULL) && guard_nft_verify(NULL,owner,&error));
+    CHECK(guard_nft_remove(NULL,owner,&error) && guard_nft_available(NULL,&error));
+    const char *const foreign_table[]={"/usr/sbin/nft","create","table","inet",GUARD_TABLE,NULL};
+    CHECK(!command_run(foreign_table,&options,NULL));
+    CHECK(!guard_nft_remove(NULL,owner,&error) && str_eq(error.code,"guard_section_conflict")); error=(Error){0};
+    CHECK(!guard_nft_available(NULL,&error) && str_eq(error.code,"guard_section_conflict"));
+}
+#endif
+int main(int argc,char **argv) {
+#ifdef __linux__
+    if(argc==2 && str_eq(argv[1],"--kernel")) { kernel(); return 0; }
+#else
+    (void)argv;
+#endif
+    CHECK(argc==1); fixtures();
     return 0;
 }

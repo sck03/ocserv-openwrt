@@ -3,6 +3,7 @@
 #include "backend.h"
 #include "certificate.h"
 #include "guard_runtime.h"
+#include "guard_watch.h"
 #include "operation.h"
 #include "rpc_local.h"
 #include <limits.h>
@@ -47,12 +48,13 @@ int main(int argc,char **argv) {
         ok=decimal(argv[2],INT_MAX,&fd) && rpc_local((int)fd,&backend,&error);
     } else if(argc==3 && str_eq(argv[1],"operation")) ok=operation_work(&operations,argv[2],&error);
     else if(argc==2 && (str_eq(argv[1],"guard-step") || str_eq(argv[1],"guard-boot"))) ok=guard_runtime_step(str_eq(argv[1],"guard-boot"),&error);
+    else if(argc==2 && str_eq(argv[1],"guard-watch")) ok=guard_watch(&error);
     else if(argc==2 && str_eq(argv[1],"render")) ok=runtime_start(&error);
     else if(argc==3 && str_eq(argv[1],"access") && str_eq(argv[2],"stop")) ok=access_stop(&error);
     else if(argc==3 && str_eq(argv[1],"access") && str_eq(argv[2],"cleanup")) ok=access_cleanup(&error);
     else if(argc==3 && str_eq(argv[1],"access") && str_eq(argv[2],"event")) ok=access_event(&error);
     else if(argc==4 && str_eq(argv[1],"certcheck")) ok=certificate_pair(argv[2],argv[3],&error);
-    else { fputs("usage: lansyra-backend <rpc|operation|guard-step|guard-boot|render|access|certcheck>\n",stderr); return 2; }
+    else { fputs("usage: lansyra-backend <rpc|operation|guard-step|guard-boot|guard-watch|render|access|certcheck>\n",stderr); return 2; }
     if(!ok) {
         const char *code=error.code ? error.code : "bad_request";
         syslog(LOG_ERR,"ocserv-easy: native command failed: %s",code); fprintf(stderr,"%s\n",code);

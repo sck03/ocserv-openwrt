@@ -13,6 +13,9 @@ static unsigned calls;
 static J *kind(const char *method) { J *out=json_object_new_object(); put_string(out,"method",method); return out; }
 static J *query(const char *method,J *request,const BackendPermissions *permissions,const char *trusted_peer,Error *error) {
     (void)request; (void)error; calls++;
+    if(str_eq(method,"download")) {
+        J *file=json_object_new_object(); put_string(file,"filename","Lansyra.vpn"); put_string(file,"content","fixture profile\n"); return file;
+    }
     J *out=kind(method); put_bool(out,"write",permissions->write); put_bool(out,"settings",permissions->settings);
     put_bool(out,"guard",permissions->guard); if(trusted_peer) put_string(out,"peer",trusted_peer);
     return out;
@@ -89,4 +92,11 @@ static void local(bool anonymous) {
     else { CHECK(!flag(result,"ok") && field_eq(result,"error","bad_request") && calls==previous); CHECK(!unlink(name)); }
     json_object_put(result); text_free(&got);
 }
-int main(void) { dispatch(); local(true); local(false); return 0; }
+int main(int argc,char **argv) {
+    if(argc==3 && str_eq(argv[1],"--bridge-fixture")) {
+        uint64_t fd; Error error={0};
+        CHECK(decimal(argv[2],65535,&fd) && rpc_local((int)fd,&backend,&error));
+        return 0;
+    }
+    CHECK(argc==1); dispatch(); local(true); local(false); return 0;
+}

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "read_model.h"
+#include "guard_log.h"
+#include "guard_watch.h"
 #include "guard_preflight.h"
 #include "guard_state.h"
 #include "network_config.h"
@@ -87,6 +89,7 @@ static J *guard_status_query(const char *peer) {
         put_string(out,"proxy",info.proxy->name); put_string(out,"proxy_label",info.proxy->label);
         put_string(out,"lan",info.lan); put_string(out,"admin",info.admin); put_string(out,"pool",info.pool.cidr);
         if(!service_running()) possible=fail(&error,"guard_requires_ocserv");
+        else if(!guard_watch_running()) possible=fail(&error,"guard_worker_failed");
     }
     snapshot_close(&snapshot);
     put_bool(out,"available",possible);
@@ -94,6 +97,7 @@ static J *guard_status_query(const char *peer) {
     return out;
 }
 J *backend_query(const char *method,J *request,const BackendPermissions *permissions,const char *peer,Error *error) {
+    if(str_eq(method,"guard-log")) return guard_log_read();
     bool data=str_eq(method,"data"),summary=str_eq(method,"status"),online=str_eq(method,"online"),
         client=str_eq(method,"client-status"),export=str_eq(method,"download"),proxy=str_eq(method,"proxy-status"),guard=str_eq(method,"guard-status");
     if(!data && !summary && !online && !client && !export && !proxy && !guard) { fail(error,"bad_request"); return NULL; }

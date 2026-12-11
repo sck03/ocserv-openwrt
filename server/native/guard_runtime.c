@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "guard_runtime.h"
 #include "guard_checks.h"
+#include "guard_log.h"
 #include "guard_nft.h"
 #include "guard_plan.h"
 #include "guard_services.h"
+#include "guard_watch.h"
 #include "guard_worker.h"
 #include <string.h>
 
@@ -69,9 +71,12 @@ static bool prepare(J *state,void *context,Error *error) {
 }
 static bool apply(J *state,void *context,Error *error) {
     GuardJob *job=context;
-    return pending(true,error) && snapshot_current(&job->snapshot,error) && guard_nft_claim(NULL,owner(state),error) &&
+    guard_log_event("apply","start");
+    bool ok=pending(true,error) && snapshot_current(&job->snapshot,error) && guard_nft_claim(NULL,owner(state),error) &&
         guard_stage_commit(&job->stage,error) && guard_reload_services(state,GUARD_RELOAD_APPLY,NULL,error) &&
         guard_nft_verify(NULL,owner(state),error);
+    guard_log_event(ok ? "apply" : "operation_failed",ok ? "pending" : error->code);
+    return ok;
 }
 static bool restored_firewall(const GuardStage *stage,Error *error) {
     const File *candidate=guard_stage_candidate(stage,"/etc/config/firewall");
@@ -89,12 +94,16 @@ static bool restored_firewall(const GuardStage *stage,Error *error) {
 }
 static bool restore(J *state,bool boot,size_t *preserved,void *context,Error *error) {
     GuardJob *job=context;
+    guard_log_event("restore",boot ? "boot" : "start");
     guard_stage_free(&job->stage);
-    if(!pending(false,error) || !guard_stage_build(&job->stage,state,NULL,true,error) ||
-       !restored_firewall(&job->stage,error) || !guard_stage_commit(&job->stage,error) ||
-       !guard_nft_remove(NULL,owner(state),error)) return false;
-    *preserved=job->stage.preserved;
-    return guard_reload_services(state,boot ? GUARD_RELOAD_BOOT : GUARD_RELOAD_RESTORE,NULL,error);
+    bool ok=pending(false,error) && guard_stage_build(&job->stage,state,NULL,true,error) &&
+        restored_firewall(&job->stage,error) && guard_stage_commit(&job->stage,error) && guard_nft_remove(NULL,owner(state),error);
+    if(ok) {
+        *preserved=job->stage.preserved;
+        ok=guard_reload_services(state,boot ? GUARD_RELOAD_BOOT : GUARD_RELOAD_RESTORE,NULL,error);
+    }
+    guard_log_event(ok ? "restore" : "restore_failed",ok ? "completed" : error->code);
+    return ok;
 }
 bool guard_runtime_step(bool boot,Error *error) {
     int lock=lease_acquire(WORK_ROOT "/lock",boot ? 100 : 1,100,error);
@@ -114,17 +123,22 @@ J *guard_action_locked(Snapshot *snapshot,J *request,const char *peer,Error *err
     json_object_put(active); if(!owned) return NULL;
     if(str_eq(command,"enable")) {
         if(exists) { fail(error,"busy"); return NULL; }
+        if(!guard_watch_running()) { fail(error,"guard_worker_failed"); return NULL; }
         char token[33],marker[33];
         if(!pending(true,error) || !guard_nft_available(NULL,error) || !random_hex(token,16,error) || !random_hex(marker,16,error)) return NULL;
         J *queued=plan(snapshot,peer,token,marker,now,error);
         bool ok=queued && guard_queue_locked(GUARD_ROOT,queued,error);
         json_object_put(queued); if(!ok) return NULL;
-        effect="guard_queued";
+        effect="guard_queued"; guard_log_event("request","enable");
     } else if(str_eq(command,"confirm")) {
         if(!guard_control_locked(GUARD_ROOT,GUARD_CONFIRM,now,peer,string_value(member(request,"token")),error)) return NULL;
-        effect="guard_enabled";
+        effect="guard_enabled"; guard_log_event("confirmation","enabled");
     } else if(str_eq(command,"disable")) {
-        if(exists && !guard_control_locked(GUARD_ROOT,GUARD_DISABLE,now,peer,NULL,error)) return NULL;
+        if(exists) {
+            if(!guard_watch_running()) { fail(error,"guard_worker_failed"); return NULL; }
+            if(!guard_control_locked(GUARD_ROOT,GUARD_DISABLE,now,peer,NULL,error)) return NULL;
+            guard_log_event("request","disable");
+        }
         effect=exists ? "guard_restoring" : "guard_disabled";
     } else { fail(error,"bad_action"); return NULL; }
     J *result=json_object_new_object(); put_string(result,"effect",effect); return result;

@@ -1,7 +1,7 @@
 {%
 	http.header('Cache-Control', 'no-store');
 	const url = resource + '/ocserv-easy/';
-	const version = 'native-10-1';
+	const assetVersion = 'native-10-1';
 	const options = {
 		base: dispatcher.build_url('admin', 'vpn', 'ocserv'),
 		token: ctx.authtoken,
@@ -12,10 +12,10 @@
 		'api', 'resources', 'dialogs', 'drafts', 'operations', 'app'];
 	include('header');
 %}
-<link rel="stylesheet" href="{{ entityencode(url + 'style.css?v=' + version) }}" />
+<link rel="stylesheet" href="{{ entityencode(url + 'style.css?v=' + assetVersion) }}" />
 <div id="ocserv-easy"></div>
 <script id="ocserv-easy-options" type="application/json">{{ replace(sprintf('%J', options), /</g, '\\u003c') }}</script>
 {% for (let asset in assets): %}
-<script src="{{ entityencode(url + asset + '.js?v=' + version) }}" defer></script>
+<script src="{{ entityencode(url + asset + '.js?v=' + assetVersion) }}" defer></script>
 {% endfor %}
 {% include('footer') %}

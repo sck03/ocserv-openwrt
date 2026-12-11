@@ -6,6 +6,7 @@
 #include "guard_plan.h"
 #include "guard_services.h"
 #include "guard_state.h"
+#include "guard_log.h"
 #include "guard_worker.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -490,7 +491,19 @@ static void staging(void) {
     stage_fixture_write(root,"/etc/config/ocserv",NULL); stage_directory(root,"/etc/config",false);
     stage_directory(root,"/etc/ocserv",false); stage_directory(root,"/etc",false); CHECK(!rmdir(root));
 }
+static void logs(void) {
+    J *rows=json("[{\"time\":13600,\"step\":\"request\",\"code\":\"enable\"},"
+        "{\"time\":99000,\"step\":\"restore\",\"code\":\"completed\",\"detail\":\"must not leak\"},"
+        "{\"time\":99002,\"step\":\"restore_failed\",\"code\":\"unfiltered output\"},"
+        "{\"time\":99004,\"step\":\"unfiltered step\",\"code\":\"completed\"},"
+        "{\"time\":100001,\"step\":\"request\",\"code\":\"disable\"}]");
+    J *out=guard_log_project(rows,100000);
+    CHECK(json_object_array_length(out)==2);
+    J *first=json_object_array_get_idx(out,0),*second=json_object_array_get_idx(out,1);
+    CHECK(field_eq(first,"step","restore") && field_eq(first,"code","completed") && !member(first,"detail"));
+    CHECK(field_eq(second,"code","internal_error")); json_object_put(out); json_object_put(rows);
+}
 int main(int argc,char **argv) {
-    CHECK(argc==2); schema(); transitions(); status(); ownership(); eligibility(); planning(argv[1]); worker(); service_reconcile(); staging();
+    CHECK(argc==2); schema(); transitions(); status(); ownership(); eligibility(); planning(argv[1]); worker(); service_reconcile(); staging(); logs();
     printf("%u native guard checks\n",checks); return 0;
 }

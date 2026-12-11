@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+USE_PROCD=1
+
+start_service() {
+	local id="$1"
+	[ "${#id}" = 32 ] || return 1
+	case "$id" in *[!a-f0-9]*) return 1;; esac
+	procd_open_instance worker
+	procd_set_param command /usr/libexec/lansyra-backend operation "$id"
+	procd_set_param term_timeout 600
+	procd_close_instance
+}

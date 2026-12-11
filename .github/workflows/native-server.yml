@@ -41,6 +41,14 @@ jobs:
             echo "::error title=Native server validation failed::$excerpt"
           fi
           exit "$result"
+      - name: LuCI 25.12 bridge and C transport fixture
+        if: ${{ matrix.jsonc == '0.18' }}
+        run: sh scripts/test-native-luci.sh build/server-native-host/json-c-0.18/tests/lansyra_rpc_tests
+      - name: Native Guard with real nft in a private network namespace
+        if: ${{ matrix.jsonc == '0.18' }}
+        run: |
+          sudo apt-get install -y --no-install-recommends nftables
+          sudo ./build/server-native-host/json-c-0.18/tests/lansyra_guard_nft_tests --kernel
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
