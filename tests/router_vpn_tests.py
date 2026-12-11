@@ -14,6 +14,7 @@ import paramiko
 from router_api_tests import API_VERSION, RouterAPI
 
 TRANSPORT = ipaddress.IPv4Network('192.0.2.240/30')
+TRANSPORT_CHAIN_NAMES = ('input', 'mangle_prerouting', 'dstnat', 'mangle_output', 'nat_output')
 
 
 def main():
@@ -24,6 +25,8 @@ def main():
     parser.add_argument('--exercise', action='store_true')
     parser.add_argument('--guard-enabled', action='store_true', help='Test an already confirmed VPN-only isolation session')
     parser.add_argument('--openclash', action='store_true', help='Use a temporary proxy account and verify actual OpenClash redirect traffic')
+    parser.add_argument('--gateway-probe', choices=('icmp', 'dns'), default='icmp',
+                        help='Use the authorized tunnel DNS path if site policy blocks ICMP to the LAN gateway')
     parser.add_argument('--cycles', type=int, default=0, help='Additional TLS connect/disconnect cycles (0-64)')
     parser.add_argument('--output', type=Path, default=Path('test-results/router-vpn.json'))
     args = parser.parse_args()
@@ -46,8 +49,9 @@ def main():
     token = secrets.token_hex(3)
     ns, host_if, peer_if = 'lansyra-qa-' + token, 'lq' + token + 'h', 'lq' + token + 'p'
     account, secret = 'lansyra_vpn_' + token, secrets.token_urlsafe(24)
+    assert not any(row['name'] == account for row in original['users'])
     marker = 'lansyra-qa-' + token
-    work, user_id, created_ns, dns_directory = None, None, False, False
+    work, account_attempted, created_ns, dns_directory = None, False, False, False
     audit_table, audit_created = 'lansyra_qa_' + token, False
     settings = original['settings']
     port = int(settings['port'])
@@ -109,9 +113,41 @@ awk '/^VmRSS:/ {print $2}' "/proc/$pid/status"
 
     def stop_client():
         if work:
-            command('if [ -s ' + shlex.quote(work + '/client.pid') + ' ]; then '
-                    'pid=$(cat ' + shlex.quote(work + '/client.pid') + '); '
-                    'case "$(readlink /proc/$pid/exe)" in */openconnect) kill -INT "$pid" 2>/dev/null || true;; esac; fi', check=False)
+            pidfile = shlex.quote(work + '/client.pid')
+            command(f'''if [ -s {pidfile} ]; then
+    read -r pid < {pidfile}
+    case "$pid" in ''|*[!0-9]*) exit 1;; esac
+    running() {{
+        case "$(readlink "/proc/$pid/exe")" in */openconnect) ;; *) return 1;; esac
+        ip netns pids {shlex.quote(ns)} | grep -Fxq "$pid"
+    }}
+    if running; then
+        kill -INT "$pid" 2>/dev/null || true
+        for _ in 1 2 3 4 5; do
+            running || exit 0
+            sleep 1
+        done
+        ! running
+    fi
+fi''')
+
+    def add_transport_rules():
+        # Keep the synthetic outer TCP/UDP socket out of router-local proxy
+        # interception. Inner traffic on vpns* still uses real site policy.
+        hosts = f'ip saddr {TRANSPORT[2]} ip daddr {TRANSPORT[1]} '
+        inbound = f'iifname "{host_if}" {hosts}meta l4proto {{ tcp, udp }} th dport {port}'
+        hosts = f'ip saddr {TRANSPORT[1]} ip daddr {TRANSPORT[2]} '
+        outbound = f'oifname "{host_if}" {hosts}meta l4proto {{ tcp, udp }} th sport {port}'
+        _, listing = command('nft -j list table inet fw4')
+        chains = {item['chain']['name'] for item in json.loads(listing)['nftables'] if 'chain' in item}
+        assert 'input' in chains
+        rules = []
+        for chain in TRANSPORT_CHAIN_NAMES:
+            if chain in chains:
+                match = outbound if chain in ('mangle_output', 'nat_output') else inbound
+                verdict = 'accept' if chain == 'input' else 'return'
+                rules.append(f'insert rule inet fw4 {chain} {match} {verdict} comment "{marker}"')
+        command('nft -f -', '\n'.join(rules) + '\n')
 
     def connect(dtls):
         stop_client()
@@ -123,7 +159,11 @@ awk '/^VmRSS:/ {print $2}' "/proc/$pid/status"
         if not dtls:
             argv.append('--no-dtls')
         argv.append(endpoint)
-        command(shlex.join(argv) + ' >' + shlex.quote(work + '/client.log') + ' 2>&1', secret + '\n', timeout=40)
+        status, _ = command(shlex.join(argv) + ' >' + shlex.quote(work + '/client.log') + ' 2>&1',
+                            secret + '\n', timeout=40, check=False)
+        if status:
+            _, log = command('tail -n 20 ' + shlex.quote(work + '/client.log'))
+            raise RuntimeError(f'OpenConnect startup failed ({status}): ' + log.replace(secret, '[redacted]'))
         for _ in range(40):
             ready, address = command('cat ' + shlex.quote(work + '/ready'), check=False)
             if ready == 0 and address.strip() and online(await_connection=True):
@@ -132,7 +172,23 @@ awk '/^VmRSS:/ {print $2}' "/proc/$pid/status"
                 return assigned
             time.sleep(0.2)
         _, log = command('tail -n 20 ' + shlex.quote(work + '/client.log'))
-        raise RuntimeError('No visible VPN session: ' + log)
+        raise RuntimeError('No visible VPN session: ' + log.replace(secret, '[redacted]'))
+
+    def wait_dtls():
+        deadline = time.monotonic() + 75  # Include one retry at the client default interval.
+        while True:
+            _, log = command('tail -n 32 ' + shlex.quote(work + '/client.log'))
+            if 'Established DTLS' in log or 'DTLS connected' in log:
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError('DTLS did not establish before the test deadline: ' + log.replace(secret, '[redacted]'))
+            time.sleep(1)
+
+    def probe_gateway(prefix, packets=3):
+        if args.gateway_probe == 'dns':
+            command(shlex.join(prefix + ['nslookup', 'example.com', dns]), timeout=25)
+        else:
+            command(shlex.join(prefix + ['ping', '-c', str(packets), '-W', '2', gateway]))
 
     try:
         command('command -v openconnect >/dev/null && ip netns list >/dev/null')
@@ -157,6 +213,7 @@ esac
             destination.write(script)
         sftp.chmod(work + '/vpnc.sh', 0o700)
         sftp.close()
+        account_attempted = True
         api.action(action='save_user', name=account, group='*', password=secret, enabled=True, access=access)
         user_id = next(row['id'] for row in api.data()['users'] if row['name'] == account)
         status, content = api.download('pin', endpoint)
@@ -180,7 +237,7 @@ esac
         ]
         for argv in setup:
             command(shlex.join(argv))
-        command(f'nft insert rule inet fw4 input iifname "{host_if}" meta l4proto {{ tcp, udp }} th dport {port} accept comment "{marker}"')
+        add_transport_rules()
         passed('temporary client namespace and restricted transport are ready')
         assigned = connect(False)
         passed('real OpenConnect authentication, TLS tunnel, account pool and online session')
@@ -196,8 +253,9 @@ esac
             command('nft -f -', rule)
             audit_created = True
         prefix = ['ip', 'netns', 'exec', ns]
-        command(shlex.join(prefix + ['ping', '-c', '3', '-W', '2', gateway]))
-        passed('ICMP packets cross the encrypted tunnel to the configured gateway')
+        if args.gateway_probe == 'icmp':
+            probe_gateway(prefix)
+            passed('ICMP packets cross the encrypted tunnel to the configured gateway')
         command(shlex.join(prefix + ['nslookup', 'example.com', dns]), timeout=25)
         _, http = command(shlex.join(prefix + ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}',
                                                 '--connect-timeout', '10', '--max-time', '20', 'https://example.com']), timeout=25)
@@ -214,9 +272,8 @@ esac
         passed('disabling the account revokes its active tunnel')
         api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=True, access=access)
         connect(True)
-        command(shlex.join(prefix + ['ping', '-c', '3', '-W', '2', gateway]))
-        _, log = command('cat ' + shlex.quote(work + '/client.log'))
-        assert 'DTLS' in log and ('Established DTLS' in log or 'DTLS connected' in log), log
+        wait_dtls()
+        probe_gateway(prefix)
         passed('re-enabled account reconnects with DTLS and exchanges packets')
         session = online()[0]
         api.action(action='disconnect', id=str(session['id']))
@@ -226,7 +283,7 @@ esac
             sample_resources()
             for cycle in range(1, args.cycles + 1):
                 connect(False)
-                command(shlex.join(prefix + ['ping', '-c', '1', '-W', '2', gateway]))
+                probe_gateway(prefix, packets=1)
                 api.action(action='disconnect', id=str(online()[0]['id']))
                 assert not online()
                 if cycle % 5 == 0 or cycle == args.cycles:
@@ -250,16 +307,21 @@ esac
         def delete_test_rules():
             if audit_created:
                 command('nft delete table inet ' + audit_table)
-            _, rules = command('nft -a list chain inet fw4 input')
-            for line in rules.splitlines():
-                if 'comment "' + marker + '"' in line:
-                    handle = re.search(r'# handle (\d+)', line)
-                    if handle:
-                        command('nft delete rule inet fw4 input handle ' + handle[1])
+            _, listing = command('nft -j list table inet fw4')
+            rules = [entry['rule'] for entry in json.loads(listing)['nftables'] if 'rule' in entry]
+            cleanup_commands = [f'delete rule inet fw4 {rule["chain"]} handle {int(rule["handle"])}'
+                                for rule in rules if rule.get('comment') == marker and rule['chain'] in TRANSPORT_CHAIN_NAMES]
+            if cleanup_commands:
+                command('nft -f -', '\n'.join(cleanup_commands) + '\n')
+
+        def delete_test_account():
+            row = next((row for row in api.data()['users'] if row['name'] == account), None)
+            if row:
+                api.action(action='delete_user', id=row['id'])
 
         cleanup(stop_client)
-        if user_id:
-            cleanup(lambda: api.action(action='delete_user', id=user_id))
+        if account_attempted:
+            cleanup(delete_test_account)
         cleanup(delete_test_rules)
         if created_ns:
             cleanup(lambda: command(shlex.join(['ip', 'link', 'del', host_if]), check=False))
@@ -273,8 +335,8 @@ esac
             passed('test account, client, namespace, firewall rule and temporary files removed')
         ssh.close()
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps({'passed': len(checks), 'checks': checks, 'errors': errors,
-            'access': access, 'reconnect_cycles': args.cycles, 'server_resource_samples': resources,
+        args.output.write_text(json.dumps({'run_id': marker, 'passed': len(checks), 'checks': checks, 'errors': errors,
+            'access': access, 'gateway_probe': args.gateway_probe, 'reconnect_cycles': args.cycles, 'server_resource_samples': resources,
             'boundary': 'Real OpenWrt services and VPN packets; client runs in a separate router network namespace.'},
             ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if errors:

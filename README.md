@@ -1,8 +1,8 @@
 # 岚序（Lansyra）
 
-OpenWrt 服务端生产配方使用 C 后端与管理 API 10。原 LuCI 界面保留；配置读取与证书、隔离探测分开。公共 `.vpn` 仍为 Version 1，CA 严格使用 PEM。见[架构说明](docs/ARCHITECTURE.md)、[公共配置契约](docs/CONNECTION-PROFILE.md)和[验证记录](docs/VALIDATION.md)。
+OpenWrt 服务端生产配方使用 C 后端与管理 API 10；Lua 仅保留作历史回归，不进入安装包。LuCI 保留原界面，ucode 适配认证、权限及 HTTP 请求，不执行业务逻辑。公共 `.vpn` 仍为 Version 1，CA 严格使用 PEM。见[架构说明](docs/ARCHITECTURE.md)、[公共配置契约](docs/CONNECTION-PROFILE.md)和[验证记录](docs/VALIDATION.md)。
 
-岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.3、macOS 13+ Universal 客户端 0.2.2 和 Linux amd64/arm64 桌面客户端 0.3.2，以及 Android 0.4.5 / iOS 0.3.1 移动客户端。配套 ocserv 1.6.1-r6 服务端和中文管理页 0.18.0-r2。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
+岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.3、macOS 13+ Universal 客户端 0.2.2 和 Linux amd64/arm64 桌面客户端 0.3.2，以及 Android 0.4.5 / iOS 0.3.1 移动客户端。配套 ocserv 1.6.1-r6 服务端和中文管理页 0.18.0-r4。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
 
 客户端界面名称统一为 **岚序 Lansyra**，Windows 程序为 `Lansyra.exe`，Linux 包和命令为 `lansyra`，Android / iOS 默认安装 ID 为 `io.github.sck03.lansyra`，macOS 为 `io.github.sck03.lansyra.macos`。本轮按未部署项目重构，不迁移旧客户端数据：Windows 使用 schema 3 与独立偏好文件，Android 使用 schema 4，macOS 使用 schema 2。请创建新配置或导入公共连接信息后重新填写凭据；Apple 签名描述文件须匹配应用标识。模块和存储契约见[架构说明](docs/ARCHITECTURE.md)。
 
@@ -74,7 +74,7 @@ sh install.sh
 - Windows 交叉编译、服务端和 Android 使用 `ubuntu-26.04`，iOS 使用 `macos-15`。Actions/管理页脚本检查使用 Node.js 26。运行器系统版本与 N1 固件版本是不同概念。
 - Windows 和服务端工作流均可填写 `release_version` 设置发行套装版本，留空使用北京时间日期和时分秒；标题始终显示真实构建时间。`publish_release=false` 可只构建，两端仅允许 main 发布。
 - Windows 和服务端切换官方源码时只需填写版本号，自动获取/验证官方校验值；服务端最低 1.6.1，按全新安装配置。IPv6 变更及客户端影响见 [上游说明](docs/UPSTREAM-UPDATES.md)。
-- Windows 和服务端手动工作流全部检查成功后发布独立 Pre-release；[Releases](https://github.com/sck03/ocserv-openwrt/releases) 附件长期保留，Actions artifacts 保留 7 天。移动端工作流目前仅上传 artifacts。
+- Windows 和服务端手动工作流可发布独立 Pre-release。服务端默认只构建；发布须显式选择、通过全部架构检查及实机门禁。[Releases](https://github.com/sck03/ocserv-openwrt/releases) 附件长期保留，Actions artifacts 保留 7 天。移动端工作流目前仅上传 artifacts。
 - 客户端下载附件包含应用、必要运行文件、许可资料和少量版本/校验信息。Windows 包不再附带完整 `WAN.md`，使用说明提供在线文档链接；`BUILDINFO.json` 不参与运行，但保留用于核对组件和构建来源。`licenses/` 和第三方声明属于发行许可资料，不能当作无用代码删除。对应源码单独放在 `corresponding-source`（Windows）或 `linux-source`、`macos-source`、`android-source`、`ios-source` 附件中；测试程序和报告单独上传，安装时无需下载。再分发时仍须提供匹配的对应源码和许可证。
 - Linux DEB 使用系统 GTK、NetworkManager 和 OpenConnect 插件，包本身只有几十 KB 是正常的；首次安装所需依赖由 `apt` 下载。工作流检查真实 ELF、动态库依赖和安装内容，并在干净 Debian 13 / Ubuntu 26.04 环境验证两种架构的安装与启动。
 - 服务端 artifact 为 `openwrt-25.12-<架构>`，各架构包含三个 APK、安装工具、源码、BUILDINFO 和 SHA256SUMS；ZIP 名称带架构和管理页版本。

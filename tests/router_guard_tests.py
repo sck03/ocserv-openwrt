@@ -21,6 +21,8 @@ def main():
     parser.add_argument('--known-hosts', type=Path)
     parser.add_argument('--exercise', action='store_true')
     parser.add_argument('--unconfirmed-recovery', action='store_true', help='Also wait for the real confirmation deadline and automatic rollback')
+    parser.add_argument('--gateway-probe', choices=('icmp', 'dns'), default='icmp',
+                        help='Probe DNS instead of gateway ICMP in the child tunnel when LAN policy requires it')
     parser.add_argument('--output', type=Path, default=Path('test-results/router-guard.json'))
     args = parser.parse_args()
     password = os.environ.get('LANSYRA_ROUTER_PASSWORD')
@@ -99,7 +101,7 @@ def main():
         traffic = args.output.with_name(args.output.stem + '-vpn.json')
         ssh_options = ['--known-hosts', str(args.known_hosts)] if args.known_hosts else []
         subprocess.run([sys.executable, '-X', 'utf8', '-u', str(Path(__file__).with_name('router_vpn_tests.py')),
-                        '--host', host, '--username', args.username, '--exercise', '--guard-enabled',
+                        '--host', host, '--username', args.username, '--exercise', '--guard-enabled', '--gateway-probe', args.gateway_probe,
                         '--output', str(traffic), *ssh_options], check=True, timeout=180)
         passed('real VPN traffic and account/session revocation work during isolation')
         api.action(action='guard', command='disable')
