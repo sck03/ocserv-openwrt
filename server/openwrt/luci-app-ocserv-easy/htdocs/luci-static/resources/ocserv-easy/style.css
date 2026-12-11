@@ -1,4 +1,5 @@
-#ocserv-easy { max-width: 1120px; margin: 0 auto; color: var(--text-color, #24354b); }
+/* LuCI themes may wrap this app in a flex container; only tables scroll. */
+#ocserv-easy { width: 100%; min-width: 0; max-width: 1120px; margin: 0 auto; color: var(--text-color, #24354b); }
 #ocserv-easy .easy-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:12px 0 20px; }
 #ocserv-easy .easy-heading > strong { white-space:nowrap; }
 #ocserv-easy h2 { margin:0 0 6px; font-size:26px; }

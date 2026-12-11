@@ -6,7 +6,7 @@
 |---|---|
 | 纯策略 | `policy.h`、`settings*`、`accounts`、`address`、`render`、`*_policy`：验证及规范化设置，计算带宽和变更影响，渲染候选。纯策略不执行外部命令。 |
 | 系统适配 | `storage`、`lease`、`process`、`bus`：有界文件 IO、原子替换、POSIX 记录锁、带输出上限的进程执行和有时限的 libubus 访问。`config` 通过 libuci 导入到独立上下文，`snapshot` 将修订号与文件内容绑定。 |
-| 管理访问 | `rpc_dispatch`、`rpc_local` 和 `backend_main`：只接受 root 通过已经解链的本机描述符传来的请求。权限由已认证 LuCI 会话给定；Guard 对端只取实际 `REMOTE_ADDR`，无公开自定义 ubus 方法接受它。`read_model` 分别投影基础配置、状态、在线列表、信任能力和诊断。 |
+| 管理访问 | `rpc_dispatch`、`rpc_local` 和 `backend_main`：只接受 root 通过已经解链的本机描述符传来的请求。权限由已认证 LuCI 会话给定；Guard 对端只取实际 `REMOTE_ADDR`，无公开自定义 ubus 方法接受它。`read_model` 分别投影基础配置、状态、在线列表、信任能力和诊断；root CLI `diagnose` 只输出健康元数据。 |
 | 长操作 | `operation` 管理 procd 工作者与有界会话回执，重复 ID 不重放。`management`、`account_action`、`account_cli` 和 `settings_action` 共用租约、修订检查及持久日志。未知结果保留并查询，不自动重复提交。 |
 | VPN 运行 | `runtime` 验证并发布派生配置；`access_runtime`、`session_store` 和 `route_runtime` 管理 nft 授权和路由所有权。正常连接/断开查询目标绑定，撤销网络授权成功后才删除持久记录。`occtl` 按条流读有界会话数据，`online` 缓存以代次隔离迟到写入。 |
 | 代理联动 | `proxy_config` 处理 ACL、DNS 和模板所有权；`proxy_runtime` 按实际 procd、nft、socket 和路由证据诊断；`proxy_lifecycle` 根据 procd 事件合并同步，不处理订阅。 |

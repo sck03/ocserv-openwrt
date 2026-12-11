@@ -261,6 +261,13 @@ static void read_model_tests(const char *root) {
     BackendPermissions rights={.write=true,.guard=true};
     out=project_configuration(&snapshot,&rights,&runtime); permissions=member(out,"permissions");
     CHECK(flag(permissions,"write") && !flag(permissions,"settings") && !flag(permissions,"guard"));
+    json_object_put(out);
+    out=project_diagnostics(&snapshot,&runtime,true);
+    CHECK(flag(out,"running") && flag(out,"supported") && flag(out,"settings_supported"));
+    CHECK(json_object_get_int(member(out,"accounts"))==1 && json_object_get_int(member(out,"password_resets"))==1);
+    CHECK(json_object_get_int(member(out,"dns_entries"))==1 && json_object_get_int(member(out,"split_routes"))==0);
+    const char *reported=json_object_to_json_string(out);
+    CHECK(!strstr(reported,"alice") && !strstr(reported,"do-not-expose-this") && !strstr(reported,"1.1.1.1"));
     json_object_put(out); snapshot_close(&snapshot);
     CHECK(!backend_query("unknown",NULL,NULL,NULL,&error) && str_eq(error.code,"bad_request"));
 }

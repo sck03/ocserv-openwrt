@@ -25,6 +25,9 @@ static bool record_pending(const char *path) {
 static bool recovery_pending(void) {
     return record_pending(TRANSACTION_ROOT "/state.json") || record_pending(UPGRADE_PENDING) || record_pending(UNINSTALL_PENDING);
 }
+static bool settings_supported(Snapshot *s) {
+    return (!member(s->config,"auth") || field_eq(s->config,"auth","plain")) && !field_eq(s->config,"proxy_arp","1");
+}
 const char *mptcp_policy(const char *raw,size_t length) {
     if(!raw) return "unavailable";
     size_t first=0; while(first<length && white(raw[first])) first++;
@@ -81,11 +84,44 @@ J *project_configuration(Snapshot *s,const BackendPermissions *permissions,const
     json_object_object_add(out,"capacity",capacity ? capacity : json_object_new_boolean(false));
     json_object_object_add(out,"offloading",offloading_status(&s->uci,field_eq(settings,"account_policy","1")));
     put_string(transport,"mptcp_kernel",observed->mptcp); json_object_object_add(out,"transport",transport);
-    put_bool(out,"settings_supported",(!member(s->config,"auth") || field_eq(s->config,"auth","plain")) && !field_eq(s->config,"proxy_arp","1"));
+    put_bool(out,"settings_supported",settings_supported(s));
     put_bool(out,"autostart",observed->autostart); put_bool(out,"installation_pending",observed->installation_pending);
     put_string(profile,"cert_mode",string_member(s->config,"easy_cert_mode","pin"));
     put_string(profile,"platform",string_member(s->config,"easy_client_platform","windows"));
     json_object_object_add(out,"client_profile",profile); json_object_object_add(out,"client_targets",client_targets()); return out;
+}
+
+J *project_diagnostics(Snapshot *s,const ReadCapabilities *observed,bool running) {
+    J *out=json_object_new_object(),*users=public_users(s->users);
+    size_t count=json_object_array_length(users),password_resets=0;
+    for(size_t i=0;i<count;i++) if(flag(json_object_array_get_idx(users,i),"needs_password")) password_resets++;
+    json_object_put(users);
+    const char *version=observed->version ? observed->version : "unknown";
+    put_int(out,"api_version",API_VERSION);
+    put_string(out,"ui_version",observed->ui_version ? observed->ui_version : "unknown");
+    put_string(out,"version",version); put_bool(out,"supported",service_version_supported(version));
+    put_bool(out,"running",running); put_bool(out,"settings_supported",settings_supported(s));
+    put_int(out,"accounts",(int64_t)count); put_int(out,"password_resets",(int64_t)password_resets);
+    put_int(out,"dns_entries",(int64_t)json_object_array_length(s->dns));
+    put_int(out,"split_routes",(int64_t)json_object_array_length(s->routes));
+    return out;
+}
+
+J *backend_diagnostics(Error *error) {
+    Snapshot snapshot={0}; if(!snapshot_open(&snapshot,error)) return NULL;
+    char version[64],ui[65]; Error service_error={0},cert_error={0},proxy_error={0};
+    ReadCapabilities observed={.version=service_version(version,&service_error) ? version : NULL,
+        .ui_version=read_package_version("/lib/apk/db/installed",ui) ? ui : NULL};
+    J *out=project_diagnostics(&snapshot,&observed,service_running());
+    J *trust=distribution_status(&snapshot,&cert_error);
+    put_bool(out,"certificates_ready",flag(trust,"certificates_ready")); json_object_put(trust);
+    J *proxy=proxy_diagnostics(&snapshot.uci,snapshot.config,NULL,&proxy_error);
+    if(proxy) json_object_object_add(out,"proxy",proxy);
+    else put_string(out,"proxy_status",proxy_error.code ? proxy_error.code : "unavailable");
+    put_bool(out,"installation_pending",record_pending(INSTALL_PENDING) || record_pending(INSTALL_NETWORK));
+    put_bool(out,"recovery_pending",recovery_pending());
+    if(!snapshot_current(&snapshot,error)) { json_object_put(out); out=NULL; }
+    snapshot_close(&snapshot); return out;
 }
 
 static J *guard_status_query(const char *peer) {

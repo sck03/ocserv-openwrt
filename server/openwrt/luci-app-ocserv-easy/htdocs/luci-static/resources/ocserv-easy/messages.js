@@ -244,8 +244,8 @@
         "Timed out waiting for the result; the server may still be working. Refresh to check its state before another action.",
       ),
       internal_error: t(
-        "管理页读取或应用失败。请运行套装中的 diagnose-n1.sh，查看故障位置后重试。",
-        "The administration page could not read or apply settings. Run diagnose-n1.sh from the bundle to locate the failure.",
+        "管理页读取或应用失败。请在路由器的 root SSH 终端运行套装中的 sh diagnose-n1.sh，查看健康报告。",
+        "The administration page could not read or apply settings. In the router's root SSH terminal, run sh diagnose-n1.sh from the bundle for a health report.",
       ),
       pool_capacity_exceeded: t("最大在线设备数超过地址池容量，请扩大地址池或降低连接上限。", "The online-device limit exceeds address capacity. Enlarge the pool or lower the limit."),
       bandwidth_budget_too_small: t("预算至少为最大在线设备数 × 1 kbit/s，或设为 0 关闭预算。", "Budget must allow at least 1 kbit/s per configured online device, or be 0 to disable."),

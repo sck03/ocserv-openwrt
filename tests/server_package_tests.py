@@ -223,6 +223,7 @@ class ServerPackageTests(unittest.TestCase):
             self.assertEqual(len(info["packages"]), 3)
             self.assertEqual(contents.read(prefix + "lansyra-maintenance"), self.binary.read_bytes())
             self.assertEqual(contents.read(prefix + "install.sh"), (self.root / "server/tools/install-native.sh").read_bytes())
+            self.assertEqual(contents.read(prefix + "diagnose-n1.sh"), (self.root / "server/tools/diagnose-n1.sh").read_bytes())
             self.assertEqual(contents.read(prefix + "uninstall.sh"),
                              (self.ui_stage / "usr/sbin/lansyra-uninstall").read_bytes())
             for guide in ("CONNECTION-PROFILE.md", "ROUTER-TESTING.md"):
@@ -252,6 +253,7 @@ class ServerPackageTests(unittest.TestCase):
                 self.assertIn("server/openwrt/ocserv/Makefile", recipes.getnames())
                 self.assertIn("server/native/maintenance_network.c", recipes.getnames())
                 self.assertIn("server/tools/install-native.sh", recipes.getnames())
+                self.assertIn("server/tools/diagnose-n1.sh", recipes.getnames())
                 self.assertFalse(any(name.endswith((".lua", "private.key")) for name in recipes.getnames()))
 
     def test_existing_unpacked_output_cannot_contaminate_next_bundle(self):

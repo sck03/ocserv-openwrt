@@ -221,9 +221,14 @@ with sync_playwright() as pw:
     expect(online.locator('tbody tr')).to_have_count(50)
     accounts.get_by_role('searchbox').fill('')
     page.screenshot(path=str(args.output / 'accounts-desktop.png'), full_page=True)
+    # The LuCI theme uses a flex wrapper inside a clipped layout. Checking
+    # document scrollWidth alone misses an intrinsically oversized flex item.
+    page.add_style_tag(content='main { display: flex; overflow-x: hidden; }')
     page.set_viewport_size({'width': 390, 'height': 844})
     page.screenshot(path=str(args.output / 'accounts-mobile.png'), full_page=True)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    assert page.locator('#ocserv-easy').evaluate('node => node.getBoundingClientRect().right <= innerWidth + 1')
+    assert online.locator('.easy-scroll').evaluate('node => node.scrollWidth > node.clientWidth')
     checks.append('mobile tables scroll locally without widening the page')
     snapshot['data']['supported'] = False
     page.get_by_role('button', name='刷新', exact=True).click()

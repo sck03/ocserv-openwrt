@@ -70,11 +70,19 @@ static const char *scalar(J *row,const char *key,const char *fallback) {
 static void add_prefix(Text *key,J *row,const char *address,const char *bits) {
     text_add(key,scalar(row,address,"all")); if(member(row,address) && member(row,bits)) text_format(key,"/%s",scalar(row,bits,""));
 }
+static const char *route_type(J *row) {
+    /* ip -N keeps table IDs unambiguous, but also prints numeric rtnetlink
+     * route types. Normalize only the two types we actually own. */
+    const char *kind=member(row,"type") ? scalar(row,"type","") : "unicast";
+    if(!strcmp(kind,"1")) return "unicast";     /* RTN_UNICAST */
+    if(!strcmp(kind,"7")) return "unreachable"; /* RTN_UNREACHABLE */
+    return kind;
+}
 char *route_key(J *row,bool rule_entry) {
     Text key={0};
     if(rule_entry) {
         text_format(&key,"%s|",scalar(row,"priority","")); add_prefix(&key,row,"src","srclen"); text_add(&key,"|"); add_prefix(&key,row,"dst","dstlen"); text_format(&key,"|%s",scalar(row,"table",""));
-    } else text_format(&key,"%s|%s|%s|%s|%s|%s|%s",scalar(row,"type","unicast"),scalar(row,"dst",""),scalar(row,"gateway",""),scalar(row,"dev",""),scalar(row,"prefsrc",""),scalar(row,"metric","0"),scalar(row,"table","177"));
+    } else text_format(&key,"%s|%s|%s|%s|%s|%s|%s",route_type(row),scalar(row,"dst",""),scalar(row,"gateway",""),scalar(row,"dev",""),scalar(row,"prefsrc",""),scalar(row,"metric","0"),scalar(row,"table","177"));
     return text_take(&key);
 }
 static bool fields_allowed(J *row,const char *const *allowed,size_t count) {

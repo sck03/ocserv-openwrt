@@ -102,7 +102,7 @@ def shipping_sources():
              "server/openwrt/luci-app-ocserv-easy/Makefile", "server/openwrt/lansyra-backend/Makefile", "LICENSE"}
     files.update("server/openwrt/ocserv/files/" + name for name in SERVICE_FILES)
     files.update("server/openwrt/luci-app-ocserv-easy/root/" + name for name in UI_SHARED)
-    files.update("server/tools/" + name for name in ("install-native.sh", "preflight.sh", "build-ocserv.sh", "add-user.sh"))
+    files.update("server/tools/" + name for name in ("install-native.sh", "preflight.sh", "build-ocserv.sh", "add-user.sh", "diagnose-n1.sh"))
     for path in source_files(ROOT, ("server",), ("LICENSE",)):
         name = path.relative_to(ROOT).as_posix()
         if (name in files or name.startswith(keep)) and not name.endswith(".lua"):
@@ -243,7 +243,7 @@ def main():
         (output / "BUILDINFO.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         (output / "APK-ARCHITECTURES").write_text("\n".join(target["apk_architectures"]) + "\n", encoding="ascii")
         shutil.copyfile(sdk / "feeds.conf", output / "feeds.conf.build")
-        for filename in ("preflight.sh", "add-user.sh"):
+        for filename in ("preflight.sh", "add-user.sh", "diagnose-n1.sh"):
             shutil.copyfile(ROOT / "server/tools" / filename, output / filename)
         shutil.copyfile(ROOT / "server/tools/install-native.sh", output / "install.sh")
         runtime = ROOT / "server/openwrt/luci-app-ocserv-easy/native/root"

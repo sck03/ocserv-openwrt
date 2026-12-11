@@ -8,6 +8,7 @@
 #include "maintenance_network.h"
 #include "operation.h"
 #include "proxy_lifecycle.h"
+#include "read_model.h"
 #include "rpc_local.h"
 #include <limits.h>
 #include <stdio.h>
@@ -49,6 +50,13 @@ int main(int argc,char **argv) {
         uint64_t fd;
         const RpcBackend backend={.query=backend_query,.action=backend_action,.submit=submit,.operation=operation};
         ok=decimal(argv[2],INT_MAX,&fd) && rpc_local((int)fd,&backend,&error);
+    } else if(argc==2 && str_eq(argv[1],"diagnose")) {
+        J *diagnostics=backend_diagnostics(&error);
+        if(diagnostics) {
+            ok=puts(json_object_to_json_string_ext(diagnostics,JSON_C_TO_STRING_PRETTY))>=0 && !fflush(stdout);
+            json_object_put(diagnostics);
+            if(!ok) fail(&error,"reply_failed");
+        }
     } else if(argc==3 && str_eq(argv[1],"operation")) ok=operation_work(&operations,argv[2],&error);
     else if(argc==2 && (str_eq(argv[1],"guard-step") || str_eq(argv[1],"guard-boot"))) ok=guard_runtime_step(str_eq(argv[1],"guard-boot"),&error);
     else if(argc==2 && str_eq(argv[1],"guard-watch")) ok=guard_watch(&error);
@@ -64,7 +72,7 @@ int main(int argc,char **argv) {
     else if(argc==3 && str_eq(argv[1],"access") && str_eq(argv[2],"event")) ok=access_event(&error);
     else if(argc==4 && str_eq(argv[1],"certcheck")) ok=certificate_pair(argv[2],argv[3],&error);
     else if((argc==4 || argc==5) && str_eq(argv[1],"account")) ok=account_cli(argv[2],argv[3],argc==5 ? argv[4] : NULL,stdin,&error);
-    else { fputs("usage: lansyra-backend <rpc|operation|guard-step|guard-boot|guard-watch|boot-ready|start-ready|install-network|uninstall-network|proxy-sync|render|access|certcheck|account>\n",stderr); return 2; }
+    else { fputs("usage: lansyra-backend <diagnose|rpc|operation|guard-step|guard-boot|guard-watch|boot-ready|start-ready|install-network|uninstall-network|proxy-sync|render|access|certcheck|account>\n",stderr); return 2; }
     if(!ok) {
         const char *code=error.code ? error.code : "bad_request";
         syslog(LOG_ERR,"ocserv-easy: native command failed: %s",code); fprintf(stderr,"%s\n",code);

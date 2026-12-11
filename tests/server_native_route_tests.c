@@ -17,6 +17,16 @@ int main(void) {
     /* iproute2 can split a prefix into address + length fields. */
     J *first=json_object_array_get_idx(rules,0); put_string(first,"src","10.77.0.0"); put_int(first,"srclen",24); put_string(first,"dst","192.168.19.0"); put_int(first,"dstlen",24);
     found=routes_owned(spec,rules,routes,&error); CHECK(found); json_object_put(found);
+    /* Real ip -N output from the OpenWrt upgrade: table IDs and the
+     * unreachable default's type are decimal strings, not symbolic names. */
+    J *numeric=decode("[{\"dst\":\"default\",\"gateway\":\"192.168.19.1\",\"dev\":\"br-lan\",\"metric\":10,\"flags\":[],\"table\":177},"
+        "{\"type\":\"7\",\"dst\":\"default\",\"metric\":42760,\"flags\":[],\"table\":177},"
+        "{\"dst\":\"192.168.19.0/24\",\"dev\":\"br-lan\",\"scope\":\"253\",\"prefsrc\":\"192.168.19.254\",\"flags\":[],\"table\":177}]");
+    found=routes_owned(spec,rules,numeric,&error); CHECK(found && json_object_object_length(member(found,"route"))==3); json_object_put(found);
+    put_int(json_object_array_get_idx(numeric,0),"type",1);
+    found=routes_owned(spec,rules,numeric,&error); CHECK(found); json_object_put(found);
+    put_string(json_object_array_get_idx(numeric,1),"type","6"); /* A foreign blackhole route isn't owned. */
+    found=routes_owned(spec,rules,numeric,&error); CHECK(!found && str_eq(error.code,"access_route_conflict")); error.code=NULL; json_object_put(numeric);
     put_int(first,"fwmark",1); found=routes_owned(spec,rules,routes,&error); CHECK(!found && str_eq(error.code,"access_route_conflict")); error.code=NULL; json_object_object_del(first,"fwmark");
     J *duplicate=json_clone(rules); json_object_array_add(duplicate,json_clone(first)); found=routes_owned(spec,duplicate,routes,&error); CHECK(!found && str_eq(error.code,"access_route_conflict")); error.code=NULL; json_object_put(duplicate);
     J *flags=decode("[\"onlink\"]"); json_object_object_add(json_object_array_get_idx(routes,0),"flags",flags);
