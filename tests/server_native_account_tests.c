@@ -139,8 +139,8 @@ static void local_actions(Fixture *f) {
     char *bob_section=section_id(&snapshot.uci,"bob"); CHECK(bob_section);
     const char *hash=config_get(&snapshot.uci,"ocserv",bob_section,"password","");
     CHECK(password_hash_valid(hash) && strcmp(hash,"StrongPassword42"));
-    struct crypt_data crypt_state={0}; char *verified=crypt_r("StrongPassword42",hash,&crypt_state);
-    CHECK(verified && !strcmp(verified,hash)); memset(&crypt_state,0,sizeof(crypt_state)); free(bob_section);
+    char *verified=crypt("StrongPassword42",hash);
+    CHECK(verified && !strcmp(verified,hash)); free(bob_section);
     CHECK(!strcmp(config_get(&snapshot.uci,"ocserv","broken","password",""),"invalid"));
     CHECK(!strcmp(config_get(&snapshot.uci,"ocserv","broken","legacy",""),"keep-me"));
     check_passwd(f,"bob",true);

@@ -20,8 +20,10 @@
 - online.c：在线会话按 TTL 缓存，使用持久 generation 令牌跨进程失效、独立锁合并并发刷新；缓存 IO 失败退回实时查询，内容版本只在展示数据变化时更新。
 - settings_impact.c：纯设置变更分类，统一判断服务重启、防火墙重载、账户授权重建和下次启动影响，避免计划与应用使用不同的重启决策。
 - settings_action.c：实现原生 settings/settings_plan 管理流程、兼容 Lua 的影响确认 token、证书与运行配置预检，以及 UCI/防火墙/代理联动事务；尚未接入生产 JSON-RPC，也未实机验收。
+- account_action.c：实现账号保存/删除、SHA-512 crypt 密码派生、保留未修改的畸形 UCI 记录、同步派生密码文件与账户策略 profile，并对在线撤销/会话终止使用同一持久事务 journal。使用平台 `crypt_r`（若提供），否则在 `crypt` 调用周围加互斥锁；密码和盐临时缓冲区在派生后清零。生产入口仍为 Lua。
+- operation.c：同一时刻只允许一个后台任务，回执按已认证会话隔离，重复提交不重放。只允许设置、初始化证书和服务操作；按字段投影队列内容，拒绝嵌套的任意数据，不写入账号密码。工作进程先持久化领取状态并移除请求再执行；排队超时或 PID/启动时间不符显示为已中断。最多保留 32 条已归档回执，TTL 30 分钟；不读取或覆盖旧 Lua 回执。
 
-Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
+Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试（含账号动作故障回滚）及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 
 依赖核查日期为 2026-12-09。按项目要求，json-c 的最低版本为 0.18；CI 同时验证 SDK 配套的正式版 0.18 和上游正式稳定版 0.19，不使用开发分支。0.18 的 STRICT 模式在 signed-char 平台误判非 ASCII 字节，因此项目入口先独立验证完整 JSON 语法、Unicode、重复键，再交给 json-c 解码；不会为了处理中文而放开注释、非法转义或非标准数字。生产包可以继续链接 SDK 的系统 json-c，无需单独替换系统库。libuci/libubox/libubus 使用稳定 SDK 对应的提交和 ABI，不追踪主分支。dependencies.json 是原生验证锁定文件，不能据此声称当前 Lua 生产包已经完成迁移。可以给测试脚本传入 0.18 或 0.19 选择依赖版本。
 

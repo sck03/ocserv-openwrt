@@ -4,6 +4,7 @@
 #include "access_runtime.h"
 #include "occtl.h"
 #include <crypt.h>
+#include <pthread.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,9 @@ static void wipe(void *data,size_t length) {
     volatile unsigned char *cursor=data;
     while(length--) *cursor++=0;
 }
+#ifndef LANSYRA_HAVE_CRYPT_R
+static pthread_mutex_t crypt_mutex=PTHREAD_MUTEX_INITIALIZER;
+#endif
 static char *hash_password(const char *password,Error *error) {
     static const char alphabet[]="./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     unsigned char random[16]; char salt_chars[17],salt[22];
@@ -21,9 +25,19 @@ static char *hash_password(const char *password,Error *error) {
     for(size_t i=0;i<sizeof(random);i++) salt_chars[i]=alphabet[random[i]%64];
     salt_chars[sizeof(random)]=0;
     snprintf(salt,sizeof(salt),"$6$%s$",salt_chars);
+    char *result=NULL;
+#ifdef LANSYRA_HAVE_CRYPT_R
     struct crypt_data state={0}; char *encoded=crypt_r(password,salt,&state);
-    char *result=encoded && password_hash_valid(encoded) ? copy_string(encoded) : NULL;
-    wipe(&state,sizeof(state)); wipe(random,sizeof(random)); wipe(salt_chars,sizeof(salt_chars)); wipe(salt,sizeof(salt));
+    if(encoded && password_hash_valid(encoded)) result=copy_string(encoded);
+    wipe(&state,sizeof(state));
+#else
+    if(!pthread_mutex_lock(&crypt_mutex)) {
+        char *encoded=crypt(password,salt);
+        if(encoded && password_hash_valid(encoded)) result=copy_string(encoded);
+        pthread_mutex_unlock(&crypt_mutex);
+    }
+#endif
+    wipe(random,sizeof(random)); wipe(salt_chars,sizeof(salt_chars)); wipe(salt,sizeof(salt));
     if(!result) fail(error,"hash_failed");
     return result;
 }
