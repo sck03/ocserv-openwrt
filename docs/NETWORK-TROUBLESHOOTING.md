@@ -31,7 +31,7 @@ TPROXY/REDIRECT 流量会进入本机 INPUT。额外的 `iifname "vpns*" drop` �
 
 ## 新增或更换代理实现
 
-代理身份、显示名称与规则链集中在 C 后端的 `proxy_registry`。`proxy_runtime` 读取实际的 nft JSON、内核监听和路由，`proxy_config` 负责生成代理配置计划。端口不存在、规则无法读取或缺少监听时显示未就绪/未知，不使用猜测的默认端口。
+代理身份、显示名称与规则链集中在 C 后端的 `proxy_providers` 注册表。`proxy_runtime` 读取实际的 nft JSON、内核监听和路由，`proxy_config` 负责生成代理配置计划。端口不存在、规则无法读取或缺少监听时显示未就绪/未知，不使用猜测的默认端口。
 
 在路由器的 root SSH 终端，从正式套装目录运行 `sh diagnose-n1.sh`。也可直接运行 `/usr/libexec/lansyra-backend diagnose` 获取 C 后端的 JSON 健康报告。诊断不重启服务、不修改配置，不输出账号名、密码、密钥或代理订阅；两条入口复用管理页的代理诊断，不维护第二份规则链列表。新增代理须验证事务恢复、权限清单和实机流量；注册一个名称不等于已支持该软件。通用网关模式无需识别独立网关的代理品牌。
 

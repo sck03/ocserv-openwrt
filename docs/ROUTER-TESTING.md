@@ -24,7 +24,7 @@ python tests/router_account_tests.py --host 192.168.19.253 --known-hosts /path/t
 测试传输网段使用 `192.0.2.240/29`，避免与 OpenClash 默认 Fake-IP 范围冲突。报告不含 SSH/VPN 密码、订阅、节点或私钥。测试证明路由器上的实际加密与代理转发，不代表外网端口映射、手机 Wi-Fi 同网段、长期性能或跨运营商连接已通过。
 
 1. `tests/router_api_tests.py`：真实 LuCI 登录、匿名访问拒绝、API 10、CSRF、修订冲突、账号与服务、设置预检和五个平台配置导出。另用浏览器确认标签、按钮、窄屏布局和脚本错误。
-2. `tests/router_vpn_tests.py`：通过 SSH 建立独立客户端网络命名空间，用 OpenConnect 验证 TLS、DTLS、网关 ICMP、DNS、HTTPS、在线撤权和按连接断开。需要路由器已有 `openconnect`、完整 iproute2、nftables、curl 和 nslookup；管理电脑需要 `paramiko`。
+2. `tests/router_vpn_tests.py`：通过 SSH 建立独立客户端网络命名空间，用 OpenConnect 验证 TLS、DTLS、账号地址池、网关 ICMP、DNS、HTTPS、在线撤权和按连接断开。需要路由器已有 `openconnect`、完整 iproute2、nftables、curl 和 nslookup；管理电脑需要 `paramiko`。已使用 OpenClash 且开启账号策略时可另加 `--openclash` 串行复测：使用临时代理账号和仅计数的 nft 规则，证明 VPN 流量到达实际 OpenClash 监听端口，不重启服务或更改代理选项。
 3. `tests/router_guard_tests.py`：使用已配置且运行的代理，验证确认、普通 LAN 代理与 DNS 拦截、管理访问、设置锁定、真实 VPN 流量和关闭恢复。`--unconfirmed-recovery` 额外等待真实时限，其间不要从其他页面确认。
 
 接口和流量测试必须显式添加 `--exercise`。API 测试的 `--server` 可指定证书覆盖的导出地址；默认使用已保存的公开入口，未配置时才使用管理地址。管理 IP 同时作为 VPN DNS 时不能作为隧道入口，CA 导出还要求证书匹配该名称。导出检查不会连接这个地址；不要为了测试更换现有证书或放松校验。MPTCP 开关会临时切换并恢复，分流检查临时关闭账号策略后恢复：

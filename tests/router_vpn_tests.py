@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--known-hosts', type=Path)
     parser.add_argument('--exercise', action='store_true')
     parser.add_argument('--guard-enabled', action='store_true', help='Test an already confirmed VPN-only isolation session')
+    parser.add_argument('--openclash', action='store_true', help='Use a temporary proxy account and verify actual OpenClash redirect traffic')
     parser.add_argument('--cycles', type=int, default=0, help='Additional TLS connect/disconnect cycles (0-64)')
     parser.add_argument('--output', type=Path, default=Path('test-results/router-vpn.json'))
     args = parser.parse_args()
@@ -40,17 +41,34 @@ def main():
     original = api.data()
     assert original['api_version'] == API_VERSION
     expected_guard = 'enabled' if args.guard_enabled else 'disabled'
-    if not original['running'] or original['guard']['phase'] != expected_guard:
-        raise RuntimeError('VPN must be running and isolation must be ' + expected_guard)
+    if not original['running'] or original['guard']['phase'] != expected_guard or original['recovery_pending']:
+        raise RuntimeError('VPN must be running with no recovery pending and isolation must be ' + expected_guard)
     token = secrets.token_hex(3)
     ns, host_if, peer_if = 'lansyra-qa-' + token, 'lq' + token + 'h', 'lq' + token + 'p'
     account, secret = 'lansyra_vpn_' + token, secrets.token_urlsafe(24)
     marker = 'lansyra-qa-' + token
     work, user_id, created_ns, dns_directory = None, None, False, False
-    gateway = str(ipaddress.IPv4Network((original['settings']['ipaddr'], original['settings']['netmask'])).network_address + 1)
+    audit_table, audit_created = 'lansyra_qa_' + token, False
     settings = original['settings']
-    direct = settings['account_policy'] == '1'
-    dns = str(ipaddress.ip_address(settings['direct_dns'] if direct else settings['dns'][0]))
+    port = int(settings['port'])
+    assert 1 <= port <= 65535
+    # The management address can also be the VPN's DNS address. Use the
+    # actual namespace listener for the pin profile, avoiding that overlap.
+    endpoint = f'https://{TRANSPORT[1]}:{port}'
+    policy = settings['account_policy'] == '1'
+    access = 'proxy' if args.openclash else 'direct'
+    account_pool = ipaddress.IPv4Network((settings['proxy_ipaddr'], settings['proxy_netmask']) if args.openclash
+                                        else (settings['ipaddr'], settings['netmask']))
+    gateway = str(ipaddress.IPv4Address(settings['direct_gateway']) if policy else account_pool.network_address + 1)
+    dns = str(ipaddress.ip_address(settings['direct_dns'] if policy and access == 'direct' else settings['dns'][0]))
+    if args.openclash:
+        if not policy or settings['proxy_mode'] == 'gateway':
+            raise RuntimeError('OpenClash test requires current per-account proxy policy')
+        proxy = api.api('proxy-status')
+        redirect_ports = sorted({int(row['port']) for row in proxy.get('targets', {}).get('openclash', {}).get('ports', [])
+                                 if row.get('tcp') and 0 < int(row['port']) <= 65535})
+        if proxy.get('proxy') != 'openclash' or not proxy.get('running') or not redirect_ports:
+            raise RuntimeError('An active OpenClash TCP redirect is required; no proxy settings were changed')
     checks, errors = [], []
     resources = []
 
@@ -99,11 +117,14 @@ awk '/^VmRSS:/ {print $2}' "/proc/$pid/status"
                 '--pid-file=' + work + '/client.pid', '--no-proxy']
         if not dtls:
             argv.append('--no-dtls')
-        argv.append(f'https://{TRANSPORT[1]}:' + original['settings']['port'])
+        argv.append(endpoint)
         command(shlex.join(argv) + ' >' + shlex.quote(work + '/client.log') + ' 2>&1', secret + '\n', timeout=40)
         for _ in range(40):
-            if online():
-                return
+            ready, address = command('cat ' + shlex.quote(work + '/ready'), check=False)
+            if ready == 0 and address.strip() and online():
+                assigned = ipaddress.IPv4Address(address.strip())
+                assert assigned in account_pool, 'Tunnel address is outside the account pool'
+                return assigned
             time.sleep(0.2)
         _, log = command('tail -n 20 ' + shlex.quote(work + '/client.log'))
         raise RuntimeError('No visible VPN session: ' + log)
@@ -122,7 +143,7 @@ case "$reason" in
         ip link set "$TUNDEV" up
         ip addr replace "$INTERNAL_IP4_ADDRESS/32" dev "$TUNDEV"
         ip route replace default dev "$TUNDEV"
-        : > "WORK/ready"
+        printf '%s\n' "$INTERNAL_IP4_ADDRESS" > "WORK/ready"
         ;;
 esac
 '''.replace('WORK', work)
@@ -131,9 +152,9 @@ esac
             destination.write(script)
         sftp.chmod(work + '/vpnc.sh', 0o700)
         sftp.close()
-        api.action(action='save_user', name=account, group='*', password=secret, enabled=True, access='direct')
+        api.action(action='save_user', name=account, group='*', password=secret, enabled=True, access=access)
         user_id = next(row['id'] for row in api.data()['users'] if row['name'] == account)
-        status, content = api.download('pin', 'https://' + args.host + ':' + original['settings']['port'])
+        status, content = api.download('pin', endpoint)
         assert status == 200
         profile = configparser.ConfigParser(interpolation=None)
         profile.read_string(content.decode())
@@ -154,22 +175,39 @@ esac
         ]
         for argv in setup:
             command(shlex.join(argv))
-        command('nft insert rule inet fw4 input iifname "' + host_if + '" accept comment "' + marker + '"')
+        command(f'nft insert rule inet fw4 input iifname "{host_if}" meta l4proto {{ tcp, udp }} th dport {port} accept comment "{marker}"')
         passed('temporary client namespace and restricted transport are ready')
-        connect(False)
-        passed('real OpenConnect authentication and TLS tunnel appear in online sessions')
+        assigned = connect(False)
+        passed('real OpenConnect authentication, TLS tunnel, account pool and online session')
+        if args.openclash:
+            ports = ', '.join(map(str, redirect_ports))
+            rule = f'''table inet {audit_table} {{
+    chain observe {{
+        type filter hook input priority -5; policy accept;
+        iifname "vpns*" ip saddr {assigned} tcp dport {{ {ports} }} counter
+    }}
+}}
+'''
+            command('nft -f -', rule)
+            audit_created = True
         prefix = ['ip', 'netns', 'exec', ns]
         command(shlex.join(prefix + ['ping', '-c', '3', '-W', '2', gateway]))
-        passed('ICMP packets cross the encrypted tunnel to the VPN gateway')
+        passed('ICMP packets cross the encrypted tunnel to the configured gateway')
         command(shlex.join(prefix + ['nslookup', 'example.com', dns]), timeout=25)
         _, http = command(shlex.join(prefix + ['curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}',
                                                 '--connect-timeout', '10', '--max-time', '20', 'https://example.com']), timeout=25)
         assert http.strip() == '200', http
         passed('DNS and public HTTPS traffic cross VPN forwarding and NAT')
-        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=False, access='direct')
+        if args.openclash:
+            _, rules = command('nft -j list table inet ' + audit_table)
+            packets = sum(expr.get('counter', {}).get('packets', 0) for row in json.loads(rules)['nftables']
+                          for expr in row.get('rule', {}).get('expr', []))
+            assert packets > 0, 'The VPN HTTPS request did not reach an OpenClash redirect socket'
+            passed('kernel counter confirms the authorized account reaches the OpenClash TCP listener')
+        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=False, access=access)
         assert not online()
         passed('disabling the account revokes its active tunnel')
-        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=True, access='direct')
+        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=True, access=access)
         connect(True)
         command(shlex.join(prefix + ['ping', '-c', '3', '-W', '2', gateway]))
         _, log = command('cat ' + shlex.quote(work + '/client.log'))
@@ -195,31 +233,43 @@ esac
         errors.append(type(error).__name__ + ': ' + str(error))
         raise
     finally:
-        try:
-            stop_client()
-            if user_id:
-                api.action(action='delete_user', id=user_id)
-            _, rules = command('nft -a list chain inet fw4 input', check=False)
+        initial_errors = len(errors)
+
+        def cleanup(step):
+            try:
+                step()
+            except Exception as error:
+                errors.append('Cleanup: ' + str(error))
+                print(errors[-1], flush=True)
+
+        def delete_test_rules():
+            if audit_created:
+                command('nft delete table inet ' + audit_table)
+            _, rules = command('nft -a list chain inet fw4 input')
             for line in rules.splitlines():
                 if 'comment "' + marker + '"' in line:
                     handle = re.search(r'# handle (\d+)', line)
                     if handle:
                         command('nft delete rule inet fw4 input handle ' + handle[1])
-            if created_ns:
-                command(shlex.join(['ip', 'link', 'del', host_if]), check=False)
-                command(shlex.join(['ip', 'netns', 'delete', ns]))
-            if dns_directory:
-                command('rm -f ' + shlex.quote('/etc/netns/' + ns + '/resolv.conf') + ' && rmdir ' + shlex.quote('/etc/netns/' + ns))
-            if work and re.fullmatch(r'/tmp/lansyra-vpn-test-[A-Za-z0-9]+', work):
-                command('rm -rf -- ' + shlex.quote(work))
+
+        cleanup(stop_client)
+        if user_id:
+            cleanup(lambda: api.action(action='delete_user', id=user_id))
+        cleanup(delete_test_rules)
+        if created_ns:
+            cleanup(lambda: command(shlex.join(['ip', 'link', 'del', host_if]), check=False))
+            cleanup(lambda: command(shlex.join(['ip', 'netns', 'delete', ns])))
+        if dns_directory:
+            directory = shlex.quote('/etc/netns/' + ns)
+            cleanup(lambda: command('rm -f ' + directory + '/resolv.conf && rmdir ' + directory))
+        if work and re.fullmatch(r'/tmp/lansyra-vpn-test-[A-Za-z0-9]+', work):
+            cleanup(lambda: command('rm -rf -- ' + shlex.quote(work)))
+        if len(errors) == initial_errors:
             passed('test account, client, namespace, firewall rule and temporary files removed')
-        except Exception as error:
-            errors.append('Cleanup: ' + str(error))
-            print(errors[-1], flush=True)
         ssh.close()
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps({'passed': len(checks), 'checks': checks, 'errors': errors,
-            'reconnect_cycles': args.cycles, 'server_resource_samples': resources,
+            'access': access, 'reconnect_cycles': args.cycles, 'server_resource_samples': resources,
             'boundary': 'Real OpenWrt services and VPN packets; client runs in a separate router network namespace.'},
             ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     if errors:

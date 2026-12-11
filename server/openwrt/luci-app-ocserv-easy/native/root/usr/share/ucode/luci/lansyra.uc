@@ -5,8 +5,8 @@ const group = 'luci-app-ocserv-easy';
 const payloadLimit = 65536;
 const replyLimit = 4194304;
 
-function can_write(env, session, name) {
-	return env.ubus.call('session', 'access', {
+function can_write(session, name) {
+	return ubus.call('session', 'access', {
 		ubus_rpc_session: session, scope: 'uci', object: name, 'function': 'write'
 	})?.access == true;
 }
@@ -49,19 +49,19 @@ function invoke(request) {
 /* Only menu.d routes through LuCI's authenticated dispatcher call this module.
  * post:true there keeps the existing token check. No public ubus object can
  * receive the transport identity or supply Guard's connection peer. */
-export function api(env, method) {
-	const http = env.http;
+function api(method) {
+	// The dispatcher binds http, ctx and ubus as request scope via call().
 	http.header('Cache-Control', 'no-store');
 	http.header('X-Content-Type-Options', 'nosniff');
-	const session = env.ctx?.authsession;
-	const roles = env.ctx?.authacl?.['access-group']?.[group];
-	if (!session || (!('read' in roles) && !('write' in roles)))
+	const session = ctx?.authsession;
+	const roles = ctx?.authacl?.['access-group']?.[group];
+	if (!session || !roles || (!('read' in roles) && !('write' in roles)))
 		return send_json(http, { ok: false, error: 'forbidden' });
 
-	const write = ('write' in roles) && can_write(env, session, 'ocserv');
-	const settings = write && can_write(env, session, 'firewall') && can_write(env, session, 'openclash') &&
-		can_write(env, session, 'nikki') && can_write(env, session, 'momo');
-	const guard = settings && can_write(env, session, 'dhcp');
+	const write = ('write' in roles) && can_write(session, 'ocserv');
+	const settings = write && can_write(session, 'firewall') && can_write(session, 'openclash') &&
+		can_write(session, 'nikki') && can_write(session, 'momo');
+	const guard = settings && can_write(session, 'dhcp');
 	const request = { method, identity: { session, read: true, write, settings, guard, peer: http.getenv('REMOTE_ADDR') ?? '' } };
 	if (method == 'action') {
 		if (!write)
@@ -91,3 +91,6 @@ export function api(env, method) {
 	}
 	else send_json(http, reply);
 }
+
+/* LuCI's function dispatcher uses require(), not a static module import. */
+return { api };

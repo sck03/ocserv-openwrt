@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-import { api } from 'luci.lansyra';
+/* Mirror LuCI dispatcher.uc's "function" action, including dynamic loading. */
+const mod = require('luci.lansyra');
+assert(type(mod.api) == 'function');
 
 const sid = '0123456789abcdef0123456789abcdef';
 const peer = '192.0.2.20';
@@ -21,10 +23,12 @@ const env = {
 };
 function call_api(method) {
 	status = 200; headers = {};
-	let reply = render(() => api(env, method));
+	let reply = render(() => call(mod.api, mod, env, method));
 	assert(headers['Cache-Control'] == 'no-store' && headers['X-Content-Type-Options'] == 'nosniff');
 	return reply;
 }
+assert(json(call_api('data')).error == 'forbidden' && status == 403);
+env.ctx = { authsession: sid, authacl: { 'access-group': {} } };
 assert(json(call_api('data')).error == 'forbidden' && status == 403);
 env.ctx = { authsession: sid, authacl: { 'access-group': { 'luci-app-ocserv-easy': ['read'] } } };
 let data = json(call_api('data')).data;

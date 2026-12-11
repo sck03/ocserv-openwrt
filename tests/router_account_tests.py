@@ -172,7 +172,7 @@ def main():
         action(action='settings', settings=settings, allow_restart=True)
         passed('account policy committed with generic gateway routes' if args.proxy == 'gateway' else 'account policy committed with real proxy ACL, ingress and DNS listeners')
         action(action='service', command='start')
-        status, content = api.download('pin', 'https://' + args.host + ':' + settings['port'])
+        status, content = api.download('pin', 'https://192.0.2.241:' + settings['port'])
         assert status == 200
         profile = configparser.ConfigParser(interpolation=None)
         profile.read_string(content.decode())
