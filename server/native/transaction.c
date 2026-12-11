@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#define _POSIX_C_SOURCE 200809L
 #include "backend.h"
 #include "transaction.h"
 #include "proxy_runtime.h"
