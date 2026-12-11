@@ -52,6 +52,7 @@ static bool restore(const GuardWorker *worker,J *state,bool boot,const char *fai
 bool guard_work_locked(const GuardWorker *worker,bool boot,Error *error) {
     if(!worker || !worker->root || !worker->apply || !worker->restore) return fail(error,"guard_worker_failed");
     J *state=NULL; if(!guard_state_load(worker->root,&state,error)) return false;
+    if(state && worker->accept && !worker->accept(state,worker->context,error)) { json_object_put(state); return false; }
     uint64_t now=now_at(worker); GuardWork next=guard_next_work(state,now,boot,error); bool ok=true;
     if(next==GUARD_APPLY) {
         Error stage={0};

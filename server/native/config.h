@@ -2,7 +2,7 @@
 #ifndef LANSYRA_CONFIG_H
 #define LANSYRA_CONFIG_H
 #include "system.h"
-#include <uci.h>
+struct uci_context;
 typedef struct { struct uci_context *context; } Config;
 bool config_open(Config *, Error *);
 void config_close(Config *);

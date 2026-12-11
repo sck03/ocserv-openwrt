@@ -80,8 +80,11 @@ static bool stage_file(GuardStage *stage,J *row,const char *prefix,bool restore,
 bool guard_stage_build(GuardStage *stage,J *state,const char *prefix,bool restore,Error *error) {
     if(stage->count || stage->valid || !guard_state_validate(state,error)) return fail(error,"guard_state_invalid");
     bool ok=true; J *files=member(state,"files");
+    /* Publish include targets before enabling their UCI entries, and remove
+     * them only after disabling those entries during rollback. */
+    if(!restore) for(size_t i=0;ok && i<json_object_array_length(files);i++) ok=stage_file(stage,json_object_array_get_idx(files,i),prefix,false,error);
     for(size_t i=0;ok && i<GUARD_PACKAGE_COUNT;i++) ok=stage_config(stage,state,prefix,guard_packages[i],restore,error);
-    for(size_t i=0;ok && i<json_object_array_length(files);i++) ok=stage_file(stage,json_object_array_get_idx(files,i),prefix,restore,error);
+    if(restore) for(size_t i=0;ok && i<json_object_array_length(files);i++) ok=stage_file(stage,json_object_array_get_idx(files,i),prefix,true,error);
     if(!ok) { guard_stage_free(stage); return false; }
     stage->valid=true; stage->prefix_length=prefix ? strlen(prefix) : 0; return true;
 }

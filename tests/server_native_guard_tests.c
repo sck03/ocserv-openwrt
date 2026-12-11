@@ -41,6 +41,7 @@ static void schema(void) {
     state=queued(); put_bool(state,"started",true); invalid(state);
     state=queued(); put_string(state,"version","5"); invalid(state);
     state=queued(); put_string(state,"token","not-a-token"); invalid(state);
+    state=queued(); put_string(state,"nft_owner","not-an-owner"); invalid(state);
     state=queued(); put_bool(member(state,"before"),"network",false); invalid(state);
     state=queued(); json_object_object_del(member(state,"before"),"firewall"); invalid(state);
     state=queued(); J *ops=member(state,"ops"); json_object_array_add(ops,json_clone(json_object_array_get_idx(ops,0))); invalid(state);
@@ -227,8 +228,10 @@ static void planning(const char *template_path) {
     CHECK(guard_merge_config(&c,plan,"openclash",true,&changed,&preserved,&err) && changed>0 && !preserved); json_object_put(plan);
     info.accounts=true;
     CHECK(pool4("203.0.113.0","255.255.255.0",&info.proxy_pool,&err));
+    source.nft_owner="0123456789abcdef0123456789abcdef";
     plan=guard_make_plan(&source,&info,TOKEN,111,&err); CHECK(plan && guard_state_validate(plan,&err));
     files=member(plan,"files"); rules=string_value(member(json_object_array_get_idx(files,1),"after"));
+    CHECK(field_eq(plan,"nft_owner",source.nft_owner) && strstr(rules,"comment \"lansyra-guard:0123456789abcdef0123456789abcdef\";"));
     CHECK(json_object_array_length(files)==2 && rules && strstr(rules,"{ 198.51.100.0/24, 203.0.113.0/24 }") && strstr(rules,"# iifname $VPN_DEVICE"));
     CHECK(guard_merge_config(&c,plan,"ocserv",false,&changed,&preserved,&err) && str_eq(config_get(&c,"ocserv","upstream","ip",NULL),"192.0.2.1"));
     CHECK(guard_merge_config(&c,plan,"openclash",false,&changed,&preserved,&err) && !changed); json_object_put(plan);
@@ -248,6 +251,9 @@ static void persisted_phase(const char *root,const char *phase) {
     CHECK(guard_state_load(root,&state,&err) && field_eq(state,"phase",phase)); json_object_put(state);
 }
 static uint64_t fixture_now(void *context) { return ((Fixture *)context)->now; }
+static bool fixture_reject(J *state,void *context,Error *error) {
+    (void)state; (void)context; return fail(error,"guard_state_invalid");
+}
 static bool fixture_prepare(J *state,void *context,Error *error) {
     Fixture *f=context; persisted_phase(f->root,"queued"); CHECK(!flag(state,"started"));
     f->now+=f->prepare_delay; return !f->prepare_fails || fail(error,"config_check_failed");
@@ -268,6 +274,9 @@ static void worker(void) {
     CHECK(guard_work_locked(&job,false,&err) && !f.apply_count && !f.restore_count);
     CHECK(guard_queue_locked(root,q,&err));
     CHECK(!guard_queue_locked(root,q,&err) && str_eq(err.code,"busy")); err.code=NULL;
+    job.accept=fixture_reject;
+    CHECK(!guard_work_locked(&job,true,&err) && str_eq(err.code,"guard_state_invalid") && !f.apply_count && !f.restore_count);
+    persisted_phase(root,"queued"); err.code=NULL; job.accept=NULL;
     CHECK(guard_work_locked(&job,false,&err) && f.apply_count==1); persisted_phase(root,"pending");
     CHECK(guard_work_locked(&job,false,&err) && f.apply_count==1 && !f.restore_count);
     CHECK(!guard_control_locked(root,GUARD_CONFIRM,f.now,"192.0.2.123",TOKEN,&err) && str_eq(err.code,"guard_confirmation_expired")); err.code=NULL;
@@ -455,8 +464,8 @@ static void staging(void) {
     stage_fixture_expect(root,GUARD_RULE_FILE,NULL);
     CHECK(guard_stage_build(&stage,q,root,true,&err) && stage.preserved==2 && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
 
-    /* Fail at the final file's write after two successful renames. Recovery
-     * reconstructs the inverse from fresh reads and the durable journal. */
+    /* Fail at the rule file after changing the local config. The firewall
+     * must not see a new include for a file that was never written. */
     stage_directory(root,GUARD_ROOT,false);
     stage_fixture_write(root,"/etc/config/firewall",firewall); stage_fixture_write(root,GUARD_LOCAL_FILE,"old");
     char journal[]="/tmp/lansyra-guard-stage-journal-XXXXXX"; CHECK(mkdtemp(journal));
@@ -467,7 +476,7 @@ static void staging(void) {
     CHECK(guard_stage_build(&stage,q,root,false,&err));
     CHECK(!guard_stage_commit(&stage,&err) && str_eq(err.code,"write_failed")); err.code=NULL;
     CHECK(!guard_stage_commit(&stage,&err) && str_eq(err.code,"guard_state_invalid")); err.code=NULL;
-    guard_stage_free(&stage); stage_firewall(root,"0","0",true);
+    guard_stage_free(&stage); stage_firewall(root,"1","1",false);
     stage_fixture_expect(root,GUARD_LOCAL_FILE,"new"); stage_fixture_expect(root,GUARD_RULE_FILE,NULL);
     J *persisted=NULL; CHECK(guard_state_load(journal,&persisted,&err) && field_eq(persisted,"phase","applying"));
     CHECK(guard_stage_build(&stage,persisted,root,true,&err) && !stage.preserved && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);

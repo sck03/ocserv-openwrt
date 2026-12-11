@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "guard_state.h"
+#include "guard_nft.h"
 #include "proxy_config.h"
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,8 @@ bool guard_state_validate(J *state,Error *error) {
     J *token=member(state,"token");
     if((p==ENABLED && token) || ((p==QUEUED || p==APPLYING || p==PENDING || token) && !token_valid(string_value(token))))
         return fail(error,"guard_state_invalid");
+    J *owner=member(state,"nft_owner");
+    if(owner && !guard_nft_owner_valid(string_value(owner))) return fail(error,"guard_state_invalid");
     if(!json_object_is_type(before,json_type_object) || (size_t)json_object_object_length(before)!=GUARD_PACKAGE_COUNT)
         return fail(error,"guard_state_invalid");
     for(size_t i=0;i<GUARD_PACKAGE_COUNT;i++) if(!saved_file(member(before,guard_packages[i]))) return fail(error,"guard_state_invalid");
@@ -157,7 +160,7 @@ GuardWork guard_next_work(J *state,uint64_t now,bool boot,Error *error) {
 const char *guard_public_failure(const char *value) {
     static const char *const codes[]={"guard_worker_failed","guard_firewall_failed","guard_dns_failed","guard_proxy_failed",
         "guard_confirmation_expired","stale_revision","pending_changes","restart_failed","config_check_failed",
-        "guard_state_invalid","write_failed","internal_error"};
+        "guard_state_invalid","guard_section_conflict","write_failed","internal_error"};
     for(size_t i=0;i<sizeof(codes)/sizeof(codes[0]);i++) if(str_eq(value,codes[i])) return codes[i];
     return value ? "internal_error" : NULL;
 }

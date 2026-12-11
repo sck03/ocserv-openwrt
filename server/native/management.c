@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "backend.h"
+#include "guard_runtime.h"
 #include "guard_state.h"
 #include "proxy_config.h"
 #include "service.h"
@@ -19,13 +20,12 @@ static J *effect(const char *name) { J *out=json_object_new_object(); put_string
  * per-package write ACLs before calling it. Only lock contention before any
  * work yields busy, so background workers can retry that one error safely. */
 J *backend_action(J *request,const char *admin,Error *error) {
-    (void)admin;
     const char *action=string_value(member(request,"action"));
     if(!action) { fail(error,"bad_request"); return NULL; }
     bool settings=str_eq(action,"settings") || str_eq(action,"settings_plan"),
         account=str_eq(action,"save_user") || str_eq(action,"delete_user"),service=str_eq(action,"service"),
-        certs=str_eq(action,"initcerts"),profile=str_eq(action,"client_profile"),disconnect=str_eq(action,"disconnect");
-    if(!settings && !account && !service && !certs && !profile && !disconnect) { fail(error,"bad_action"); return NULL; }
+        certs=str_eq(action,"initcerts"),profile=str_eq(action,"client_profile"),disconnect=str_eq(action,"disconnect"),guard=str_eq(action,"guard");
+    if(!settings && !account && !service && !certs && !profile && !disconnect && !guard) { fail(error,"bad_action"); return NULL; }
     int lock=lease_acquire(WORK_ROOT "/lock",1,0,error); if(lock<0) return NULL;
     Snapshot snapshot={0}; J *result=NULL; char version[64];
     if(!transaction_recover(false,error) || !snapshot_open(&snapshot,error)) goto done;
@@ -37,7 +37,8 @@ J *backend_action(J *request,const char *admin,Error *error) {
         if(!config_pending("firewall",error)) goto done;
         for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) if(!config_pending(proxy_providers[i].name,error)) goto done;
         if(guard_clear(error)) result=settings_action(&snapshot,request,error);
-    } else if(account) result=account_action(&snapshot,request,error);
+    } else if(guard) result=guard_action_locked(&snapshot,request,admin,error);
+    else if(account) result=account_action(&snapshot,request,error);
     else if(profile) result=distribution_save(&snapshot,request,error);
     else if(certs) { if(service_certificates(error)) result=effect("certificates_initialized"); }
     else if(service) result=service_action_at(NULL,request,invalidate,error);
@@ -51,6 +52,6 @@ J *backend_action(J *request,const char *admin,Error *error) {
     }
 done:
     snapshot_close(&snapshot); lease_release(lock);
-    if(!result && str_eq(error->code,"busy")) error->code="action_failed";
+    if(!result && !guard && str_eq(error->code,"busy")) error->code="action_failed";
     return result;
 }
