@@ -5,10 +5,12 @@
 #include "guard_watch.h"
 #include "guard_preflight.h"
 #include "guard_state.h"
+#include "maintenance_network.h"
 #include "network_config.h"
 #include "profile.h"
 #include "proxy_runtime.h"
 #include "service.h"
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +18,13 @@
 #include <unistd.h>
 
 static bool white(char ch) { return ch==' ' || ch=='\t' || ch=='\r' || ch=='\n' || ch=='\f' || ch=='\v'; }
+static bool record_pending(const char *path) {
+    struct stat st;
+    return !lstat(path,&st) || errno!=ENOENT;
+}
+static bool recovery_pending(void) {
+    return record_pending(TRANSACTION_ROOT "/state.json") || record_pending(UPGRADE_PENDING) || record_pending(UNINSTALL_PENDING);
+}
 const char *mptcp_policy(const char *raw,size_t length) {
     if(!raw) return "unavailable";
     size_t first=0; while(first<length && white(raw[first])) first++;
@@ -84,7 +93,7 @@ static J *guard_status_query(const char *peer) {
     if(!field_eq(out,"phase","disabled")) return out;
     if(!peer) { put_bool(out,"available",false); return out; }
     Snapshot snapshot={0}; GuardInfo info={0}; Error error={0};
-    bool possible=snapshot_open(&snapshot,&error) && guard_preflight(&snapshot,peer,&info,&error) && snapshot_current(&snapshot,&error);
+    bool possible=maintenance_state_clear(&error) && snapshot_open(&snapshot,&error) && guard_preflight(&snapshot,peer,&info,&error) && snapshot_current(&snapshot,&error);
     if(possible) {
         put_string(out,"proxy",info.proxy->name); put_string(out,"proxy_label",info.proxy->label);
         put_string(out,"lan",info.lan); put_string(out,"admin",info.admin); put_string(out,"pool",info.pool.cidr);
@@ -108,6 +117,7 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
         if(out) {
             put_bool(out,"running",running);
             if(summary) {
+                put_bool(out,"recovery_pending",recovery_pending());
                 json_object_object_del(out,"online");
                 json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,false));
             }
@@ -127,17 +137,18 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
         bool running=service_running(); out=online_status(running,false,error);
         if(out) {
             put_bool(out,"running",running); json_object_object_del(out,"online");
-            Error ignored={0}; File kernel={0}; struct stat pending;
+            Error ignored={0}; File kernel={0};
             char version[64],ui[65];
             ReadCapabilities observed={.version=service_version(version,&ignored) ? version : NULL,
                 .ui_version=read_package_version("/lib/apk/db/installed",ui) ? ui : NULL,
                 .terminate=occtl_supports_terminate(),.autostart=service_command("ocserv",1,"enabled",&ignored),
-                .installation_pending=!lstat("/etc/ocserv/easy-install-pending",&pending)};
+                .installation_pending=record_pending(INSTALL_PENDING) || record_pending(INSTALL_NETWORK)};
             file_read("/proc/sys/net/mptcp/enabled",16,&kernel,&ignored);
             observed.mptcp=mptcp_policy(kernel.data,kernel.length); file_free(&kernel);
             J *configuration=project_configuration(&snapshot,permissions,&observed);
             json_object_object_foreach(configuration,key,value) json_object_object_add(out,key,json_object_get(value));
             json_object_put(configuration);
+            put_bool(out,"recovery_pending",recovery_pending());
             json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,false));
         }
     }

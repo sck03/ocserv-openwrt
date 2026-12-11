@@ -36,7 +36,7 @@ static J *known_firewall(Error *error) {
     J *sections=firewall_sections(settings,error); json_object_put(settings); return sections;
 }
 bool install_firewall_plan(const File *ocserv,const File *firewall,File *candidate,Error *error) {
-    Config config={0}; J *current=NULL,*settings=NULL,*validated=NULL,*reserved=NULL;
+    Config config={0}; J *current=NULL,*settings=NULL,*validated=NULL,*reserved=NULL,*dns=NULL,*routes=NULL;
     bool ok=(ocserv->exists && firewall->exists) || fail(error,"read_failed");
     if(ok) ok=config_open(&config,error) && config_import(&config,"ocserv",ocserv,error) && config_import(&config,"firewall",firewall,error);
     if(ok) { current=config_section(&config,"ocserv","config"); ok=field_eq(current,".type","ocserv") || fail(error,"unknown_schema"); }
@@ -48,12 +48,13 @@ bool install_firewall_plan(const File *ocserv,const File *firewall,File *candida
         } }
     }
     if(ok) {
-        settings=settings_read(current,NULL,NULL);
+        dns=config_sections(&config,"ocserv","dns"); routes=config_sections(&config,"ocserv","routes");
+        settings=settings_read(current,dns,routes);
         if(field_eq(settings,"account_policy","1")) ok=fail(error,"access_requires_proxy");
         if(ok) { validated=settings_validate(settings,error); ok=validated!=NULL; }
     }
     if(ok) ok=firewall_apply(&config,member(validated,"settings"),error) && config_export(&config,"firewall",candidate,error);
-    json_object_put(reserved); json_object_put(validated); json_object_put(settings); json_object_put(current);
+    json_object_put(dns); json_object_put(routes); json_object_put(reserved); json_object_put(validated); json_object_put(settings); json_object_put(current);
     config_close(&config); return ok;
 }
 bool install_network_stage(const char *before,const char *output,Error *error) {

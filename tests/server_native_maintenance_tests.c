@@ -32,7 +32,7 @@ static void lease(const char *dir) {
 }
 int main(void) {
     char temp[]="/tmp/lansyra-maintenance-XXXXXX"; CHECK(mkdtemp(temp)); lease(temp);
-    File config=literal("config ocserv 'config'\n\toption port '14443'\n\toption udp '1'\n\toption udp_port '14444'\n"),fw=literal(firewall),candidate={0};
+    File config=literal("config ocserv 'config'\n\toption port '14443'\n\toption udp '1'\n\toption udp_port '14444'\nconfig dns\n\toption ip '1.1.1.1'\n"),fw=literal(firewall),candidate={0};
     CHECK(install_firewall_plan(&config,&fw,&candidate,&error));
     CHECK(strstr(candidate.data,"14443") && strstr(candidate.data,"14444") && strstr(candidate.data,"Keep me"));
     save(temp,"firewall",&candidate); save(temp,"ocserv",&config); file_free(&candidate);
