@@ -22,7 +22,9 @@ bool rows_write(const char *data,size_t length,void *context) {
             else if(ch=='}' || ch==']') {
                 if(!stream->depth || --stream->depth==0) {
                     if(ch!='}') goto failed;
-                    Error error={0}; J *row=parse_json(stream->row.data,stream->row.length,false,&error);
+                    /* occtl 1.6.1 prints both Routes: [] and Routes: "defaultroute".
+                     * Neither list projection nor revocation consumes route details. */
+                    Error error={0}; J *row=parse_json_omitting_member(stream->row.data,stream->row.length,"Routes",&error);
                     bool ok=row && !error.code && stream->consume(row,stream->context); json_object_put(row);
                     if(!ok) goto failed;
                     stream->row.length=0; if(stream->row.data) stream->row.data[0]=0; stream->state=ARRAY_COMMA;

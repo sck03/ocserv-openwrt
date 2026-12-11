@@ -47,7 +47,7 @@ static bool invalid_value(J *value,bool nullable) {
 }
 /* json-c replaces duplicate keys. Reject them before decoding a privileged
  * request or recovery journal, including equivalent escaped spellings. */
-typedef struct { const char *text; size_t length,position; } JsonScan;
+typedef struct { const char *text,*omit_member; size_t length,position; bool nullable; } JsonScan;
 static void scan_space(JsonScan *s) { while(s->position<s->length && strchr(" \t\r\n",s->text[s->position])) s->position++; }
 static bool scan_hex(JsonScan *s,unsigned *value) {
     if(s->length-s->position<4) return false;
@@ -132,7 +132,7 @@ static bool scan_value(JsonScan *s,unsigned depth) {
         while(s->position<s->length && !strchr(" \t\r\n,]}",s->text[s->position])) s->position++;
         if(s->position==start) return false;
         size_t length=s->position-start; const char *value=s->text+start;
-        return (length==4 && (!memcmp(value,"true",4) || !memcmp(value,"null",4))) ||
+        return (length==4 && (!memcmp(value,"true",4) || (s->nullable && !memcmp(value,"null",4)))) ||
             (length==5 && !memcmp(value,"false",5)) || scan_number(value,length);
     }
     bool object=ch=='{'; char close=object ? '}' : ']'; s->position++; scan_space(s);
@@ -143,8 +143,10 @@ static bool scan_value(JsonScan *s,unsigned depth) {
             if(s->position>=s->length || s->text[s->position]!='"') break;
             J *key=NULL; if(!scan_string(s,&key)) break;
             const char *name=string_value(key);
-            if(!name || member(seen,name)) { json_object_put(key); break; }
-            put_bool(seen,name,true); json_object_put(key); scan_space(s);
+            bool omitted=!depth && s->omit_member && str_eq(name,s->omit_member);
+            if(!name || (!omitted && member(seen,name))) { json_object_put(key); break; }
+            if(!omitted) put_bool(seen,name,true);
+            json_object_put(key); scan_space(s);
             if(s->position>=s->length || s->text[s->position++]!=':') break;
         }
         if(!scan_value(s,depth+1)) break;
@@ -156,9 +158,9 @@ static bool scan_value(JsonScan *s,unsigned depth) {
 done:
     json_object_put(seen); return ok;
 }
-J *parse_json(const char *text,size_t length,bool nullable,Error *error) {
+static J *decode_json(const char *text,size_t length,bool nullable,const char *omit_member,Error *error) {
     if(!text || length>=INT_MAX || memchr(text,0,length)) { fail(error,"bad_request"); return NULL; }
-    JsonScan scan={text,length,0};
+    JsonScan scan={.text=text,.length=length,.omit_member=omit_member,.nullable=nullable};
     if(!scan_value(&scan,0)) { fail(error,"bad_request"); return NULL; }
     scan_space(&scan); if(scan.position!=length) { fail(error,"bad_request"); return NULL; }
     struct json_tokener *parser=json_tokener_new_ex(32);
@@ -175,7 +177,14 @@ J *parse_json(const char *text,size_t length,bool nullable,Error *error) {
     bool valid=json_tokener_get_error(parser)==json_tokener_success;
     json_tokener_free(parser);
     if(!valid || invalid_value(value,nullable)) { json_object_put(value); fail(error,"bad_request"); return NULL; }
+    if(omit_member && json_object_is_type(value,json_type_object)) json_object_object_del(value,omit_member);
     return value;
+}
+J *parse_json(const char *text,size_t length,bool nullable,Error *error) {
+    return decode_json(text,length,nullable,NULL,error);
+}
+J *parse_json_omitting_member(const char *text,size_t length,const char *name,Error *error) {
+    return decode_json(text,length,false,name,error);
 }
 bool array_limit(J *value,size_t max) { return json_object_is_type(value,json_type_array) && json_object_array_length(value)<=max; }
 bool plain_text(const char *value,size_t max) {

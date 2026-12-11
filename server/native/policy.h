@@ -12,6 +12,9 @@ const char *string_value(J *value); /* NULL for non-string or embedded NUL. */
 const char *string_member(J *object, const char *key, const char *fallback);
 J *json_clone(J *value); /* Owned result; returned J values are owned unless stated. */
 J *parse_json(const char *text, size_t length, bool nullable, Error *error);
+/* For external data projections only: discard this top-level member, including repeats.
+ * Other members (including nested ones) must still be unique. No null values. */
+J *parse_json_omitting_member(const char *text,size_t length,const char *name,Error *error);
 bool array_limit(J *value, size_t max);
 bool plain_text(const char *value, size_t max);
 bool decimal(const char *value, uint64_t max, uint64_t *result);

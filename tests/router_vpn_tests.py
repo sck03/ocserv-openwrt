@@ -99,8 +99,13 @@ awk '/^VmRSS:/ {print $2}' "/proc/$pid/status"
         fds, rss = map(int, output.split())
         resources.append({'fds': fds, 'rss_kib': rss})
 
-    def online():
-        return [row for row in api.api('online')['online'] or [] if row['name'] == account]
+    def online(*, await_connection=False):
+        result = api.api('online')
+        if result['online_error']:
+            if await_connection:
+                return []
+            raise RuntimeError('Cannot verify session state: occtl online query failed')
+        return [row for row in result['online'] or [] if row['name'] == account]
 
     def stop_client():
         if work:
@@ -121,7 +126,7 @@ awk '/^VmRSS:/ {print $2}' "/proc/$pid/status"
         command(shlex.join(argv) + ' >' + shlex.quote(work + '/client.log') + ' 2>&1', secret + '\n', timeout=40)
         for _ in range(40):
             ready, address = command('cat ' + shlex.quote(work + '/ready'), check=False)
-            if ready == 0 and address.strip() and online():
+            if ready == 0 and address.strip() and online(await_connection=True):
                 assigned = ipaddress.IPv4Address(address.strip())
                 assert assigned in account_pool, 'Tunnel address is outside the account pool'
                 return assigned

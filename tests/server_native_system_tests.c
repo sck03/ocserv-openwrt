@@ -23,6 +23,11 @@ static char *resolve(const char *name,void *context) {
 }
 static bool reject(const char *data,size_t size,void *context) { (void)data; (void)size; (void)context; return false; }
 static bool accept_row(J *row,void *context) { size_t *count=context; (*count)++; return json_object_is_type(row,json_type_object); }
+static bool expect_occtl_row(J *row,void *context) {
+    size_t *count=context;
+    (*count)++;
+    return json_object_get_int(member(row,"ID"))==7 && field_eq(row,"Username","test-user") && !member(row,"Routes");
+}
 static void test_stream(void) {
     const char *input=" [ {\"x\":\"escape \\\" braces } ]\"}, {\"y\":[{\"z\":1}]} ] \n";
     for(size_t chunk=1;chunk<=strlen(input);chunk++) {
@@ -32,7 +37,25 @@ static void test_stream(void) {
         }
         CHECK(rows_finish(&stream) && count==2); rows_free(&stream);
     }
-    const char *invalid[]={"[{},]","[null]","[{}]x","[{\"x\":null}]","[{\"x\":1,\"x\":2}]","[{}","[{},{}]"};
+    const char *occtl_rows[]={
+        "{\"ID\":7,\"Username\":\"test-user\",\"Routes\":[],\"Routes\":\"defaultroute\",\"No-routes\":[]}",
+        "{\"ID\":7,\"Username\":\"test-user\",\"Routes\":[\"192.0.2.0/24\"]}"
+    };
+    Error error={0};
+    CHECK(!parse_json(occtl_rows[0],strlen(occtl_rows[0]),false,&error) && error.code);
+    for(size_t i=0;i<sizeof(occtl_rows)/sizeof(occtl_rows[0]);i++) {
+        size_t count=0; RowStream stream={.limit=1,.consume=expect_occtl_row,.context=&count};
+        CHECK(rows_write("[",1,&stream));
+        for(const char *p=occtl_rows[i];*p;p++) CHECK(rows_write(p,1,&stream));
+        CHECK(rows_write("]",1,&stream) && rows_finish(&stream) && count==1);
+        rows_free(&stream);
+    }
+    const char *invalid[]={"[{},]","[null]","[{}]x","[{\"x\":null}]","[{\"x\":1,\"x\":2}]","[{}","[{},{}]",
+        "[{\"Routes\":[],\"ID\":7,\"ID\":8,\"Routes\":\"defaultroute\"}]",
+        "[{\"Username\":\"a\",\"\\u0055sername\":\"b\",\"Routes\":[]}]",
+        "[{\"extra\":{\"Routes\":[],\"Routes\":\"defaultroute\"}}]",
+        "[{\"Routes\":[,],\"Routes\":\"defaultroute\"}]",
+        "[{\"Routes\":null,\"Routes\":\"defaultroute\"}]"};
     for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
         size_t count=0; RowStream stream={.limit=1,.consume=accept_row,.context=&count};
         CHECK(!rows_write(invalid[i],strlen(invalid[i]),&stream) || !rows_finish(&stream)); rows_free(&stream);
