@@ -1,4 +1,4 @@
-"""Collect only the ocserv and LuCI packages for one SDK, plus their source and build metadata."""
+"""Audit the final APKs for one SDK and collect their sources and install tools."""
 import argparse
 import json
 import os
@@ -13,6 +13,100 @@ import zipfile
 from build_common import ROOT, sha256, source_files
 from release_metadata import build_metadata
 from validate_sdk import validate_sdk
+
+SERVICE_FILES = ("config", "ocserv.init", "ocserv.upgrade", "ocserv.conf.template")
+SERVICE_WRAPPERS = ("ocserv-render", "ocserv-access", "ocserv-certcheck")
+UI_SHARED = ("usr/share/ocserv-easy/guard.nft.in", "usr/share/rpcd/acl.d/luci-app-ocserv-easy.json")
+UI_ASSETS = "luci-static/resources/ocserv-easy"
+
+
+def apk_extract(sdk, package, root):
+    subprocess.run([str(sdk / "staging_dir/host/bin/apk"), "extract", "--allow-untrusted",
+                    "--destination", str(root), str(package)], check=True, timeout=30)
+
+
+def executable_file(path):
+    return path.is_file() and not path.is_symlink() and path.stat().st_mode & 0o111 and not path.stat().st_mode & 0o7000
+
+
+def shipping_payloads(sdk, packages, output, target):
+    """Check the installed files, not the unstripped .pkgdir build cache."""
+    source = ROOT / "server/openwrt"
+    with tempfile.TemporaryDirectory(prefix="lansyra-production-apk-") as sandbox:
+        roots = []
+        for package in packages:
+            root = Path(sandbox) / package.stem
+            root.mkdir()
+            apk_extract(sdk, package, root)
+            paths = [path.relative_to(root).as_posix() for path in root.rglob("*")]
+            if any(path.endswith(".lua") or path.startswith("usr/lib/lua") for path in paths):
+                raise RuntimeError(f"Lua runtime file in production APK: {package.name}")
+            roots.append(root)
+        backend_root, ui_root, service_root = roots
+
+        def check(path, origin, executable=False):
+            if not path.is_file():
+                raise RuntimeError(f"Cannot locate the packaged runtime file: {path.name}")
+            if path.is_symlink() or sha256(path) != sha256(origin) or (executable and not executable_file(path)):
+                raise RuntimeError(f"Stale or modified runtime file: {path.name}")
+
+        service = source / "ocserv"
+        check(service_root / "etc/init.d/ocserv", service / "files/ocserv.init", True)
+        for filename in SERVICE_WRAPPERS:
+            check(service_root / "usr/libexec" / filename, service / "native/files" / filename, True)
+        for name in ("usr/sbin/ocserv", "usr/sbin/ocserv-worker", "usr/bin/occtl", "usr/bin/ocpasswd"):
+            audit_elf(service_root / name, target)
+        backend = backend_root / "usr/libexec/lansyra-backend"
+        helper = backend_root / "usr/libexec/lansyra-maintenance"
+        expected = {backend, helper, backend_root / "lib/apk/packages/lansyra-backend.list"}
+        if {path for path in backend_root.rglob("*") if not path.is_dir()} != expected:
+            raise RuntimeError("Unexpected native backend payload")
+        for binary in (backend, helper):
+            audit_elf(binary, target)
+            if not executable_file(binary):
+                raise RuntimeError(f"Invalid executable mode for {binary.name}")
+        dynamic = subprocess.check_output(["readelf", "-d", str(backend)], text=True, timeout=30)
+        if not all(re.search(rf"\(NEEDED\).*\[lib{lib}\.so(?:\.[^\]]+)?\]", dynamic)
+                   for lib in ("uci", "gnutls", "json-c", "ubus")):
+            raise RuntimeError("Missing native SDK shared libraries")
+        service_dynamic = subprocess.check_output(["readelf", "-d", str(service_root / "usr/sbin/ocserv")], text=True, timeout=30)
+        if re.search(r"\(NEEDED\).*\[lib(lua|luajit)", dynamic + service_dynamic):
+            raise RuntimeError("Production backend must not load a Lua interpreter")
+        helper_headers = subprocess.check_output(["readelf", "-W", "-l", "-d", str(helper)], text=True, timeout=30)
+        if re.search(r"\bINTERP\b|\(NEEDED\)", helper_headers):
+            raise RuntimeError("The pre-install helper must be statically linked")
+        shutil.copyfile(helper, output / helper.name)
+        (output / helper.name).chmod(0o700)
+
+        ui = source / "luci-app-ocserv-easy"
+        for origin in sorted((ui / "native/root").rglob("*")):
+            if origin.is_file():
+                relative = origin.relative_to(ui / "native/root")
+                check(ui_root / relative, origin, relative.parts[:2] in (("etc", "init.d"), ("usr", "libexec"), ("usr", "sbin")))
+        for relative in UI_SHARED:
+            check(ui_root / relative, ui / "root" / relative)
+        ui_hashes = {}
+        for origin in sorted((ui / "htdocs" / UI_ASSETS).iterdir()):
+            if origin.is_file():
+                packaged = ui_root / "www" / UI_ASSETS / origin.name
+                check(packaged, origin)
+                ui_hashes[origin.name] = sha256(packaged)
+        return service_dynamic, dynamic, ui_hashes, backend.stat().st_size, helper.stat().st_size
+
+
+def shipping_sources():
+    """The Lua migration reference is not part of the corresponding-source bundle."""
+    keep = ("server/native/", "server/openwrt/ocserv/patches/", "server/openwrt/ocserv/native/",
+            "server/openwrt/luci-app-ocserv-easy/native/", "server/openwrt/luci-app-ocserv-easy/htdocs/")
+    files = {"server/openwrt/targets.json", "server/openwrt/ocserv/Makefile", "server/openwrt/ocserv/Config.in",
+             "server/openwrt/luci-app-ocserv-easy/Makefile", "server/openwrt/lansyra-backend/Makefile", "LICENSE"}
+    files.update("server/openwrt/ocserv/files/" + name for name in SERVICE_FILES)
+    files.update("server/openwrt/luci-app-ocserv-easy/root/" + name for name in UI_SHARED)
+    files.update("server/tools/" + name for name in ("install-native.sh", "preflight.sh", "build-ocserv.sh", "add-user.sh"))
+    for path in source_files(ROOT, ("server",), ("LICENSE",)):
+        name = path.relative_to(ROOT).as_posix()
+        if (name in files or name.startswith(keep)) and not name.endswith(".lua"):
+            yield path, name
 
 
 def audit_elf(path, target):
@@ -32,8 +126,7 @@ def audit_native_payload(sdk, package, target):
     # actual payload with the SDK's host tool, never install or run the package.
     with tempfile.TemporaryDirectory(prefix="lansyra-audit-apk-") as directory:
         root = Path(directory)
-        subprocess.run([str(sdk / "staging_dir/host/bin/apk"), "extract", "--allow-untrusted",
-                        "--destination", str(root), str(package)], check=True, timeout=30)
+        apk_extract(sdk, package, root)
         payload = {path.relative_to(root) for path in root.rglob("*")}
         # OpenWrt records the installed paths in package-pack.mk. The package's
         # own index is allowed, but no other metadata or runtime entry point is.
@@ -110,6 +203,9 @@ def main():
     ui_recipe = (ROOT / "server/openwrt/luci-app-ocserv-easy/Makefile").read_text(encoding="utf-8")
     ui_version = re.search(r"(?m)^PKG_VERSION:=(\d+\.\d+\.\d+)$", ui_recipe).group(1)
     ui_release = re.search(r"(?m)^PKG_RELEASE:=(\d+)$", ui_recipe).group(1)
+    backend_recipe = (ROOT / "server/openwrt/lansyra-backend/Makefile").read_text(encoding="utf-8")
+    backend_version = re.search(r"(?m)^PKG_VERSION:=(\d+\.\d+\.\d+)$", backend_recipe).group(1)
+    backend_release = re.search(r"(?m)^PKG_RELEASE:=(\d+)$", backend_recipe).group(1)
     ocserv_release = re.search(r"(?m)^PKG_RELEASE:=(\d+)$", recipe).group(1)
     metadata = build_metadata()
     dist = ROOT / "dist"
@@ -123,7 +219,8 @@ def main():
             raise RuntimeError("The OpenWrt 25.12 SDK must produce APK packages")
         fmt = "apk"
         entry["format"] = fmt
-        patterns = (f"ocserv-{ocserv_version}-r{ocserv_release}.{fmt}", f"luci-app-ocserv-easy-{ui_version}-r{ui_release}.{fmt}")
+        patterns = (f"lansyra-backend-{backend_version}-r{backend_release}.{fmt}",
+                    f"luci-app-ocserv-easy-{ui_version}-r{ui_release}.{fmt}", f"ocserv-{ocserv_version}-r{ocserv_release}.{fmt}")
         packages = sorted({path for pattern in patterns for path in (sdk / "bin/packages").rglob(pattern)})
         for pattern in patterns:
             if len([path for path in packages if path.name == pattern]) != 1:
@@ -131,75 +228,26 @@ def main():
         for package in packages:
             shutil.copyfile(package, output / package.name)
 
-        # SDK CONFIG_AUTOREMOVE deletes ipkg-install after packaging but retains .pkgdir.
-        # This staged package tree contains the installed binary for the ELF audit.
-        executables = list((sdk / "build_dir").glob(f"target-*/ocserv-{ocserv_version}/.pkgdir/ocserv/usr/sbin/ocserv"))
-        if len(executables) != 1:
-            raise RuntimeError("Cannot locate the staged ocserv ELF executable in the SDK package cache")
-        audit_elf(executables[0], target)
-        server_root = executables[0].parents[2]
-        if sha256(server_root / "etc/init.d/ocserv") != sha256(ROOT / "server/openwrt/ocserv/files/ocserv.init"):
-            raise RuntimeError("The staged ocserv startup/certificate script is stale")
-        service_source = ROOT / "server/openwrt/ocserv/files"
-        for executable in ("ocserv-render", "ocserv-access", "ocserv-certcheck"):
-            if sha256(server_root / "usr/libexec" / executable) != sha256(service_source / executable):
-                raise RuntimeError("Stale runtime executable: " + executable)
-        for module in (service_source / "lua").glob("*.lua"):
-            if sha256(server_root / "usr/lib/lua/ocserv" / module.name) != sha256(module):
-                raise RuntimeError("Stale service module: " + module.name)
-        ui_roots = list((sdk / "build_dir").glob("target-*/luci-app-ocserv-easy/.pkgdir/luci-app-ocserv-easy"))
-        if len(ui_roots) != 1:
-            raise RuntimeError("Cannot locate the staged management package")
-        for relative in ("etc/init.d/ocserv-easy-operation", "usr/libexec/ocserv-easy-operation", "etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/share/ocserv-easy/guard.nft.in",
-                         "usr/sbin/lansyra-uninstall", "usr/share/ocserv-easy/with-lock.lua",
-                         "usr/share/ocserv-easy/run.lua", "usr/share/ocserv-easy/network.lua"):
-            if sha256(ui_roots[0] / relative) != sha256(ROOT / "server/openwrt/luci-app-ocserv-easy/root" / relative):
-                raise RuntimeError("Stale guard runtime file: " + relative)
-        for relative in ("etc/init.d/ocserv-easy-operation", "usr/libexec/ocserv-easy-operation", "etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/sbin/lansyra-uninstall"):
-            if not (ui_roots[0] / relative).stat().st_mode & 0o111:
-                raise RuntimeError("Guard runtime is not executable: " + relative)
-        module_root = Path("server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy")
-        for source_file in source_files(ROOT, (module_root.as_posix(),), ()):
-            if source_file.suffix != ".lua":
-                continue
-            module = source_file.relative_to(ROOT / module_root)
-            if sha256(ui_roots[0] / "usr/lib/lua/luci/model/ocserv_easy" / module) != sha256(source_file):
-                raise RuntimeError("Stale management module: " + module.as_posix())
-        for relative in ("controller/ocserv_easy.lua", "view/ocserv_easy/index.htm"):
-            if sha256(ui_roots[0] / "usr/lib/lua/luci" / relative) != sha256(ROOT / "server/openwrt/luci-app-ocserv-easy/luasrc" / relative):
-                raise RuntimeError("Stale management entry point: " + relative)
-        dynamic = subprocess.check_output(["readelf", "-d", str(executables[0])], text=True)
-        ui_hashes = {}
-        for filename in ("app.js", "dialogs.js", "operations.js", "accounts.js", "account_views.js", "settings.js", "guard.js", "export.js", "table.js", "maintenance.js", "dom.js", "messages.js", "api.js", "resources.js", "style.css"):
-            assets = list((sdk / "build_dir").glob(
-                "target-*/luci-app-ocserv-easy/.pkgdir/luci-app-ocserv-easy/www/luci-static/resources/ocserv-easy/" + filename))
-            if len(assets) != 1:
-                raise RuntimeError(f"Cannot locate the staged management page asset: {filename}")
-            original = ROOT / "server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy" / filename
-            if sha256(assets[0]) != sha256(original):
-                raise RuntimeError("Stale or modified management asset: " + filename)
-            ui_hashes[filename] = sha256(assets[0])
+        dynamic, native_dynamic, ui_hashes, backend_bytes, helper_bytes = shipping_payloads(
+            sdk, [next(path for path in packages if path.name == pattern) for pattern in patterns], output, target)
         revisions = {}
-        for feed in ("packages", "luci"):
+        for feed in ("base", "packages", "luci"):
             revisions[feed] = subprocess.check_output(["git", "-C", str(sdk / "feeds" / feed), "rev-parse", "HEAD"], text=True).strip()
         info = {**metadata, "ocserv": ocserv_version, "ocserv_release": ocserv_release,
                 "management_ui": ui_version, "management_ui_release": ui_release, "sdk": entry, "architecture": architecture,
                 "apk_architectures": target["apk_architectures"], "packages": [p.name for p in packages],
                 "commit": os.environ.get("GITHUB_SHA", "local"), "feeds": revisions,
+                "backend": f"{backend_version}-r{backend_release}", "management_api": 10,
+                "backend_bytes": backend_bytes, "maintenance_bytes": helper_bytes,
                 "boundary": "SDK compile/ELF validation; firmware ABI and real VPN traffic require device testing."}
         (output / "BUILDINFO.json").write_text(json.dumps(info, indent=2) + "\n", encoding="utf-8")
         (output / "APK-ARCHITECTURES").write_text("\n".join(target["apk_architectures"]) + "\n", encoding="ascii")
         shutil.copyfile(sdk / "feeds.conf", output / "feeds.conf.build")
-        for filename in ("install.sh", "preflight.sh", "diagnose-n1.sh", "add-user.sh"):
+        for filename in ("preflight.sh", "add-user.sh"):
             shutil.copyfile(ROOT / "server/tools" / filename, output / filename)
-        runtime = ROOT / "server/openwrt/luci-app-ocserv-easy/root"
+        shutil.copyfile(ROOT / "server/tools/install-native.sh", output / "install.sh")
+        runtime = ROOT / "server/openwrt/luci-app-ocserv-easy/native/root"
         shutil.copyfile(runtime / "usr/sbin/lansyra-uninstall", output / "uninstall.sh")
-        for filename in ("with-lock.lua", "run.lua", "network.lua"):
-            shutil.copyfile(runtime / "usr/share/ocserv-easy" / filename, output / filename)
-        shutil.copyfile(ROOT / "server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/lease.lua", output / "lease.lua")
-        shutil.copyfile(ROOT / "server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/firewall.lua", output / "firewall.lua")
-        shutil.copyfile(ROOT / "server/openwrt/ocserv/files/lua/process.lua", output / "process.lua")
-        shutil.copyfile(ROOT / "server/openwrt/ocserv/files/lua/offloading.lua", output / "offloading.lua")
         for filename in ("OPENWRT-N1.md", "OPENWRT.md", "SERVER-UI.md", "UNINSTALL.md", "VPN-ONLY-PROXY.md", "WAN.md",
                          "CONNECTION-PROFILE.md", "ROUTER-TESTING.md", "ACCOUNT-ACCESS.md", "NETWORK-TROUBLESHOOTING.md"):
             shutil.copyfile(ROOT / "docs" / filename, output / filename)
@@ -210,10 +258,8 @@ def main():
             raise RuntimeError("ocserv corresponding source checksum mismatch")
         shutil.copyfile(archive, source / archive.name)
         with tarfile.open(source / "openwrt-recipes.tar.gz", "w:gz") as tar:
-            for path in source_files(ROOT, ("server/openwrt",), ()):
-                tar.add(path, arcname="openwrt/" + path.relative_to(ROOT / "server/openwrt").as_posix())
-        subprocess.run(["git", "-C", str(sdk / "feeds/luci"), "archive", "--format=tar.gz",
-                        "--output=" + str(source / "luci-upstream-source.tar.gz"), "HEAD"], check=True)
+            for path, relative in shipping_sources():
+                tar.add(path, arcname=relative)
         files = sorted(path for path in output.rglob("*") if path.is_file() and path.name != "SHA256SUMS")
         (output / "SHA256SUMS").write_text("".join(f"{sha256(path)}  {path.relative_to(output).as_posix()}\n" for path in files), encoding="utf-8")
         bundle = output.parent / (output.name + ".zip")
@@ -229,6 +275,7 @@ def main():
         validation = ROOT / "test-results" / f"package-openwrt-{architecture}"
         validation.mkdir(parents=True, exist_ok=True)
         (validation / "ocserv-elf-dependencies.txt").write_text(dynamic, encoding="utf-8")
+        (validation / "lansyra-backend-elf-dependencies.txt").write_text(native_dynamic, encoding="utf-8")
         (validation / "ui-assets.json").write_text(json.dumps(ui_hashes, indent=2) + "\n", encoding="utf-8")
         print(f"Collected {len(packages)} {fmt} packages; kernel modules are not included.")
         print(f"Created {destination} ({destination.stat().st_size} bytes)")

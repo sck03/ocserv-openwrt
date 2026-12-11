@@ -51,22 +51,35 @@ fi
 ./scripts/feeds update base packages luci
 # Keep project recipes inside the SDK package tree. A src-link into a different
 # Git checkout can produce an empty package index with SDK metadata scanning.
-mkdir -p package/ocserv-easy
-cp -a "$feed/ocserv" "$feed/luci-app-ocserv-easy" package/ocserv-easy/
-chmod 0755 package/ocserv-easy/luci-app-ocserv-easy/root/etc/init.d/ocserv-easy-guard
-chmod 0755 package/ocserv-easy/luci-app-ocserv-easy/root/usr/libexec/ocserv-easy-guard
+packages=package/ocserv-easy
+service="$packages/ocserv"
+ui="$packages/luci-app-ocserv-easy"
+backend="$packages/lansyra-backend"
+mkdir -p "$service/files" "$service/native" "$ui" "$backend/src"
+cp -a "$feed/ocserv/Makefile" "$feed/ocserv/Config.in" "$feed/ocserv/patches" "$service/"
+cp -a "$feed/ocserv/files/"{config,ocserv.init,ocserv.upgrade,ocserv.conf.template} "$service/files/"
+cp -a "$feed/ocserv/native/files" "$service/native/"
+cp -a "$feed/lansyra-backend/Makefile" "$backend/"
+cp "$feed/../native/"*.c "$feed/../native/"*.h "$feed/../native/CMakeLists.txt" "$backend/src/"
+app="$feed/luci-app-ocserv-easy"
+cp -a "$app/Makefile" "$app/htdocs" "$app/native/root" "$ui/"
+for resource in usr/share/ocserv-easy/guard.nft.in usr/share/rpcd/acl.d/luci-app-ocserv-easy.json; do
+    install -Dm0644 "$app/root/$resource" "$ui/root/$resource"
+done
+chmod 0755 "$ui/root/etc/init.d/"* "$ui/root/usr/libexec/"* "$ui/root/usr/sbin/lansyra-uninstall"
 # Install only needed build recipes and their dependencies. Installing every
 # feed package introduces unrelated Kconfig/provider conflicts into an SDK.
 ./scripts/feeds install libgnutls certtool libev libncurses libreadline libprotobuf-c \
-    luci-compat luci-lib-nixio luci-lib-jsonc
+    libjson-c libuci libubus libubox libblobmsg-json libcrypt-compat luci-base ip-full nftables-json
 touch .config
-for symbol in ALL ALL_NONSHARED ALL_KMODS PACKAGE_ocserv PACKAGE_luci-app-ocserv PACKAGE_luci-app-ocserv-easy LUCI_LANG_zh_Hans OCSERV_PAM OCSERV_RADIUS OCSERV_LIBOATH OCSERV_PROTOBUF OCSERV_SECCOMP; do
+for symbol in ALL ALL_NONSHARED ALL_KMODS PACKAGE_lansyra-backend PACKAGE_ocserv PACKAGE_luci-app-ocserv PACKAGE_luci-app-ocserv-easy LUCI_LANG_zh_Hans OCSERV_PAM OCSERV_RADIUS OCSERV_LIBOATH OCSERV_PROTOBUF OCSERV_SECCOMP; do
     sed -i "/^CONFIG_${symbol}=/d; /^# CONFIG_${symbol} is not set$/d" .config
 done
 cat >> .config <<'CONFIG'
 CONFIG_ALL=n
 CONFIG_ALL_NONSHARED=n
 CONFIG_ALL_KMODS=n
+CONFIG_PACKAGE_lansyra-backend=m
 CONFIG_PACKAGE_ocserv=m
 # CONFIG_PACKAGE_luci-app-ocserv is not set
 CONFIG_PACKAGE_luci-app-ocserv-easy=m
@@ -80,9 +93,11 @@ CONFIG
 make defconfig
 grep -q '^CONFIG_USE_APK=y$' .config || { printf '%s\n' 'Use an OpenWrt 25.12 APK SDK.' >&2; exit 1; }
 grep -Eq '^CONFIG_PACKAGE_ocserv=(y|m)$' .config
+grep -Eq '^CONFIG_PACKAGE_lansyra-backend=(y|m)$' .config
 grep -Eq '^CONFIG_PACKAGE_luci-app-ocserv-easy=(y|m)$' .config
 python3 "$feed/../../scripts/validate_sdk.py" "$sdk"
 make package/ocserv-easy/ocserv/download V=s
+make -j"$build_jobs" package/ocserv-easy/lansyra-backend/compile V=s
 make -j"$build_jobs" package/ocserv-easy/ocserv/compile V=s
 make -j"$build_jobs" package/ocserv-easy/luci-app-ocserv-easy/compile V=s
 printf '%s\n' 'ocserv and LuCI output packages (match firmware ABI before installation):'

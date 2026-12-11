@@ -42,9 +42,11 @@ class ServerPackageTests(unittest.TestCase):
                           package.sha256(self.sdk / "dl/ocserv-1.6.0.tar.xz") + "\n")
         (self.root / "server/openwrt/luci-app-ocserv-easy/Makefile").write_text(
             "PKG_VERSION:=0.4.1\nPKG_RELEASE:=2\n")
-        for name in ("ocserv-1.6.0-r3.apk", "luci-app-ocserv-easy-0.4.1-r2.apk"):
+        shutil.copyfile(ROOT / "LICENSE", self.root / "LICENSE")
+        for name in ("ocserv-1.6.0-r3.apk", "luci-app-ocserv-easy-0.4.1-r2.apk", "lansyra-backend-0.18.0-r1.apk"):
             self.write("bin/packages/aarch64/fixture/" + name, b"synthetic APK")
-        server_root = self.sdk / "build_dir/target-fixture/ocserv-1.6.0/.pkgdir/ocserv"
+        server_root = self.sdk / "extracted/ocserv-1.6.0-r3"
+        self.service_stage = server_root
         self.binary = server_root / "usr/sbin/ocserv"
         header = bytearray(64)
         header[:6] = b"\x7fELF\x02\x01"
@@ -55,16 +57,20 @@ class ServerPackageTests(unittest.TestCase):
         shutil.copyfile(self.root / "server/openwrt/ocserv/files/ocserv.init", startup)
         (server_root / "usr/libexec").mkdir(parents=True)
         for name in ('ocserv-render', 'ocserv-access', 'ocserv-certcheck'):
-            shutil.copyfile(self.root / "server/openwrt/ocserv/files" / name, server_root / "usr/libexec" / name)
-        shutil.copytree(self.root / "server/openwrt/ocserv/files/lua", server_root / "usr/lib/lua/ocserv")
+            shutil.copyfile(self.root / "server/openwrt/ocserv/native/files" / name, server_root / "usr/libexec" / name)
         ui = self.root / "server/openwrt/luci-app-ocserv-easy"
-        self.ui_stage = self.sdk / "build_dir/target-fixture/luci-app-ocserv-easy/.pkgdir/luci-app-ocserv-easy"
-        shutil.copytree(ui / "root", self.ui_stage)
-        shutil.copytree(ui / "luasrc", self.ui_stage / "usr/lib/lua/luci")
+        self.ui_stage = self.sdk / "extracted/luci-app-ocserv-easy-0.4.1-r2"
+        shutil.copytree(ui / "native/root", self.ui_stage)
+        for relative in package.UI_SHARED:
+            destination = self.ui_stage / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ui / "root" / relative, destination)
         shutil.copytree(ui / "htdocs", self.ui_stage / "www")
-        self.runtime = {self.ui_stage / relative for relative in (
-            "etc/init.d/ocserv-easy-operation", "usr/libexec/ocserv-easy-operation", "etc/init.d/ocserv-easy-guard", "usr/libexec/ocserv-easy-guard", "usr/libexec/ocserv-account", "usr/sbin/lansyra-uninstall")}
-        for path in self.runtime:
+        self.backend_stage = self.sdk / "extracted/lansyra-backend-0.18.0-r1"
+        self.write(self.backend_stage.relative_to(self.sdk) / "lib/apk/packages/lansyra-backend.list", b"/usr/libexec/lansyra-backend\n/usr/libexec/lansyra-maintenance\n")
+        self.runtime_names = {"ocserv", "ocserv-render", "ocserv-access", "ocserv-certcheck", "ocserv-easy-operation",
+                              "ocserv-easy-guard", "ocserv-account", "lansyra-uninstall", "lansyra-backend", "lansyra-maintenance"}
+        for path in (p for p in (self.sdk / "extracted").rglob("*") if p.is_file() and p.name in self.runtime_names):
             path.chmod(0o755)
 
     def write(self, relative, data):
@@ -78,19 +84,31 @@ class ServerPackageTests(unittest.TestCase):
         def command_output(args, **kwargs):
             if "ls-files" in args:
                 return original_output(args, **kwargs)
+            if args[0] == "readelf":
+                if Path(args[-1]).name == "lansyra-maintenance":
+                    return self.helper_headers
+                return "\n".join(f"(NEEDED) Shared library: [lib{lib}.so.1]" for lib in ("uci", "json-c", "gnutls", "ubus"))
             return "synthetic audit or revision\n"
 
         def command(args, **kwargs):
-            if "archive" not in args:
+            if args[0] == "git":
                 return original_run(args, **kwargs)
-            destination = next(arg.removeprefix("--output=") for arg in args if arg.startswith("--output="))
-            Path(destination).write_bytes(b"synthetic LuCI source")
+            self.assertEqual(args[1:4], ["extract", "--allow-untrusted", "--destination"])
+            root = Path(args[4])
+            shutil.copytree(self.sdk / "extracted" / Path(args[5]).stem, root, dirs_exist_ok=True)
+            extra = ("usr/sbin/ocserv-worker", "usr/bin/occtl", "usr/bin/ocpasswd") if root.name.startswith("ocserv-") else (
+                ("usr/libexec/lansyra-backend", "usr/libexec/lansyra-maintenance") if root.name.startswith("lansyra-backend-") else ())
+            for relative in extra:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(self.binary.read_bytes())
+                path.chmod(0o755)
 
         original_stat = Path.stat
         def sdk_stat(path, *args, **kwargs):
             result = original_stat(path, *args, **kwargs)
             # Windows cannot represent the SDK's POSIX executable bits.
-            if os.name == "nt" and path in self.runtime:
+            if os.name == "nt" and path.name in self.runtime_names:
                 values = list(result)
                 values[0] |= 0o111
                 return os.stat_result(values)
@@ -102,6 +120,8 @@ class ServerPackageTests(unittest.TestCase):
                 patch.object(package.subprocess, "run", side_effect=command), patch.object(Path, "stat", sdk_stat):
             package.main()
         return next((self.root / "dist").glob("*.zip"))
+
+    helper_headers = "No dynamic section or interpreter"
 
     def native_candidate(self):
         name = "lansyra-native-check"
@@ -197,21 +217,15 @@ class ServerPackageTests(unittest.TestCase):
             info = json.loads(contents.read(prefix + "BUILDINFO.json"))
             self.assertEqual(info["build_timestamp"], "2026-09-29T01:02:03Z")
             self.assertEqual(info["management_ui_release"], "2")
-            self.assertEqual(contents.read(prefix + "with-lock.lua"), (self.root / "server/openwrt/luci-app-ocserv-easy/root/usr/share/ocserv-easy/with-lock.lua").read_bytes())
-            self.assertEqual(contents.read(prefix + "lease.lua"),
-                             (self.root / "server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/lease.lua").read_bytes())
+            self.assertEqual(info["management_api"], 10)
+            self.assertEqual(len(info["packages"]), 3)
+            self.assertEqual(contents.read(prefix + "lansyra-maintenance"), self.binary.read_bytes())
+            self.assertEqual(contents.read(prefix + "install.sh"), (self.root / "server/tools/install-native.sh").read_bytes())
             self.assertEqual(contents.read(prefix + "uninstall.sh"),
                              (self.ui_stage / "usr/sbin/lansyra-uninstall").read_bytes())
             for guide in ("CONNECTION-PROFILE.md", "ROUTER-TESTING.md"):
                 self.assertEqual(contents.read(prefix + guide), (self.root / "docs" / guide).read_bytes())
-            for name in ('run.lua', 'network.lua'):
-                self.assertEqual(contents.read(prefix + name), (self.ui_stage / 'usr/share/ocserv-easy' / name).read_bytes())
-            self.assertEqual(contents.read(prefix + 'offloading.lua'),
-                             (self.root / 'server/openwrt/ocserv/files/lua/offloading.lua').read_bytes())
-            self.assertEqual(contents.read(prefix + 'process.lua'),
-                             (self.root / 'server/openwrt/ocserv/files/lua/process.lua').read_bytes())
-            self.assertEqual(contents.read(prefix + 'firewall.lua'),
-                             (self.ui_stage / 'usr/lib/lua/luci/model/ocserv_easy/firewall.lua').read_bytes())
+            self.assertFalse(any(name.endswith((".lua", "luci-upstream-source.tar.gz")) for name in contents.namelist()))
             self.assertIn(prefix + "UNINSTALL.md", contents.namelist())
             self.assertFalse(any("/validation/" in name or name.endswith("ocserv-elf-dependencies.txt")
                                  for name in contents.namelist()))
@@ -227,18 +241,16 @@ class ServerPackageTests(unittest.TestCase):
 
     def test_recipe_source_excludes_untracked_backups_and_old_builds(self):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        subprocess.run(["git", "-C", str(self.root), "add", "server/openwrt"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", "server", "LICENSE"], check=True)
         private = self.root / "server/openwrt/ocserv/private.key"
         private.write_text("synthetic untracked backup")
         archive = self.bundle()
         with zipfile.ZipFile(archive) as contents:
             with tarfile.open(fileobj=io.BytesIO(contents.read(archive.stem + "/source/openwrt-recipes.tar.gz"))) as recipes:
-                self.assertIn("openwrt/ocserv/Makefile", recipes.getnames())
-                for module in ("configuration.lua", "query_cache.lua", "lease.lua", "proxy.lua", "guard_state.lua", "occtl.lua", "json_array.lua"):
-                    self.assertIn("openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/" + module, recipes.getnames())
-                for module in ("logic.lua", "storage.lua", "process.lua", "runtime.lua", "proxy_registry.lua", "proxy_template.lua", "access.lua", "access_proxy.lua", "access_openclash.lua", "access_ucode.lua", "access_routes.lua", "access_sessions.lua", "access_runtime.lua"):
-                    self.assertIn("openwrt/ocserv/files/lua/" + module, recipes.getnames())
-                self.assertNotIn("openwrt/ocserv/private.key", recipes.getnames())
+                self.assertIn("server/openwrt/ocserv/Makefile", recipes.getnames())
+                self.assertIn("server/native/maintenance_network.c", recipes.getnames())
+                self.assertIn("server/tools/install-native.sh", recipes.getnames())
+                self.assertFalse(any(name.endswith((".lua", "private.key")) for name in recipes.getnames()))
 
     def test_existing_unpacked_output_cannot_contaminate_next_bundle(self):
         archive = self.bundle()
@@ -267,20 +279,21 @@ class ServerPackageTests(unittest.TestCase):
             self.bundle()
         self.assertEqual(package.sha256(archive), checksum)
 
-    def test_stale_maintenance_lease_rejects_the_bundle(self):
+    def test_lua_in_final_payload_rejects_the_bundle(self):
         archive = self.bundle()
         checksum = package.sha256(archive)
-        (self.ui_stage / "usr/lib/lua/luci/model/ocserv_easy/lease.lua").write_text("return {}\n")
-        with self.assertRaisesRegex(RuntimeError, "Stale management module: lease.lua"):
+        forbidden = self.ui_stage / "usr/lib/lua/luci/model/ocserv_easy/lease.lua"
+        forbidden.parent.mkdir(parents=True)
+        forbidden.write_text("return {}\n")
+        with self.assertRaisesRegex(RuntimeError, "Lua runtime file in production APK"):
             self.bundle()
         self.assertEqual(package.sha256(archive), checksum)
 
     def test_stale_uninstaller_and_maintenance_page_reject_the_bundle(self):
         for relative, source in (
-            ('usr/sbin/lansyra-uninstall', 'root/usr/sbin/lansyra-uninstall'),
-            ('usr/share/ocserv-easy/with-lock.lua', 'root/usr/share/ocserv-easy/with-lock.lua'),
-            ('usr/share/ocserv-easy/run.lua', 'root/usr/share/ocserv-easy/run.lua'),
-            ('usr/share/ocserv-easy/network.lua', 'root/usr/share/ocserv-easy/network.lua'),
+            ('usr/sbin/lansyra-uninstall', 'native/root/usr/sbin/lansyra-uninstall'),
+            ('usr/share/ucode/luci/lansyra.uc', 'native/root/usr/share/ucode/luci/lansyra.uc'),
+            ('etc/init.d/ocserv-easy-guard', 'native/root/etc/init.d/ocserv-easy-guard'),
             ('www/luci-static/resources/ocserv-easy/maintenance.js',
              'htdocs/luci-static/resources/ocserv-easy/maintenance.js'),
         ):
@@ -291,27 +304,27 @@ class ServerPackageTests(unittest.TestCase):
                     self.bundle()
                 shutil.copyfile(self.root / 'server/openwrt/luci-app-ocserv-easy' / source, path)
 
-    def test_stale_recovery_schema_rejects_the_bundle(self):
+    def test_stale_boot_gate_rejects_the_bundle(self):
         archive = self.bundle()
         checksum = package.sha256(archive)
-        (self.ui_stage / "usr/lib/lua/luci/model/ocserv_easy/guard_state.lua").write_text("return {}\n")
-        with self.assertRaisesRegex(RuntimeError, "Stale management module: guard_state.lua"):
+        (self.service_stage / "etc/init.d/ocserv").write_text("exit 0\n")
+        with self.assertRaisesRegex(RuntimeError, "Stale or modified runtime file: ocserv"):
             self.bundle()
         self.assertEqual(package.sha256(archive), checksum)
 
-    def test_stale_session_parser_rejects_the_bundle(self):
+    def test_extra_backend_file_rejects_bundle(self):
         archive = self.bundle()
         checksum = package.sha256(archive)
-        (self.ui_stage / "usr/lib/lua/luci/model/ocserv_easy/occtl.lua").write_text("return {}\n")
-        with self.assertRaisesRegex(RuntimeError, "Stale management module: occtl.lua"):
+        (self.backend_stage / "unexpected.ini").write_text("stale file\n")
+        with self.assertRaisesRegex(RuntimeError, "Unexpected native backend payload"):
             self.bundle()
         self.assertEqual(package.sha256(archive), checksum)
 
-    def test_stale_stream_framer_rejects_the_bundle(self):
+    def test_dynamic_bootstrap_rejects_bundle(self):
         archive = self.bundle()
         checksum = package.sha256(archive)
-        (self.ui_stage / "usr/lib/lua/luci/model/ocserv_easy/json_array.lua").write_text("return {}\n")
-        with self.assertRaisesRegex(RuntimeError, "Stale management module: json_array.lua"):
+        self.helper_headers = "  INTERP   /lib/ld-musl.so"
+        with self.assertRaisesRegex(RuntimeError, "must be statically linked"):
             self.bundle()
         self.assertEqual(package.sha256(archive), checksum)
 
@@ -320,7 +333,7 @@ class ServerPackageTests(unittest.TestCase):
         checksum = package.sha256(archive)
         asset = self.ui_stage / "www/luci-static/resources/ocserv-easy/table.js"
         asset.write_text("/* stale asset */\n")
-        with self.assertRaisesRegex(RuntimeError, "Stale or modified management asset: table.js"):
+        with self.assertRaisesRegex(RuntimeError, "Stale or modified runtime file: table.js"):
             self.bundle()
         asset.unlink()
         with self.assertRaisesRegex(RuntimeError, "Cannot locate.*table.js"):

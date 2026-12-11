@@ -31,6 +31,10 @@ on:
         description: 仅编译六架构原生只读诊断包，不生成生产安装套装、不发布
         type: boolean
         default: false
+      arm64_acceptance_only:
+        description: 仅构建 armsr/armv8 旁路由验收候选，不发布 Release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -75,7 +79,11 @@ jobs:
         id: sdk
         env:
           SDK_VERSION: ${{ inputs.sdk_version }}
-        run: python3 scripts/sdk_config.py --version "$SDK_VERSION" --github-output
+          ARM64_ONLY: ${{ inputs.arm64_acceptance_only }}
+        run: |
+          options=()
+          if [[ "$ARM64_ONLY" == 'true' ]]; then options=(--single-target); fi
+          python3 scripts/sdk_config.py --version "$SDK_VERSION" --github-output "${options[@]}"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
@@ -253,7 +261,7 @@ jobs:
   release:
     name: 发布服务端到 Releases
     needs: [validate, server]
-    if: ${{ inputs.publish_release && !inputs.validate_only && !inputs.native_check_only && github.ref == 'refs/heads/main' && vars.SERVER_NATIVE_MIGRATION_ACCEPTED == 'true' }}
+    if: ${{ inputs.publish_release && !inputs.validate_only && !inputs.native_check_only && !inputs.arm64_acceptance_only && github.ref == 'refs/heads/main' && vars.SERVER_NATIVE_MIGRATION_ACCEPTED == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:

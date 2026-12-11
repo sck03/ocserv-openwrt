@@ -84,6 +84,7 @@ initcerts() (
 )
 
 start_service() {
+	/usr/libexec/lansyra-backend start-ready || return 1
 	initcerts || return 1
 	/usr/libexec/ocserv-render || return 1
 
@@ -103,7 +104,7 @@ start_service() {
 
 boot() {
 	# The early recovery service must finish before derived runtime is rebuilt.
-	[ ! -e /etc/ocserv/easy-transaction/state.json ] || return 1
+	/usr/libexec/lansyra-backend boot-ready || return 1
 	start
 }
 

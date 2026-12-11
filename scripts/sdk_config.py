@@ -53,6 +53,7 @@ if __name__ == "__main__":
     parser.add_argument("--version", default="")
     parser.add_argument("--target", default=DEFAULT_TARGET, choices=TARGETS)
     parser.add_argument("--github-output", action="store_true")
+    parser.add_argument("--single-target", action="store_true", help="restrict the GitHub build matrix to --target")
     args = parser.parse_args()
     try:
         entry = resolve_sdk(args.version, target=args.target)
@@ -61,5 +62,6 @@ if __name__ == "__main__":
     if args.github_output:
         with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8", newline="\n") as output:
             output.write(f"version={entry['version']}\n")
-            output.write("matrix=" + json.dumps({"include": [dict(target=key, **value) for key, value in TARGETS.items()]}) + "\n")
+            targets = (args.target,) if args.single_target else TARGETS
+            output.write("matrix=" + json.dumps({"include": [target_config(key) for key in targets]}) + "\n")
     print(json.dumps(entry, indent=2))

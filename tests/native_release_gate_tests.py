@@ -19,7 +19,7 @@ assert "name: native-check-${{ matrix.architecture }}" in workflow and "--native
 recipe = (ROOT / "server/openwrt/lansyra-native-check/Makefile").read_text(encoding="utf-8")
 assert "$(PKG_INSTALL_DIR)/usr/libexec/lansyra-native-check $(1)/usr/libexec/" in recipe
 assert "/etc/init.d/" not in recipe and "/usr/share/rpcd/" not in recipe and "/postinst" not in recipe
-installer = (ROOT / "server/tools/install.sh").read_text(encoding="utf-8")
+installer = (ROOT / "server/tools/install-native.sh").read_text(encoding="utf-8")
 assert "lansyra-native-check" not in installer, "the native diagnostic must not enter the normal installer"
 
 print("server release gate: default-off and migration acceptance required")

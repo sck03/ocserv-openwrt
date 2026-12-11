@@ -26,7 +26,8 @@ bool maintenance_can_start(bool boot,Error *error) {
     /* A verified installer may run startup health checks while it still owns
      * the lease. Boot and unrelated starts always fail closed. */
     uint64_t owner=0;
-    return (str_eq(pending.code,"maintenance_pending") && decimal(getenv("OCSERV_EASY_LOCK_OWNER"),INT_MAX,&owner) &&
+    return (str_eq(pending.code,"maintenance_pending") && str_eq(getenv("LANSYRA_INSTALL_START"),"1") &&
+            decimal(getenv("OCSERV_EASY_LOCK_OWNER"),INT_MAX,&owner) &&
             lease_owned_by(MANAGEMENT_LOCK,(pid_t)owner)) || fail(error,pending.code);
 }
 

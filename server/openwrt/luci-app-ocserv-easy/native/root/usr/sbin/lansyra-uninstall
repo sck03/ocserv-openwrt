@@ -1,0 +1,194 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Independent copy and static helper survive package removal.
+set -eu
+umask 077
+fail() { echo "$*" >&2; exit 1; }
+mode=${1:-}
+[ "$#" -le 1 ] || fail '用法：lansyra-uninstall [--yes|--dry-run]'
+case "$mode" in
+    --help|-h) echo '用法：lansyra-uninstall [--yes|--dry-run]'; exit 0 ;;
+    ''|--yes|--dry-run) ;;
+    *) fail '用法：lansyra-uninstall [--yes|--dry-run]' ;;
+esac
+[ "$(id -u)" = 0 ] || fail '请通过局域网 SSH 以 root 执行卸载。'
+journal=/etc/lansyra-uninstall
+owned_packages='luci-app-ocserv-easy luci-i18n-ocserv-zh-cn luci-app-ocserv ocserv lansyra-backend'
+remaining() {
+    for package in $owned_packages; do
+        if apk info -e "$package" >/dev/null 2>&1; then printf '%s\n' "$package"; fi
+    done
+}
+if [ -z "$(remaining)" ] && [ ! -e /etc/config/ocserv ] && [ ! -e /etc/ocserv ] && [ ! -e "$journal" ]; then
+    echo 'Lansyra 已卸载。'; exit 0
+fi
+directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+helper=/usr/libexec/lansyra-maintenance
+[ ! -x "$directory/lansyra-maintenance" ] || helper=$directory/lansyra-maintenance
+[ -x "$helper" ] || fail '缺少原生工具；请使用卸载前备份中的脚本和 lansyra-maintenance。'
+if [ "${OCSERV_EASY_LOCK_OWNER:-}" != "$$" ] || ! "$helper" owns "$$"; then
+    if [ -z "$mode" ]; then
+        echo '将删除 VPN 软件包、账号、证书及本项目网络规则。已有连接会断开，请使用局域网 SSH。'
+        printf '输入 UNINSTALL 确认：'
+        read -r answer || exit 1
+        [ "$answer" = UNINSTALL ] || fail '已取消卸载。'
+    fi
+    # Shell generally holds its script fd open, but some versions reopen it.
+    # Always work from a copy that is not owned by an APK.
+    work=$(mktemp -d /tmp/lansyra-uninstall.XXXXXX)
+    trap 'rm -rf -- "$work"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    cp "$0" "$work/uninstall.sh"
+    cp -p "$helper" "$work/lansyra-maintenance"
+    "$helper" lock /bin/sh "$work/uninstall.sh" "${mode:---yes}"
+    exit $?
+fi
+
+keys='firewall openclash nikki momo nikki-template momo-template'
+target() {
+    case "$1" in
+        firewall|openclash|nikki|momo) printf '/etc/config/%s' "$1" ;;
+        nikki-template) printf '/etc/nikki/ucode/hijack.ut' ;;
+        momo-template) printf '/etc/momo/ucode/hijack.ut' ;;
+        *) return 1 ;;
+    esac
+}
+exists() { [ -e "$1" ] || [ -L "$1" ]; }
+run() { "$helper" run "$@"; }
+running() {
+    service_status=0
+    run 5 "/etc/init.d/$1" status >/dev/null 2>&1 || service_status=$?
+    case "$service_status" in
+        0) return 0 ;;
+        1|3) return 1 ;;
+        *) fail "$1 状态检查失败（$service_status）。" ;;
+    esac
+}
+reload_network() {
+    run 30 /sbin/fw4 check && run 30 /etc/init.d/firewall reload || return 1
+    for proxy in openclash nikki momo; do
+        [ ! -f "$journal/restart-$proxy" ] || run 100 "/etc/init.d/$proxy" restart || return 1
+    done
+}
+verify_targets() {
+    for key in $keys; do
+        [ -f "$journal/before/$key" ] || continue
+        path=$(target "$key")
+        [ ! -L "$path" ] || return 1
+        if [ "$1" = rollback ] && cmp -s "$path" "$journal/before/$key"; then continue; fi
+        cmp -s "$path" "$journal/after/$key" || { echo "检测到后续修改：$path" >&2; return 1; }
+    done
+}
+recover_network() {
+    [ -d "$journal" ] || return 0
+    [ "$(cat "$journal/format" 2>/dev/null)" = 1 ] || return 1
+    [ ! -e "$journal/commit" ] || return 1
+    if [ -f "$journal/prepared" ]; then
+        verify_targets rollback || return 1
+        for key in $keys; do
+            [ -f "$journal/before/$key" ] || continue
+            path=$(target "$key")
+            cmp -s "$path" "$journal/before/$key" || "$helper" replace "$journal/before/$key" "$path" "$journal/after/$key" || return 1
+        done
+        reload_network || return 1
+    fi
+    rm -rf -- "$journal" && sync
+}
+for path in /etc/ocserv /etc/config/ocserv "$journal" /var/run/ocserv-easy /var/run/ocserv-access; do
+    [ ! -L "$path" ] || fail "拒绝清理符号链接：$path"
+done
+for package in ocserv firewall dhcp openclash nikki momo; do
+    [ -z "$(uci -q changes "$package")" ] || fail "存在未提交的 $package 修改，请先应用或撤销。"
+done
+for record in /etc/ocserv/easy-transaction/state.json /etc/ocserv/easy-guard/state.json \
+              /etc/ocserv/easy-install-network /etc/ocserv/easy-install-pending /etc/ocserv/easy-upgrade-pending; do
+    if exists "$record"; then fail "存在待恢复事务：$record；请先完成恢复。"; fi
+done
+# Deliberate splitting of fixed package names from remaining().
+set -- $(remaining)
+echo "卸载预演（尚未删除软件包）：${*:-（仅配置残留）}"
+[ "$#" -eq 0 ] || apk del --simulate "$@"
+[ "$mode" != --dry-run ] || { echo '仅预览：未停止服务或修改配置。'; exit 0; }
+
+if [ -f "$journal/commit" ]; then
+    [ "$(cat "$journal/format")" = 1 ] && verify_targets committed || fail "卸载记录冲突：$journal"
+    backup=$(cat "$journal/backup")
+else
+    recover_network || fail "恢复失败，已保留记录：$journal。旧版记录须用旧版卸载工具恢复。"
+    backup=$(mktemp -d /root/lansyra-before-uninstall-XXXXXX)
+    echo "卸载前备份：$backup"
+    cp "$0" "$backup/uninstall.sh"
+    cp -p "$helper" "$backup/lansyra-maintenance"
+    for package in ocserv firewall dhcp openclash nikki momo; do
+        [ ! -f "/etc/config/$package" ] || cp -p "/etc/config/$package" "$backup/$package.uci"
+    done
+    [ ! -d /etc/ocserv ] || cp -pR /etc/ocserv "$backup/ocserv"
+    cleanup() {
+        result=$?
+        if [ "$result" != 0 ]; then
+            [ -e "$journal/commit" ] || recover_network || echo "已保留待恢复记录：$journal" >&2
+            echo "卸载未完成。请查明错误后运行：sh $backup/uninstall.sh --yes" >&2
+        fi
+        trap - EXIT HUP INT TERM
+        exit "$result"
+    }
+    trap cleanup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    # Stage the complete plan before stopping services or publishing files.
+    [ ! -e "$journal" ] || fail "卸载记录不是目录：$journal"
+    mkdir -m 700 "$journal"
+    printf '1\n' > "$journal/format"
+    printf '%s\n' "$backup" > "$journal/backup"
+    mkdir -m 700 "$journal/before" "$journal/after"
+    for key in $keys; do
+        path=$(target "$key")
+        [ ! -L "$path" ] || fail "拒绝修改符号链接：$path"
+        [ ! -f "$path" ] || { cp -p "$path" "$journal/before/$key"; cp -p "$path" "$journal/after/$key"; }
+    done
+    [ ! -f /etc/config/ocserv ] || cp -p /etc/config/ocserv "$journal/after/ocserv"
+    /usr/libexec/lansyra-backend uninstall-network "$journal/after"
+    for proxy in openclash nikki momo; do
+        if { [ -f "$journal/before/$proxy" ] && ! cmp -s "$journal/before/$proxy" "$journal/after/$proxy"; } ||
+           { [ -f "$journal/before/$proxy-template" ] && ! cmp -s "$journal/before/$proxy-template" "$journal/after/$proxy-template"; }; then
+            if [ -x "/etc/init.d/$proxy" ] && running "$proxy"; then : > "$journal/restart-$proxy"; fi
+        fi
+    done
+    for service in ocserv-easy-operation ocserv-easy-guard ocserv; do
+        [ -x "/etc/init.d/$service" ] || continue
+        if [ "$service" != ocserv-easy-operation ]; then run 15 "/etc/init.d/$service" disable; fi
+        if running "$service"; then run 160 "/etc/init.d/$service" stop; fi
+        if running "$service"; then fail "$service 未停止，已中止卸载。"; fi
+    done
+    : > "$journal/prepared"
+    sync
+    for key in $keys; do
+        [ -f "$journal/after/$key" ] || continue
+        path=$(target "$key")
+        "$helper" replace "$journal/after/$key" "$path" "$journal/before/$key"
+    done
+    reload_network
+    [ ! -x /usr/libexec/ocserv-access ] || run 30 /usr/libexec/ocserv-access cleanup
+    : > "$journal/commit"
+    sync
+fi
+
+# Commit is durable: after it, reruns finish removal instead of restoring
+# network rules for a service whose packages might already be gone.
+[ "$#" -eq 0 ] || apk del "$@"
+[ -z "$(remaining)" ] || fail '部分软件包仍被依赖，未删除账号和证书；已保留卸载记录。'
+rm -f /etc/config/ocserv /etc/config/ocserv.apk-new /etc/config/ocserv.apk-old
+rm -rf -- /etc/ocserv
+rm -f /var/etc/ocserv.conf /var/etc/ocpasswd /var/etc/ocserv-access.nft /var/run/ocserv.pid
+rm -rf -- /var/etc/ocserv-users /var/etc/ocserv-stage
+for dir in /var/run/ocserv-access /var/run/ocserv-easy; do
+    # Keep the lease inode while waiters may still hold descriptors to it.
+    [ ! -d "$dir" ] || find "$dir" -mindepth 1 -maxdepth 1 ! -name lock -exec rm -rf -- '{}' ';'
+done
+rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
+rm -rf -- "$journal"
+sync
+echo "卸载完成。备份：$backup。"

@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "access_runtime.h"
 #include "bus.h"
+#include "paths.h"
 #include "proxy_config.h"
 #include "route_runtime.h"
 #include <dirent.h>
@@ -13,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static const char *root(AccessRuntime *r) { return r->root ? r->root : "/var/run/ocserv-access"; }
+static const char *root(AccessRuntime *r) { return r->root ? r->root : ACCESS_ROOT; }
 static char *location(AccessRuntime *r,const char *name) { Text path={0}; text_format(&path,"%s/%s",root(r),name); return text_take(&path); }
 static int execute(AccessRuntime *r,const char *const args[],unsigned timeout,Text *output) {
     if(r->execute) return r->execute(args,timeout,output,r->context);
