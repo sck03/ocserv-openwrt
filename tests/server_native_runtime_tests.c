@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime.h"
+#include "settings_action.h"
 #include "service.h"
 #include "proxy_runtime.h"
 #include "transaction.h"
@@ -13,6 +14,37 @@
 
 static unsigned checks;
 #define CHECK(x) do { checks++; if(!(x)) { fprintf(stderr,"check failed %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
+static J *json(const char *text) { Error error={0}; J *value=parse_json(text,strlen(text),false,&error); CHECK(value&&!error.code); return value; }
+static void settings_action_tests(void) {
+    Snapshot snapshot={0}; strcpy(snapshot.revision,"0123456789abcdef01234567"); File proxies[3]={0}; char token[25]={0};
+    J *previous=json("{\"easy_public_url\":\"https://example.test\"}");
+    J *values=json("{\"a\":\"x\"}"),*dns=json("[{\"ip\":\"1.1.1.1\"}]"),*routes=json("[]");
+    J *proposed=settings_proposed(previous,values,dns,routes);
+    CHECK(!strcmp(string_member(proposed,"route_mode",""),"all") && !strcmp(string_member(proposed,"easy_public_url",""),"https://example.test"));
+    CHECK(json_object_array_length(member(proposed,"dns"))==1 && !strcmp(string_value(json_object_array_get_idx(member(proposed,"dns"),0)),"1.1.1.1"));
+    CHECK(json_object_array_length(member(proposed,"routes"))==0);
+    settings_impact_token(&snapshot,false,true,false,values,dns,routes,proxies,NULL,token);
+    CHECK(!strcmp(token,"b775f806e768e16400000048"));
+    J *ordered=json("{\"a\":\"x\",\"b\":\"y\"}"),*reordered=json("{\"b\":\"y\",\"a\":\"x\"}");
+    J *other_dns=json("[{\"ip\":\"9.9.9.9\"}]"); char first[25]={0},second[25]={0},dns_token[25]={0},proxy_token[25]={0};
+    settings_impact_token(&snapshot,false,true,false,ordered,dns,routes,proxies,NULL,first);
+    settings_impact_token(&snapshot,false,true,false,reordered,dns,routes,proxies,NULL,second);
+    CHECK(!strcmp(first,second));
+    settings_impact_token(&snapshot,false,true,false,ordered,other_dns,routes,proxies,NULL,dns_token);
+    CHECK(strcmp(first,dns_token)!=0);
+    File proxy_snapshot[3]={0}; proxy_snapshot[0]=(File){.data="cfg",.length=3,.exists=true};
+    settings_impact_token(&snapshot,false,true,false,ordered,dns,routes,proxy_snapshot,NULL,proxy_token);
+    CHECK(strcmp(first,proxy_token)!=0);
+    J *file_plan=json("{\"file\":{\"before\":\"template\"}}"); char template_token[25]={0};
+    settings_impact_token(&snapshot,false,true,false,ordered,dns,routes,proxy_snapshot,file_plan,template_token);
+    CHECK(strcmp(proxy_token,template_token)!=0);
+    json_object_put(file_plan); json_object_put(ordered); json_object_put(reordered); json_object_put(other_dns);
+    J *split=json("[{\"ip\":\"192.0.2.0\",\"netmask\":\"24\"}]");
+    J *split_settings=settings_proposed(previous,values,dns,split);
+    CHECK(!strcmp(string_member(split_settings,"route_mode",""),"split"));
+    CHECK(!strcmp(string_value(json_object_array_get_idx(member(split_settings,"routes"),0)),"192.0.2.0/24"));
+    json_object_put(previous); json_object_put(values); json_object_put(dns); json_object_put(routes); json_object_put(proposed); json_object_put(split); json_object_put(split_settings);
+}
 typedef struct { const char *prefix; int result,calls; } Fixture;
 static int execute(const char *const args[],unsigned timeout,Text *output,void *context) {
     (void)output; Fixture *f=context; f->calls++;
@@ -179,7 +211,7 @@ static void check_absent(const char *prefix) {
     for(size_t i=0;i<2;i++) { Text path={0}; File file={0}; Error error={0}; text_format(&path,"%s%s",prefix,suffix[i]); CHECK(file_read(path.data,FILE_LIMIT,&file,&error) && !file.exists); file_free(&file); text_free(&path); }
 }
 int main(void) {
-    char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests(); transaction_tests(root); online_tests(root);
+    settings_action_tests(); char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests(); transaction_tests(root); online_tests(root);
     Text prefix={0}; text_format(&prefix,"%s/preflight",root);
     Fixture fixture={.prefix=prefix.data}; RuntimeRunner runner={.execute=execute,.context=&fixture};
     const char *config="auth = \"plain[passwd=/var/etc/ocpasswd]\"\n"; Error error={0};

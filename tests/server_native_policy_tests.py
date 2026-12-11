@@ -107,6 +107,7 @@ for value in ['vpn.example','https://VPN.example:443/','https://[2001:db8::1]:10
               'http://a.example','https://01.2.3.4','https://a.example:','https://a.example:000443','https://a.example//','https://[::1]/']:
     add('url',value)
 for values in [[],[''],['\0'],['abc','\0','def'],['a'*65537,'xyz'],['中文']]: add('revision',values)
+add('revision',['0123456789abcdef01234567','false','true','false','1:a','1:x','3:dns','1:1','7:1.1.1.1','6:routes','1:0'])
 template=(ROOT/'server/openwrt/ocserv/files/ocserv.conf.template').read_text(encoding='utf8')
 render=dict(template=template,extra='',config=defaults,dns=[{'ip':'10.77.0.1'}],routes=[],domain='lan')
 add('render',render)

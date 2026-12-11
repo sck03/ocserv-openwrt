@@ -1,6 +1,6 @@
 # 服务端原生模块
 
-此目录承载正在迁移的 C 后端。当前生产包仍使用原 Lua 入口，不能将这些模块的测试结果视为整套迁移已完成。
+**迁移状态：进行中。** 当前生产包仍使用原 Lua 入口，C 后端尚未接入生产 JSON-RPC；原生包配方、安装流程和实机验收未完成。不能将这些模块的测试结果视为整套迁移已完成；生产迁移与实机验收完成前不发布 Release。
 
 - policy.h 与纯策略实现：账号、设置、地址池、容量、带宽、运行配置和网络规则。无系统写入。
 - system.h、storage.c、lease.c、process.c：有界 IO、持久原子替换、POSIX 记录锁、单调时钟超时与进程组清理。
@@ -19,8 +19,9 @@
 - transaction.c：保留 easy-backup 快照，并以持久 journal 记录原子文件替换；先完整检查所有恢复目标，再按服务、访问授权、防火墙和代理依赖顺序恢复，任一步失败都保留恢复记录。
 - online.c：在线会话按 TTL 缓存，使用持久 generation 令牌跨进程失效、独立锁合并并发刷新；缓存 IO 失败退回实时查询，内容版本只在展示数据变化时更新。
 - settings_impact.c：纯设置变更分类，统一判断服务重启、防火墙重载、账户授权重建和下次启动影响，避免计划与应用使用不同的重启决策。
+- settings_action.c：实现原生 settings/settings_plan 管理流程、兼容 Lua 的影响确认 token、证书与运行配置预检，以及 UCI/防火墙/代理联动事务；尚未接入生产 JSON-RPC，也未实机验收。
 
-Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
+Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 
 依赖核查日期为 2026-12-09。按项目要求，json-c 的最低版本为 0.18；CI 同时验证 SDK 配套的正式版 0.18 和上游正式稳定版 0.19，不使用开发分支。0.18 的 STRICT 模式在 signed-char 平台误判非 ASCII 字节，因此项目入口先独立验证完整 JSON 语法、Unicode、重复键，再交给 json-c 解码；不会为了处理中文而放开注释、非法转义或非标准数字。生产包可以继续链接 SDK 的系统 json-c，无需单独替换系统库。libuci/libubox/libubus 使用稳定 SDK 对应的提交和 ABI，不追踪主分支。dependencies.json 是原生验证锁定文件，不能据此声称当前 Lua 生产包已经完成迁移。可以给测试脚本传入 0.18 或 0.19 选择依赖版本。
 
