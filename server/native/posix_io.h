@@ -38,4 +38,7 @@ int command_run(const char *const [],const CommandOptions *,Text *);
 /* Isolate synchronous library calls whose connect/lookup paths have no timeout. */
 typedef int (*ProcessWorker)(void *);
 int process_worker(ProcessWorker,void *,const CommandOptions *,Text *);
+typedef enum { PROCD_RUNNING=0, PROCD_STOPPED=1, PROCD_UNKNOWN=2 } ProcdState;
+typedef int (*ProcdCommand)(const char *const [],const CommandOptions *,Text *);
+ProcdState procd_state(const char *name,ProcdCommand execute);
 #endif

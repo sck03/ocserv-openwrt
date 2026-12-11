@@ -11,8 +11,10 @@ mode=install previous=''
 case "$#:${1:-}" in
     0:) ;;
     1:--recover) mode=recover ;;
+    1:--commit-upgrade) mode=commit ;;
     2:--rollback-dir) previous=$(CDPATH='' cd -- "$2" && pwd) ;;
-    *) fail '用法：sh install.sh [--rollback-dir 已安装版本的套装目录 | --recover]' ;;
+    2:--stage-upgrade) mode=stage; previous=$(CDPATH='' cd -- "$2" && pwd) ;;
+    *) fail '用法：sh install.sh [--rollback-dir 原套装目录 | --stage-upgrade 原套装目录 | --commit-upgrade | --recover]' ;;
 esac
 helper="$PWD/lansyra-maintenance"
 [ -f "$helper" ] && [ ! -L "$helper" ] || fail '缺少原生维护工具，请解压完整套装。'
@@ -41,18 +43,19 @@ for package in ocserv firewall dhcp openclash nikki momo; do
     [ -z "$(uci -q changes "$package")" ] || fail "存在未应用的 $package 配置修改。"
 done
 
-status() {
-    [ -x "$init" ] || return 1
+running() {
     result=0
-    run 5 "$init" status >/dev/null 2>&1 || result=$?
-    case "$result" in 0) return 0 ;; 1|3) return 1 ;; *) fail "ocserv 状态检查失败（$result）。" ;; esac
+    "$helper" running "$1" || result=$?
+    case "$result" in 0) return 0 ;; 1) return 1 ;; *) fail "无法核对 $1 的 procd 实例状态（$result）。" ;; esac
 }
-ready() { status && run 4 /usr/bin/occtl -j show status >/dev/null 2>&1; }
+ready() { running ocserv && run 4 /usr/bin/occtl -j show status >/dev/null 2>&1; }
 wait_state() {
     for attempt in 1 2 3 4 5 6 7 8 9 10; do
-        case "$1" in
-            0) if ! status; then return 0; fi ;;
-            1) if ready; then return 0; fi ;;
+        case "$1:$2" in
+            *:0) if ! running "$1"; then return 0; fi ;;
+            ocserv:1) if ready; then return 0; fi ;;
+            *:1) if running "$1"; then return 0; fi ;;
+            *) return 1 ;;
         esac
         sleep 1
     done
@@ -61,9 +64,9 @@ wait_state() {
 set_vpn_state() {
     run 15 "$init" "$1" || return 1
     if [ "$2" = 1 ]; then
-        LANSYRA_INSTALL_START=1 run 45 "$init" start && wait_state 1 || return 1
-    elif status; then
-        run 45 "$init" stop && wait_state 0 || return 1
+        LANSYRA_INSTALL_START=1 run 45 "$init" start && wait_state ocserv 1 || return 1
+    elif running ocserv; then
+        run 45 "$init" stop && wait_state ocserv 0 || return 1
     fi
 }
 local_apk() {
@@ -107,13 +110,16 @@ drop_pin() {
 rollback_upgrade() {
     [ -d "$upgrade" ] && [ "$(cat "$upgrade/format")" = 1 ] || return 1
     saved=$(cat "$upgrade/backup") && check_backup_path "$saved" || return 1
-    boot=$(cat "$upgrade/boot") && was_running=$(cat "$upgrade/running") && guard_boot=$(cat "$upgrade/guard") || return 1
-    case "$boot:$was_running:$guard_boot" in enable:[01]:enable|enable:[01]:disable|disable:[01]:enable|disable:[01]:disable) ;; *) return 1 ;; esac
+    boot=$(cat "$upgrade/boot") && was_running=$(cat "$upgrade/running") && guard_boot=$(cat "$upgrade/guard") &&
+        guard_running=$(cat "$upgrade/guard-running") || return 1
+    case "$boot:$guard_boot" in enable:enable|enable:disable|disable:enable|disable:disable) ;; *) return 1 ;; esac
+    case "$was_running:$guard_running" in [01]:[01]) ;; *) return 1 ;; esac
     # An outside change or unexpected conffile replacement is not ours to
     # overwrite. Recovery material remains available for explicit review.
     cmp -s /etc/config/ocserv "$saved/ocserv.uci" || return 1
     (cd "$upgrade" && sha256sum -c SHA256SUMS >/dev/null) || return 1
-    if status; then run 45 "$init" stop && wait_state 0 || return 1; fi
+    if [ -x "$guard" ]; then run 185 "$guard" stop && wait_state ocserv-easy-guard 0 || return 1; fi
+    if [ -x "$init" ]; then run 45 "$init" stop && wait_state ocserv 0 || return 1; fi
     set -- "$upgrade"/*.apk
     check_apk_plan --no-network "$@" && apk add --no-network --allow-untrusted "$@" || return 1
     local_apk luci-app-ocserv-easy "$upgrade"/luci-app-ocserv-easy-*.apk && local_apk ocserv "$upgrade"/ocserv-*.apk || return 1
@@ -122,11 +128,25 @@ rollback_upgrade() {
     fi
     cmp -s /etc/config/ocserv "$saved/ocserv.uci" || return 1
     set_vpn_state "$boot" "$was_running" || return 1
-    run 15 "$guard" "$guard_boot" || return 1
-    if [ "$guard_boot" = enable ]; then run 30 "$guard" restart || return 1; fi
+    if [ -x "$guard" ]; then
+        run 15 "$guard" "$guard_boot" || return 1
+        if [ "$guard_running" = 1 ]; then run 30 "$guard" start && wait_state ocserv-easy-guard 1 || return 1;
+        else run 185 "$guard" stop && wait_state ocserv-easy-guard 0 || return 1; fi
+    elif [ "$guard_running" = 1 ] || [ "$guard_boot" = enable ]; then return 1; fi
     run 20 /etc/init.d/rpcd restart || return 1
     drop_pin || return 1
     mv "$upgrade" "$saved/rolled-back" && sync
+}
+commit_upgrade() {
+    [ -d "$upgrade" ] && [ "$(cat "$upgrade/format")" = 1 ] || return 1
+    saved=$(cat "$upgrade/backup") && check_backup_path "$saved" || return 1
+    was_running=$(cat "$upgrade/running") || return 1
+    local_apk lansyra-backend "$PWD"/lansyra-backend-*.apk &&
+        local_apk luci-app-ocserv-easy "$PWD"/luci-app-ocserv-easy-*.apk && local_apk ocserv "$PWD"/ocserv-*.apk || return 1
+    cmp -s /etc/config/ocserv "$saved/ocserv.uci" && wait_state ocserv "$was_running" && wait_state ocserv-easy-guard 1 || return 1
+    mv "$upgrade" "$saved/previous-apks" || return 1
+    armed=0; sync
+    drop_pin || echo "原版本回退辅助依赖未清理，可检查后运行 apk del $pin。" >&2
 }
 plan=$(mktemp /tmp/lansyra-apk-plan.XXXXXX)
 stage=''
@@ -158,6 +178,10 @@ if [ "$mode" = recover ]; then
     else recover_network || fail "首次安装恢复冲突：$network"; fi
     echo '恢复检查完成。'; exit 0
 fi
+if [ "$mode" = commit ]; then
+    commit_upgrade || fail "升级尚未通过，不移除记录：$upgrade；请检查或运行 sh install.sh --recover。"
+    echo 'Lansyra C 后端升级已提交。'; exit 0
+fi
 if exists "$upgrade"; then fail '上次升级未完成。请先运行 sh install.sh --recover。'; fi
 recover_network || fail "安装恢复冲突：$network"
 set -- "$PWD"/*.apk
@@ -175,8 +199,10 @@ if [ "$fresh" = 0 ]; then
     if apk info -e lansyra-backend >/dev/null 2>&1; then
         local_apk lansyra-backend "$previous"/lansyra-backend-*.apk || fail '回退 C 后端版本不一致。'
     fi
-    if status; then was_running=1; fi
+    if running ocserv; then was_running=1; fi
     boot=disable; if run 10 "$init" enabled; then boot=enable; fi
+elif [ "$mode" = stage ]; then
+    fail '--stage-upgrade 仅适用于已安装设备。'
 fi
 apk update
 check_apk_plan "$@" || fail '安装计划未通过。'
@@ -197,6 +223,8 @@ else
     printf '%s\n' "$was_running" > "$stage/running"
     guard_boot=disable; if [ -x "$guard" ] && run 10 "$guard" enabled; then guard_boot=enable; fi
     printf '%s\n' "$guard_boot" > "$stage/guard"
+    guard_running=0; if running ocserv-easy-guard; then guard_running=1; fi
+    printf '%s\n' "$guard_running" > "$stage/guard-running"
     cp -p "$previous"/ocserv-*.apk "$previous"/luci-app-ocserv-easy-*.apk "$stage/"
     if apk info -e lansyra-backend >/dev/null 2>&1; then cp -p "$previous"/lansyra-backend-*.apk "$stage/"; else : > "$stage/legacy"; fi
     (cd "$stage" && sha256sum ./*.apk > SHA256SUMS)
@@ -207,11 +235,11 @@ else
     if [ -f "$upgrade/legacy" ]; then
         # Keep only the old VPN package's dependencies until rollback is no
         # longer needed. Never bootstrap or use Lua in the new installer.
-        apk add --no-network --virtual "$pin" lua libuci-lua luci-lib-nixio luci-lib-jsonc luci-compat
+        apk add --no-network --virtual "$pin" lua libuci-lua luci-lib-nixio luci-lib-jsonc luci-compat luci-lua-runtime
     fi
     run 15 "$init" disable
-    if [ "$was_running" = 1 ]; then run 45 "$init" stop && wait_state 0 || fail '无法停止原 ocserv。'; fi
-    if [ -x "$guard" ]; then run 15 "$guard" disable; run 160 "$guard" stop; fi
+    run 45 "$init" stop && wait_state ocserv 0 || fail '无法停止原 ocserv。'
+    if [ -x "$guard" ]; then run 15 "$guard" disable; run 185 "$guard" stop; wait_state ocserv-easy-guard 0; fi
 fi
 apk add --allow-untrusted "$@"
 local_apk lansyra-backend "$1" && local_apk luci-app-ocserv-easy "$2" && local_apk ocserv "$3" || fail 'APK 安装版本核对失败。'
@@ -232,12 +260,15 @@ fi
 set_vpn_state "$boot" "$was_running" || fail '无法恢复 ocserv 的原运行状态。'
 run 15 "$guard" enable
 run 30 "$guard" restart
+wait_state ocserv-easy-guard 1
 run 20 /etc/init.d/rpcd restart
 if [ "$fresh" = 1 ]; then
     : > "$network/complete"; sync
     recover_network || fail "首次防火墙初始化未完成：$network"
+elif [ "$mode" = stage ]; then
+    echo "Lansyra C 后端已暂存。备份：$backup。使用 --commit-upgrade 提交或 --recover 回退。"
+    exit 0
 else
-    mv "$upgrade" "$backup/previous-apks"; armed=0; sync
-    drop_pin || echo "原版本回退辅助依赖未清理，可检查后运行 apk del $pin。" >&2
+    commit_upgrade || fail '升级提交检查失败。'
 fi
 echo "Lansyra C 后端安装完成。备份：$backup。请重新登录 LuCI。"

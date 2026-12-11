@@ -9,6 +9,30 @@
 
 #define CHECK(x) do { if(!(x)) { fprintf(stderr,"line %d: %s (%s)\n",__LINE__,#x,error.code ? error.code : "no error"); exit(1); } } while(0)
 static Error error;
+static const char *flags;
+static int filter_status, lookup_status;
+static int procd_fixture(const char *const args[],const CommandOptions *budget,Text *out) {
+    CHECK(budget->limit<=32768 && budget->timeout_ms<=3000);
+    const char *result;
+    if(!strcmp(args[0],"/bin/ubus")) {
+        CHECK(!strcmp(args[7],"{\"name\":\"ocserv\"}"));
+        result="{\"ocserv\":{}}";
+    } else {
+        CHECK(!strcmp(args[0],"/usr/bin/jsonfilter") && !strcmp(args[4],"@['ocserv'].instances.*.running"));
+        result=flags;
+    }
+    CHECK(out->data=strdup(result)); out->length=strlen(result);
+    return !strcmp(args[0],"/bin/ubus") ? lookup_status : filter_status;
+}
+static void service_state(void) {
+    flags="false\ntrue\n"; CHECK(procd_state("ocserv",procd_fixture)==PROCD_RUNNING);
+    flags="false\n"; CHECK(procd_state("ocserv",procd_fixture)==PROCD_STOPPED);
+    flags="true\nnull\n"; CHECK(procd_state("ocserv",procd_fixture)==PROCD_UNKNOWN);
+    flags=""; filter_status=1; CHECK(procd_state("ocserv",procd_fixture)==PROCD_STOPPED);
+    flags="diagnostic"; CHECK(procd_state("ocserv",procd_fixture)==PROCD_UNKNOWN);
+    lookup_status=124; CHECK(procd_state("ocserv",procd_fixture)==PROCD_UNKNOWN);
+    CHECK(procd_state("bad name",procd_fixture)==PROCD_UNKNOWN);
+}
 static const char *firewall="config defaults 'base'\n\toption flow_offloading '1'\nconfig rule 'external'\n\toption name 'Keep me'\n";
 static File literal(const char *data) { return (File){.data=(char *)data,.length=strlen(data),.exists=true}; }
 static void save(const char *dir,const char *name,const File *file) {
@@ -31,7 +55,7 @@ static void lease(const char *dir) {
     lease_release(fd); CHECK(!lease_owned_by(path,child)); CHECK(unlink(path)==0);
 }
 int main(void) {
-    char temp[]="/tmp/lansyra-maintenance-XXXXXX"; CHECK(mkdtemp(temp)); lease(temp);
+    char temp[]="/tmp/lansyra-maintenance-XXXXXX"; CHECK(mkdtemp(temp)); lease(temp); service_state();
     File config=literal("config ocserv 'config'\n\toption port '14443'\n\toption udp '1'\n\toption udp_port '14444'\nconfig dns\n\toption ip '1.1.1.1'\n"),fw=literal(firewall),candidate={0};
     CHECK(install_firewall_plan(&config,&fw,&candidate,&error));
     CHECK(strstr(candidate.data,"14443") && strstr(candidate.data,"14444") && strstr(candidate.data,"Keep me"));

@@ -53,8 +53,9 @@ int main(int argc,char **argv) {
         int result=command_run((const char *const *)(argv+3),&options,&output);
         if(output.length && fwrite(output.data,1,output.length,stdout)!=output.length && !result) result=125;
         free(output.data); return result;
-    } else if(argc==5 && !strcmp(argv[1],"replace")) ok=replace(argv[2],argv[3],argv[4],&error);
-    else { fputs("usage: lansyra-maintenance <lock|owns|run|replace> ...\n",stderr); return 2; }
+    } else if(argc==3 && !strcmp(argv[1],"running")) return procd_state(argv[2],command_run);
+    else if(argc==5 && !strcmp(argv[1],"replace")) ok=replace(argv[2],argv[3],argv[4],&error);
+    else { fputs("usage: lansyra-maintenance <lock|owns|run|running|replace> ...\n",stderr); return 2; }
     if(!ok) fprintf(stderr,"%s\n",error.code ? error.code : "maintenance_failed");
     return ok ? 0 : 1;
 }
