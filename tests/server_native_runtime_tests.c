@@ -262,7 +262,7 @@ static void read_model_tests(const char *root) {
     out=project_configuration(&snapshot,&rights,&runtime); permissions=member(out,"permissions");
     CHECK(flag(permissions,"write") && !flag(permissions,"settings") && !flag(permissions,"guard"));
     json_object_put(out); snapshot_close(&snapshot);
-    CHECK(!backend_query("unknown",NULL,NULL,&error) && str_eq(error.code,"bad_request"));
+    CHECK(!backend_query("unknown",NULL,NULL,NULL,&error) && str_eq(error.code,"bad_request"));
 }
 int main(void) {
     settings_action_tests(); char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests(); transaction_tests(root); online_tests(root); read_model_tests(root);

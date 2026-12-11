@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "read_model.h"
+#include "guard_state.h"
 #include "network_config.h"
 #include "profile.h"
 #include "proxy_runtime.h"
@@ -75,13 +76,21 @@ J *project_configuration(Snapshot *s,const BackendPermissions *permissions,const
     json_object_object_add(out,"client_profile",profile); json_object_object_add(out,"client_targets",client_targets()); return out;
 }
 
-J *backend_query(const char *method,J *request,const BackendPermissions *permissions,Error *error) {
+J *backend_query(const char *method,J *request,const BackendPermissions *permissions,const char *peer,Error *error) {
     bool data=str_eq(method,"data"),summary=str_eq(method,"status"),online=str_eq(method,"online"),
-        client=str_eq(method,"client-status"),export=str_eq(method,"download"),proxy=str_eq(method,"proxy-status");
-    if(!data && !summary && !online && !client && !export && !proxy) { fail(error,"bad_request"); return NULL; }
+        client=str_eq(method,"client-status"),export=str_eq(method,"download"),proxy=str_eq(method,"proxy-status"),guard=str_eq(method,"guard-status");
+    if(!data && !summary && !online && !client && !export && !proxy && !guard) { fail(error,"bad_request"); return NULL; }
+    const char *guard_peer=permissions && permissions->write && permissions->settings && permissions->guard ? peer : NULL;
+    if(guard) return guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,true);
     if(online || summary) {
         bool running=service_running(); J *out=online_status(running,false,error);
-        if(out) { put_bool(out,"running",running); if(summary) json_object_object_del(out,"online"); }
+        if(out) {
+            put_bool(out,"running",running);
+            if(summary) {
+                json_object_object_del(out,"online");
+                json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,false));
+            }
+        }
         return out;
     }
 
@@ -108,6 +117,7 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
             J *configuration=project_configuration(&snapshot,permissions,&observed);
             json_object_object_foreach(configuration,key,value) json_object_object_add(out,key,json_object_get(value));
             json_object_put(configuration);
+            json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,true));
         }
     }
     snapshot_close(&snapshot); return out;

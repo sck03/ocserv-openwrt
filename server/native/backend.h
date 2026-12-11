@@ -40,13 +40,10 @@ bool access_revoke(const char *,Error *);
 bool access_event(Error *);
 bool access_topology(J *,char[16],char[16],Error *);
 J *backend_action(J *,const char *,Error *);
-J *backend_query(const char *,J *,const BackendPermissions *,Error *);
+/* trusted_peer comes only from a server-side HTTP transport, never request JSON. */
+J *backend_query(const char *,J *,const BackendPermissions *,const char *trusted_peer,Error *);
 J *settings_action(Snapshot *,J *,Error *);
 J *account_action(Snapshot *,J *,Error *);
-J *guard_action(J *,const char *,Error *);
-J *guard_status(const char *,bool,Error *);
-bool guard_active(void);
-bool guard_tick(bool,Error *);
 J *distribution_status(Snapshot *,Error *);
 J *distribution_export(Snapshot *,J *,Error *);
 J *distribution_save(Snapshot *,J *,Error *);

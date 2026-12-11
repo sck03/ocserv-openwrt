@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "backend.h"
+#include "guard_state.h"
 #include "proxy_config.h"
 #include "service.h"
 #include <errno.h>
@@ -8,7 +9,7 @@
 
 static bool guard_clear(Error *error) {
     struct stat state;
-    if(!lstat("/etc/ocserv/easy-guard/state.json",&state)) return fail(error,"guard_settings_locked");
+    if(!lstat(GUARD_STATE_FILE,&state)) return fail(error,"guard_settings_locked");
     return errno==ENOENT || fail(error,"guard_state_invalid");
 }
 static void invalidate(void *context) { (void)context; online_invalidate(); }
