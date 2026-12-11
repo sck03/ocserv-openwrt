@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
-#include "system.h"
+#include "posix_io.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -23,7 +23,8 @@ bool file_read(const char *path,size_t limit,File *out,Error *error) {
     if(st.st_size<0 || (uintmax_t)st.st_size>limit) { close(fd); return fail(error,"file_too_large"); }
     size_t capacity=(size_t)st.st_size+1;
     if(capacity<4096) capacity=limit<4095 ? limit+1 : 4096;
-    char *data=allocate(capacity,1); size_t length=0; bool ok=true;
+    char *data=malloc(capacity); size_t length=0; bool ok=true;
+    if(!data) { close(fd); return fail(error,"internal_error"); }
     for(;;) {
         if(length==capacity) {
             size_t next=capacity>limit/2 ? limit+1 : capacity*2;
@@ -43,11 +44,12 @@ bool file_read(const char *path,size_t limit,File *out,Error *error) {
     data[length]=0; out->data=data; out->length=length; out->exists=true; return true;
 }
 bool file_sync_parent(const char *path,Error *error) {
-    char *parent=copy_string(path), *slash=strrchr(parent,'/');
+    char *parent=strdup(path);
+    if(!parent) return fail(error,"internal_error");
+    char *slash=strrchr(parent,'/');
     if(slash==parent) slash[1]=0;
     else if(slash) *slash=0;
-    else { free(parent); parent=copy_string("."); }
-    int fd=open(parent,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW); free(parent);
+    int fd=open(slash ? parent : ".",O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW); free(parent);
     if(fd<0) return fail(error,"write_failed");
     bool ok=fsync(fd)==0;
     if(close(fd)) ok=false;
@@ -85,9 +87,12 @@ bool random_hex(char *out,size_t bytes,Error *error) {
 bool file_write(const char *path,const void *data,size_t length,size_t limit,Error *error) {
     if(length>limit || (!data && length)) return fail(error,"file_too_large");
     char nonce[33]; if(!random_hex(nonce,16,error)) return false;
-    Text name={0}; text_format(&name,"%s.easy-%s",path,nonce);
-    int fd=open(name.data,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
-    if(fd<0) { text_free(&name); return fail(error,"write_failed"); }
+    size_t size=strlen(path)+sizeof(".easy-")+sizeof(nonce);
+    char *name=malloc(size);
+    if(!name) return fail(error,"internal_error");
+    snprintf(name,size,"%s.easy-%s",path,nonce);
+    int fd=open(name,O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
+    if(fd<0) { free(name); return fail(error,"write_failed"); }
     size_t offset=0; bool ok=true;
     while(offset<length) {
         ssize_t count=write(fd,(const char *)data+offset,length-offset);
@@ -97,9 +102,9 @@ bool file_write(const char *path,const void *data,size_t length,size_t limit,Err
     }
     if(ok && fsync(fd)) ok=false;
     if(close(fd)) ok=false;
-    if(ok && rename(name.data,path)) ok=false;
-    if(!ok) unlink(name.data);
-    text_free(&name);
+    if(ok && rename(name,path)) ok=false;
+    if(!ok) unlink(name);
+    free(name);
     if(!ok) return fail(error,"write_failed");
     return file_sync_parent(path,error);
 }
@@ -111,12 +116,4 @@ bool file_keep(const char *path,const void *data,size_t length,size_t limit,Erro
 bool file_remove(const char *path,bool missing_ok,Error *error) {
     if(unlink(path)) return (missing_ok && errno==ENOENT) || fail(error,"write_failed");
     return file_sync_parent(path,error);
-}
-bool file_json_write(const char *path,J *value,size_t limit,Error *error) {
-    const char *data=json_object_to_json_string_ext(value,JSON_C_TO_STRING_PLAIN);
-    return data ? file_write(path,data,strlen(data),limit,error) : fail(error,"internal_error");
-}
-J *file_json_read(const char *path,size_t limit,Error *error) {
-    File source={0}; if(!file_read(path,limit,&source,error) || !source.exists) return NULL;
-    J *result=parse_json(source.data,source.length,false,error); file_free(&source); return result;
 }

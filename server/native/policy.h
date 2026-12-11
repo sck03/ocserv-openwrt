@@ -1,15 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef LANSYRA_POLICY_H
 #define LANSYRA_POLICY_H
+#include "base.h"
 #include <json-c/json.h>
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
 typedef struct json_object J;
-typedef struct { const char *code; } Error;
-typedef struct { char *data; size_t length, capacity; } Text;
 typedef struct { uint32_t first, last; unsigned prefix; char address[16], cidr[20]; } Pool;
-bool fail(Error *error, const char *code);
 void *allocate(size_t count, size_t size);
 char *copy_string(const char *value);
 J *member(J *object, const char *key); /* Borrowed; missing is NULL. */

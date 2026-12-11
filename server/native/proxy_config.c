@@ -29,7 +29,12 @@ static void prior_save(J *row,const char *key,const char *value) {
     Text encoded={0}; text_format(&encoded,"value:%s",value); put_string(row,key,encoded.data); text_free(&encoded);
 }
 static const char *prior_get(J *row,const char *key) {
-    const char *value=string_value(member(row,key)); return value && !strncmp(value,"value:",6) ? value+6 : NULL;
+    J *stored=member(row,key); const char *value=string_value(stored);
+    if(member(row,"before_format")) return field_eq(row,"before_format","1") && value && !strncmp(value,"value:",6) ? value+6 : NULL;
+    /* Shipped Lua persisted raw flags, including empty options on some UCI
+     * builds. Only these legacy scalar values can carry forward. */
+    if(!stored || (value && !*value)) return "";
+    return str_eq(value,"0") || str_eq(value,"1") || str_eq(value,"2") ? value : NULL;
 }
 
 const char *proxy_select(Config *config,J *settings,Error *error) {
@@ -132,7 +137,7 @@ static J *openclash_plan(Config *config,J *settings,Error *error) {
         }
         const char *pool=pools[!strcmp(mode,"0") ? 0 : 1].cidr,*home=string_member(settings,"home_network","");
         J *owned=json_object_new_object(); json_object_object_add(plan,"marker",owned);
-        put_string(owned,".type","lansyra_access"); put_string(owned,"mode",mode); put_string(owned,"pool",pool);
+        put_string(owned,".type","lansyra_access"); put_string(owned,"before_format","1"); put_string(owned,"mode",mode); put_string(owned,"pool",pool);
         put_string(owned,"added",list_add(values,pool) ? "1" : "0"); put_string(owned,"home",home);
         put_string(owned,"home_added",list_add(destinations,home) ? "1" : "0"); prior_save(owned,"dns_before",dns); put_string(plan,"dns","2");
     }
@@ -185,7 +190,7 @@ static J *ucode_plan(Config *config,J *settings,const char *name,FileReader read
         Pool pools[3]; if(!access_validate(settings,"all",pools,error)) goto invalid;
         char *after=proxy_template(base,false,error); if(!after) goto invalid;
         put_string(file,"after",after);
-        J *owned=json_object_new_object(); json_object_object_add(plan,"marker",owned); put_string(owned,".type","lansyra_access");
+        J *owned=json_object_new_object(); json_object_object_add(plan,"marker",owned); put_string(owned,".type","lansyra_access"); put_string(owned,"before_format","1");
         put_string(owned,"direct",pools[0].cidr); put_string(owned,"proxy",pools[1].cidr); put_string(owned,"home",string_member(settings,"home_network",""));
         put_string(owned,"home_added",list_add(reserved,string_member(settings,"home_network","")) ? "1" : "0");
         put_string(owned,"template_added",strcmp(after,base) ? "1" : "0"); free(after);
@@ -203,12 +208,36 @@ J *proxy_plan(Config *config,J *settings,FileReader read,void *context,Error *er
     if(!name || error->code) return NULL;
     return !strcmp(name,"openclash") ? openclash_plan(config,settings,error) : ucode_plan(config,settings,name,read ? read : read_file,context,error);
 }
+J *proxy_restore_plan(Config *config,const ProxyProvider *provider,FileReader read,void *context,Error *error) {
+    if(provider==&proxy_providers[0]) return openclash_plan(config,NULL,error);
+    if(provider==&proxy_providers[1] || provider==&proxy_providers[2])
+        return ucode_plan(config,NULL,provider->name,read ? read : read_file,context,error);
+    fail(error,"bad_request"); return NULL;
+}
 static bool list_matches(J *current,J *expected) { J *value=list_without(current,NULL); bool same=json_object_equal(value,expected); json_object_put(value); return same; }
+static bool marker_matches(J *actual,J *expected,bool openclash) {
+    if(!actual || !expected || member(actual,"before_format")) return section_equal(actual,expected);
+    J *compat=json_clone(actual);
+    bool ok=compat!=NULL;
+    if(ok) {
+        put_string(compat,"before_format","1");
+        if(openclash) {
+            const char *prior=prior_get(actual,"dns_before");
+            if(prior) prior_save(compat,"dns_before",prior); else ok=false;
+        } else for(size_t i=0;ok && i<sizeof(options)/sizeof(*options);i++) {
+            char key[40]; snprintf(key,sizeof(key),"before_%s",options[i]);
+            const char *prior=prior_get(actual,key);
+            if(prior) prior_save(compat,key,prior); else ok=false;
+        }
+    }
+    ok=ok && section_equal(compat,expected);
+    json_object_put(compat); return ok;
+}
 bool proxy_matches(Config *config,J *plan) {
     if(!plan) return true;
     const char *name=string_member(plan,"name",""); bool openclash=!strcmp(name,"openclash"),same=true;
     J *marker=config_section(config,name,marker_id),*row=config_section(config,name,openclash ? "config" : "proxy");
-    if(!section_equal(marker,member(plan,"marker"))) same=false;
+    if(!marker_matches(marker,member(plan,"marker"),openclash)) same=false;
     if(openclash) {
         if(!list_matches(member(row,string_member(plan,"key","")),member(plan,"values")) || !list_matches(member(row,"wan_ac_black_ips"),member(plan,"destinations")) ||
            !str_eq(string_member(row,"enable_redirect_dns",""),string_member(plan,"dns",""))) same=false;

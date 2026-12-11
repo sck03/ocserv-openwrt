@@ -177,6 +177,6 @@ bool transaction_finish(Snapshot *snapshot,Error *error) {
     return transaction_finish_with_hooks(snapshot,NULL,error);
 }
 bool transaction_recover(bool boot,Error *error) {
-    Journal journal={.root="/etc/ocserv/easy-transaction",.resolve=transaction_path};
+    Journal journal={.root=TRANSACTION_ROOT,.resolve=transaction_path};
     bool ok=transaction_recover_journal(&journal,boot,NULL,error); journal_close(&journal); return ok;
 }

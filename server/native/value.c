@@ -8,7 +8,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool fail(Error *error, const char *code) { if (error && !error->code) error->code=code; return false; }
 bool str_eq(const char *a,const char *b) { return a && b ? !strcmp(a,b) : a==b; }
 bool field_eq(J *object,const char *key,const char *text) { return str_eq(string_value(member(object,key)),text); }
 bool flag(J *object,const char *key) { J *value=member(object,key); return json_object_is_type(value,json_type_boolean) && json_object_get_boolean(value); }

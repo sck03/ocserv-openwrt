@@ -3,6 +3,7 @@
 #include "backend.h"
 #include "guard_runtime.h"
 #include "guard_state.h"
+#include "maintenance_network.h"
 #include "proxy_config.h"
 #include "service.h"
 #include <errno.h>
@@ -28,7 +29,7 @@ J *backend_action(J *request,const char *admin,Error *error) {
     if(!settings && !account && !service && !certs && !profile && !disconnect && !guard) { fail(error,"bad_action"); return NULL; }
     int lock=lease_acquire(WORK_ROOT "/lock",1,0,error); if(lock<0) return NULL;
     Snapshot snapshot={0}; J *result=NULL; char version[64];
-    if(!transaction_recover(false,error) || !snapshot_open(&snapshot,error)) goto done;
+    if(!maintenance_state_clear(error) || !transaction_recover(false,error) || !snapshot_open(&snapshot,error)) goto done;
     if(!field_eq(request,"revision",snapshot.revision)) { fail(error,"stale_revision"); goto done; }
     if(!service_version(version,error)) goto done;
     if(!service_version_supported(version)) { fail(error,"upgrade_required"); goto done; }

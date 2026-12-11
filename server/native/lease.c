@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
-#include "system.h"
+#include "posix_io.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -19,7 +19,9 @@ void delay_ms(unsigned ms) {
     while(nanosleep(&delay,&delay) && errno==EINTR) { }
 }
 int lease_acquire(const char *path,unsigned attempts,unsigned delay,Error *error) {
-    char *parent=copy_string(path), *slash=strrchr(parent,'/');
+    char *parent=strdup(path);
+    if(!parent) { fail(error,"internal_error"); return -1; }
+    char *slash=strrchr(parent,'/');
     if(!slash || slash==parent) { free(parent); fail(error,"write_failed"); return -1; }
     *slash=0; bool ok=private_directory(parent,error); free(parent);
     if(!ok) return -1;
@@ -36,5 +38,15 @@ int lease_acquire(const char *path,unsigned attempts,unsigned delay,Error *error
         if(attempt+1<attempts) delay_ms(delay);
     }
     close(fd); fail(error,"busy"); return -1;
+}
+bool lease_owned_by(const char *path,pid_t pid) {
+    if(pid<=1) return false;
+    int fd=open(path,O_RDONLY|O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK);
+    if(fd<0) return false;
+    struct stat st;
+    struct flock lock={.l_type=F_WRLCK,.l_whence=SEEK_SET};
+    bool ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && !fcntl(fd,F_GETLK,&lock) &&
+        lock.l_type==F_WRLCK && lock.l_pid==pid;
+    close(fd); return ok;
 }
 void lease_release(int fd) { if(fd>=0) close(fd); }

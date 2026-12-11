@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "network_config.h"
+#include "paths.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -103,7 +104,7 @@ bool firewall_apply(Config *config,J *settings,Error *error) {
     for(size_t i=0;ok && i<2;i++) if(!member(sections,optional[i])) {
         J *actual=config_section(config,"firewall",optional[i]);
         if(actual) {
-            bool owned=i ? field_eq(actual,".type","include") && field_eq(actual,"path","/var/etc/ocserv-access.nft") :
+            bool owned=i ? field_eq(actual,".type","include") && field_eq(actual,"path",ACCESS_RULES_FILE) :
                 field_eq(actual,".type","rule") && field_eq(actual,"name","Allow ocserv UDP from LAN");
             ok=owned ? config_delete(config,"firewall",optional[i],NULL,error) : fail(error,"firewall_section_conflict");
         }

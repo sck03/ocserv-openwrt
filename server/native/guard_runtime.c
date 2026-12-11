@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "guard_runtime.h"
+#include "maintenance_network.h"
 #include "guard_checks.h"
 #include "guard_log.h"
 #include "guard_nft.h"
@@ -109,7 +110,7 @@ bool guard_runtime_step(bool boot,Error *error) {
     int lock=lease_acquire(WORK_ROOT "/lock",boot ? 100 : 1,100,error);
     if(lock<0) return false;
     GuardJob job={0}; const GuardWorker worker={.root=GUARD_ROOT,.context=&job,.accept=accept,.prepare=prepare,.apply=apply,.restore=restore};
-    bool ok=transaction_recover(boot,error) && guard_work_locked(&worker,boot,error);
+    bool ok=maintenance_state_clear(error) && transaction_recover(boot,error) && guard_work_locked(&worker,boot,error);
     guard_stage_free(&job.stage); snapshot_close(&job.snapshot); lease_release(lock);
     return ok;
 }

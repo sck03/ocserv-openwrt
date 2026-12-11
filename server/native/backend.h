@@ -4,10 +4,8 @@
 #include "config.h"
 #include "journal.h"
 #include "online.h"
+#include "paths.h"
 #define API_VERSION 10
-#define WORK_ROOT "/var/run/ocserv-easy"
-#define ACCESS_ROOT "/var/run/ocserv-access"
-#define USER_ROOT "/var/etc/ocserv-users"
 typedef struct {
     Config uci;
     J *config,*users,*dns,*routes;

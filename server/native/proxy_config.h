@@ -10,6 +10,8 @@ const ProxyProvider *proxy_provider(const char *);
 const char *proxy_select(Config *,J *,Error *);
 char *proxy_template(const char *,bool,Error *);
 J *proxy_plan(Config *,J *,FileReader,void *,Error *);
+/* Plan removal for one provider already imported into a private context. */
+J *proxy_restore_plan(Config *,const ProxyProvider *,FileReader,void *,Error *);
 bool proxy_matches(Config *,J *);
 bool proxy_apply(Config *,J *,Error *);
 #endif

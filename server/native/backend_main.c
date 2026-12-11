@@ -5,6 +5,7 @@
 #include "certificate.h"
 #include "guard_runtime.h"
 #include "guard_watch.h"
+#include "maintenance_network.h"
 #include "operation.h"
 #include "proxy_lifecycle.h"
 #include "rpc_local.h"
@@ -51,6 +52,10 @@ int main(int argc,char **argv) {
     } else if(argc==3 && str_eq(argv[1],"operation")) ok=operation_work(&operations,argv[2],&error);
     else if(argc==2 && (str_eq(argv[1],"guard-step") || str_eq(argv[1],"guard-boot"))) ok=guard_runtime_step(str_eq(argv[1],"guard-boot"),&error);
     else if(argc==2 && str_eq(argv[1],"guard-watch")) ok=guard_watch(&error);
+    else if(argc==2 && str_eq(argv[1],"boot-ready")) ok=maintenance_can_start(true,&error);
+    else if(argc==2 && str_eq(argv[1],"start-ready")) ok=maintenance_can_start(false,&error);
+    else if(argc==4 && str_eq(argv[1],"install-network")) ok=install_network_stage(argv[2],argv[3],&error);
+    else if(argc==3 && str_eq(argv[1],"uninstall-network")) ok=uninstall_network_stage(argv[2],&error);
     else if(argc==2 && str_eq(argv[1],"proxy-sync")) ok=proxy_lifecycle_sync(&error);
     else if(argc==2 && str_eq(argv[1],"render")) ok=runtime_start(&error);
     else if(argc==3 && str_eq(argv[1],"access") && str_eq(argv[2],"prepare")) ok=access_prepare(&error);
@@ -59,7 +64,7 @@ int main(int argc,char **argv) {
     else if(argc==3 && str_eq(argv[1],"access") && str_eq(argv[2],"event")) ok=access_event(&error);
     else if(argc==4 && str_eq(argv[1],"certcheck")) ok=certificate_pair(argv[2],argv[3],&error);
     else if((argc==4 || argc==5) && str_eq(argv[1],"account")) ok=account_cli(argv[2],argv[3],argc==5 ? argv[4] : NULL,stdin,&error);
-    else { fputs("usage: lansyra-backend <rpc|operation|guard-step|guard-boot|guard-watch|proxy-sync|render|access|certcheck|account>\n",stderr); return 2; }
+    else { fputs("usage: lansyra-backend <rpc|operation|guard-step|guard-boot|guard-watch|boot-ready|start-ready|install-network|uninstall-network|proxy-sync|render|access|certcheck|account>\n",stderr); return 2; }
     if(!ok) {
         const char *code=error.code ? error.code : "bad_request";
         syslog(LOG_ERR,"ocserv-easy: native command failed: %s",code); fprintf(stderr,"%s\n",code);

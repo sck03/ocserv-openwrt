@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _GNU_SOURCE
-#include "system.h"
+#include "posix_io.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>

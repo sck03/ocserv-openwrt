@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "proxy_lifecycle.h"
+#include "maintenance_network.h"
 #include "guard_log.h"
 #include "guard_state.h"
 #include "proxy_runtime.h"
@@ -112,7 +113,7 @@ static Sync sync_once(Error *error) {
     int lock=lease_acquire(WORK_ROOT "/lock",1,0,error);
     if(lock<0) return str_eq(error->code,"busy") ? SYNC_RETRY : SYNC_ERROR;
     J *guard=NULL,*settings=NULL; Snapshot snapshot={0}; Sync result=SYNC_ERROR;
-    if(!guard_state_load(GUARD_ROOT,&guard,error)) goto done;
+    if(!maintenance_state_clear(error) || !guard_state_load(GUARD_ROOT,&guard,error)) goto done;
     if(guard || !service_running()) { result=SYNC_STABLE; goto done; }
     if(!transaction_recover(false,error) || !snapshot_open(&snapshot,error)) goto done;
     if((member(snapshot.config,"auth") && !field_eq(snapshot.config,"auth","plain")) || field_eq(snapshot.config,"proxy_arp","1")) {

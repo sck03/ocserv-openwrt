@@ -182,7 +182,7 @@ bool access_cleanup(Error *error) {
 static bool prepare(AccessRuntime *r,Error *error) {
     J *s=NULL,*users=NULL,*dns=NULL,*plan=NULL,*keep=json_object_new_object(); Config config={0}; char *rules=NULL; DIR *dir=NULL;
     bool ok=load(&s,&users,&dns,NULL,error); if(!ok) goto done;
-    const char *rules_path="/var/run/ocserv-access.nft";
+    const char *rules_path=ACCESS_RULES_FILE;
     if(!field_eq(s,"account_policy","1")) { ok=clear(r,error) && file_remove(rules_path,true,error); goto done; }
     char device[16],address[16]; if(!(ok=access_topology(s,device,address,error) && config_open(&config,error))) goto done;
     plan=proxy_plan(&config,s,NULL,NULL,error); if(error->code) { ok=false; goto done; }

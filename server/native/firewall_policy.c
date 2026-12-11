@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "policy.h"
+#include "paths.h"
 #include <stdio.h>
 
 J *firewall_sections(J *settings,Error *error) {
@@ -15,6 +16,6 @@ J *firewall_sections(J *settings,Error *error) {
         const char *port=string_member(settings,"udp_port",""); put_string(udp,"dest_port",*port ? port : string_member(settings,"port",""));
         json_object_object_add(sections,"ocserv_vpn_entry_udp",udp);
     }
-    if(field_eq(settings,"account_policy","1")) json_object_object_add(sections,"ocserv_account_policy",json_tokener_parse("{\".type\":\"include\",\"type\":\"nftables\",\"path\":\"/var/etc/ocserv-access.nft\",\"position\":\"ruleset-prepend\",\"enabled\":\"1\"}"));
+    if(field_eq(settings,"account_policy","1")) json_object_object_add(sections,"ocserv_account_policy",json_tokener_parse("{\".type\":\"include\",\"type\":\"nftables\",\"path\":\"" ACCESS_RULES_FILE "\",\"position\":\"ruleset-prepend\",\"enabled\":\"1\"}"));
     return sections;
 }

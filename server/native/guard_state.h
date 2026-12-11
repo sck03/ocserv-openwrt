@@ -3,7 +3,7 @@
 #define LANSYRA_GUARD_STATE_H
 #include "system.h"
 
-#define GUARD_ROOT "/etc/ocserv/easy-guard"
+#include "paths.h"
 #define GUARD_RULE_FILE GUARD_ROOT "/guard.nft"
 #define GUARD_STATE_FILE GUARD_ROOT "/state.json"
 #define GUARD_LOCAL_FILE "/etc/ocserv/ocserv.conf.local"
