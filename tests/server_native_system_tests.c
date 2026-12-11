@@ -45,6 +45,10 @@ static int helper(const char *name) {
     if(!strcmp(name,"descendant")) { if(!fork()) { delay_ms(1000); _exit(0); } return 0; }
     return 3;
 }
+static int inherited_fd_closed(void *context) {
+    int fd=*(const int *)context; errno=0;
+    return fcntl(fd,F_GETFD)<0 && errno==EBADF ? 0 : 1;
+}
 static void test_json(void) {
     const char *invalid[]={"{\"x\":1,\"x\":2}","{\"x\":1,\"\\u0078\":2}","{\"x\\u0000y\":1}","{\"a\":[null]}","{\"a\":NaN}","{\"a\":Infinity}","{\"a\":1}garbage","{\"a\":\"\\u0000\"}","[1,]","{\"x\":1,}",
         "01","-01","+1",".1","1.","1e","1e+","--1","1x","truex","True","FALSE","nullx","1e9999","-1e9999","/*comment*/{}","{\"x\":/*comment*/1}",
@@ -110,7 +114,12 @@ static void test_lock(void) {
 static void test_commands(const char *exe) {
     const char *args[]={exe,"--helper","echo",NULL}; Text out={0}; CommandOptions options={.timeout_ms=2000};
     CHECK(command_run(args,&options,&out)==0 && !strcmp(out.data,"native command\n")); text_free(&out);
+    int inherited=open("/dev/null",O_RDONLY); CHECK(inherited>STDERR_FILENO);
+    CommandOptions isolated={.timeout_ms=1000};
+    CHECK(process_worker(inherited_fd_closed,&inherited,&isolated,NULL)==0); close(inherited);
     args[2]="flood"; CHECK(command_run(args,&options,&out)==124 && out.length==COMMAND_LIMIT); text_free(&out);
+    options.limit=17; CHECK(command_run(args,&options,&out)==124 && out.length==17); text_free(&out);
+    options.limit=COMMAND_LIMIT*2; CHECK(command_run(args,&options,&out)==124 && out.length==COMMAND_LIMIT*2); text_free(&out); options.limit=0;
     args[2]="echo"; options.consume=reject; CHECK(command_run(args,&options,NULL)==125); options.consume=NULL;
     options.timeout_ms=150; args[2]="closed"; uint64_t start=monotonic_ms();
     CHECK(command_run(args,&options,NULL)==124 && monotonic_ms()-start<1500);

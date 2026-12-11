@@ -36,4 +36,8 @@ typedef struct {
 /* No shell or stdin. Captured output is owned and must never be logged if secret.
  * 124 deadline/output budget, 125 IO/consumer failure, 127 spawn/exec failure. */
 int command_run(const char *const argv[], const CommandOptions *options, Text *output);
+/* Isolate synchronous library calls whose connect/lookup paths have no timeout.
+ * The callback runs in a forked child, writes its result to stdout, and exits. */
+typedef int (*ProcessWorker)(void *);
+int process_worker(ProcessWorker,void *,const CommandOptions *,Text *);
 #endif

@@ -26,6 +26,7 @@ fetch() {
 fetch json-c
 fetch libubox
 fetch uci
+fetch ubus
 cmake -S "$work/json-c" -B "$work/json-c-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib \
     -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DBUILD_APPS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON
@@ -37,6 +38,9 @@ cmake --build "$work/libubox-build" --target install --parallel 2
 cmake -S "$work/uci" -B "$work/uci-build" -G Ninja \
     -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_LUA=OFF
 cmake --build "$work/uci-build" --target install --parallel 2
+cmake -S "$work/ubus" -B "$work/ubus-build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_PREFIX_PATH="$prefix" -DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF
+cmake --build "$work/ubus-build" --target install --parallel 2
 export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 cmake -S "$root/server/native" -B "$work/tests" -G Ninja \
     -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$prefix" \

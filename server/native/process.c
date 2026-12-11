@@ -1,11 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 #include "system.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -22,10 +24,19 @@ static bool capture(Text *out,const char *data,size_t length) {
     for(size_t i=0;i<length;i++) out->data[out->length+i]=data[i];
     out->length+=length; out->data[out->length]=0; return true;
 }
-int command_run(const char *const argv[],const CommandOptions *options,Text *output) {
-    size_t limit=options && options->consume && options->limit ? options->limit : COMMAND_LIMIT;
+static void close_extra_fds(void) {
+#ifdef SYS_close_range
+    if(syscall(SYS_close_range,3U,UINT_MAX,0U)==0) return;
+#endif
+    long maximum=sysconf(_SC_OPEN_MAX);
+    if(maximum<3) maximum=1024;
+    if(maximum>INT_MAX) maximum=INT_MAX;
+    for(int fd=3;fd<maximum;fd++) close(fd);
+}
+static int run(const char *const argv[],ProcessWorker worker,void *context,const CommandOptions *options,Text *output) {
+    size_t limit=options && options->limit ? options->limit : COMMAND_LIMIT;
     unsigned timeout=options && options->timeout_ms ? options->timeout_ms : 5000;
-    int pipes[2]; if(!argv || !argv[0] || pipe(pipes)) return 127;
+    int pipes[2]; if((!worker && (!argv || !argv[0])) || pipe(pipes)) return 127;
     if(fcntl(pipes[0],F_SETFD,FD_CLOEXEC)<0 || fcntl(pipes[1],F_SETFD,FD_CLOEXEC)<0 ||
        fcntl(pipes[0],F_SETFL,O_NONBLOCK)<0) { close(pipes[0]); close(pipes[1]); return 125; }
     pid_t pid=fork();
@@ -37,6 +48,8 @@ int command_run(const char *const argv[],const CommandOptions *options,Text *out
         if(input<0 || dup2(input,STDIN_FILENO)<0 || dup2(pipes[1],STDOUT_FILENO)<0 || dup2(pipes[1],STDERR_FILENO)<0) _exit(127);
         if(input>STDERR_FILENO) close(input);
         if(pipes[1]>STDERR_FILENO) close(pipes[1]);
+        close_extra_fds();
+        if(worker) _exit(worker(context));
         execv(argv[0],(char *const *)argv); _exit(127);
     }
     close(pipes[1]);
@@ -74,4 +87,10 @@ cancel:
     kill(-pid,SIGKILL);
     if(!reaped) { kill(pid,SIGKILL); while(waitpid(pid,NULL,0)<0 && errno==EINTR) { } }
     close(pipes[0]); return code;
+}
+int command_run(const char *const argv[],const CommandOptions *options,Text *output) {
+    return run(argv,NULL,NULL,options,output);
+}
+int process_worker(ProcessWorker worker,void *context,const CommandOptions *options,Text *output) {
+    return run(NULL,worker,context,options,output);
 }

@@ -12,6 +12,7 @@
 - occtl.c：逐条消费在线会话，限制单条记录和整体命令输出，不保留完整原始响应。
 - session_store.c：会话所有权、共享绑定索引、脏标记恢复和容量限制；正常连接/断开不扫描全部会话。撤销网络授权成功后才删除所有权。
 - route_policy.c、route_runtime.c：保留表/优先级冲突检查、逐条操作自身路由、先关闭会话授权再调整路由。故障注入验证部分添加失败后的恢复，以及检测到外部路由时停止清理。
+- bus.c、access_runtime.c：通过 libubus 读取网络拓扑，并以有界子进程隔离可能阻塞的同步调用；账号连接钩子先持久化所有权再添加 nft 授权，撤销失败时保留会话记录。启动/停止路径按 nft table 实际存在状态处理，不能把任意命令失败误判为“表不存在”。
 
 Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 
@@ -19,4 +20,4 @@ Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发�
 
 JSON 入口拒绝重复键（含转义后同名键）、超深嵌套、空字符键、无效 UTF-8；业务与恢复记录还拒绝 null。所有返回的 J 指针默认归调用者所有，member() 返回借用引用。
 
-最终接入采用静态管理界面、受 rpcd 会话与 ACL 保护的 JSON-RPC，以及常驻原生业务模块。长操作需要独立后台任务和有界回执，不能阻塞全局 rpcd 事件循环。完整替换、包验证和实机验收之前保留旧实现作为行为对照。
+最终接入采用静态管理界面、受 rpcd 会话与 ACL 保护的 JSON-RPC，以及常驻原生业务模块。长操作需要独立后台任务和有界回执，不能阻塞全局 rpcd 事件循环。以上 C 模块尚未进入生产包或替换 Lua 入口；完整替换、包验证和实机验收之前保留旧实现作为行为对照。
