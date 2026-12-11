@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime.h"
+#include "service.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static unsigned checks;
@@ -19,12 +21,37 @@ static int execute(const char *const args[],unsigned timeout,Text *output,void *
     CHECK(strstr(config.data,f->prefix) && !strstr(config.data,"/var/etc/ocpasswd")); CHECK(!strcmp(passwd.data,"alice:*\n"));
     file_free(&config); file_free(&passwd); return f->result;
 }
+typedef struct { const char *expected; int result,calls; unsigned timeout; } ServiceFixture;
+static int service_execute(const char *const args[],unsigned timeout,Text *output,void *context) {
+    (void)output; ServiceFixture *f=context; f->calls++; f->timeout=timeout;
+    CHECK(!strcmp(args[0],f->expected) && !strcmp(args[1],"restart") && !args[2]); return f->result;
+}
+static void service_tests(const char *root) {
+    Text proc={0},pid={0},executable={0},init={0},expected={0},link={0};
+    text_format(&proc,"%s/proc",root); text_format(&pid,"%s/ocserv.pid",root); text_format(&executable,"%s/proc/42",root);
+    text_format(&init,"%s/init",root); text_format(&expected,"%s/ocserv",init.data);
+    CHECK(!mkdir(proc.data,0700) && !mkdir(executable.data,0700) && !mkdir(init.data,0700));
+    Error error={0}; CHECK(file_write(pid.data,"42\n",3,64,&error));
+    text_format(&link,"%s/exe",executable.data); CHECK(!symlink("/usr/sbin/ocserv",link.data));
+    ServiceRuntime runtime={.init_dir=init.data,.pid_file=pid.data,.proc_root=proc.data};
+    CHECK(service_running_at(&runtime) && service_wait_at(&runtime,true,1,0,"service_failed",&error));
+    CHECK(!service_wait_at(&runtime,false,2,0,"service_failed",&error) && str_eq(error.code,"service_failed")); error.code=NULL;
+    CHECK(!unlink(link.data) && !symlink("/usr/sbin/ocserv (deleted)",link.data) && service_running_at(&runtime));
+    CHECK(file_write(pid.data,"not-a-pid\n",10,64,&error) && !service_running_at(&runtime));
+    ServiceFixture fixture={.expected=expected.data}; runtime.execute=service_execute; runtime.context=&fixture;
+    CHECK(service_command_at(&runtime,"ocserv",2,"restart",&error) && fixture.calls==1 && fixture.timeout==2000);
+    CHECK(!service_command_at(&runtime,"../../attacker",2,"restart",&error) && str_eq(error.code,"bad_request") && fixture.calls==1); error.code=NULL;
+    CHECK(!service_command_at(&runtime,"ocserv",2,"restart;id",&error) && str_eq(error.code,"bad_request") && fixture.calls==1); error.code=NULL;
+    fixture.result=1; CHECK(!service_command_at(&runtime,"ocserv",2,"restart",&error) && str_eq(error.code,"service_failed") && fixture.calls==2); error.code=NULL;
+    CHECK(!unlink(link.data) && !unlink(pid.data) && !rmdir(executable.data) && !rmdir(init.data) && !rmdir(proc.data));
+    text_free(&proc); text_free(&pid); text_free(&executable); text_free(&init); text_free(&expected); text_free(&link);
+}
 static void check_absent(const char *prefix) {
     const char *suffix[]={".conf",".passwd"};
     for(size_t i=0;i<2;i++) { Text path={0}; File file={0}; Error error={0}; text_format(&path,"%s%s",prefix,suffix[i]); CHECK(file_read(path.data,FILE_LIMIT,&file,&error) && !file.exists); file_free(&file); text_free(&path); }
 }
 int main(void) {
-    char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root));
+    char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root);
     Text prefix={0}; text_format(&prefix,"%s/preflight",root);
     Fixture fixture={.prefix=prefix.data}; RuntimeRunner runner={.execute=execute,.context=&fixture};
     const char *config="auth = \"plain[passwd=/var/etc/ocpasswd]\"\n"; Error error={0};

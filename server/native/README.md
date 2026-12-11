@@ -14,6 +14,7 @@
 - route_policy.c、route_runtime.c：保留表/优先级冲突检查、逐条操作自身路由、先关闭会话授权再调整路由。故障注入验证部分添加失败后的恢复，以及检测到外部路由时停止清理。
 - bus.c、access_runtime.c：通过 libubus 读取网络拓扑，并以有界子进程隔离可能阻塞的同步调用；账号连接钩子先持久化所有权再添加 nft 授权，撤销失败时保留会话记录。启动/停止路径按 nft table 实际存在状态处理，不能把任意命令失败误判为“表不存在”。
 - runtime.c：从一致快照渲染并预检 ocserv 配置，启动前校验源配置未变，再以原子文件替换发布派生密码与运行配置；部分写入失败时只恢复仍等于本次候选值的文件。
+- service.c：通过 PID 文件与进程可执行文件确认 ocserv 状态，限定服务名和动作白名单，并为初始化、重启与状态等待设置明确超时。
 
 Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 
