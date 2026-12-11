@@ -43,6 +43,24 @@ Python 报告默认写入 `test-results/router-api.json` 和 `test-results/route
 
 网络命名空间测试验证真实的加密、认证、隧道和转发路径，但客户端仍在同一台路由器中，不能替代 Windows/手机、外网接入、长期重连或吞吐压力验收。未配置 OpenClash/Nikki/Momo 时，实机只验证隔离预检拒绝和无副作用；需要现有可用节点才能执行真实代理流量和隔离验收。`router_vpn_tests.py --guard-enabled` 可以单独检查已确认开启的隔离状态。
 
+## 原生候选的只读检查
+
+原生 API 10 诊断包不安装、不切换管理入口。在管理电脑核对 Actions 构件的 ZIP 摘要，再使用包内 `SHA256SUMS` 核对 APK 和 `BUILDINFO.json`。选对架构且确认固件共享库兼容后，仅把 APK 上传到测试设备的临时目录。不要运行 `apk add`、生产 `install.sh` 或重启服务。
+
+```sh
+# apk 为已核对的 APK 的绝对路径。
+scratch=$(mktemp -d /tmp/lansyra-check.XXXXXXXX) || exit 1
+trap 'rm -rf -- "$scratch"' EXIT
+apk extract --allow-untrusted --destination "$scratch" "$apk" || exit 1
+bin="$scratch/usr/libexec/lansyra-native-check"
+wc -c < "$bin"
+sha256sum "$bin"
+# ELF 大小和摘要必须分别等于 BUILDINFO.json 的 binary_bytes、binary_sha256。
+"$bin" --version && "$bin" --check
+```
+
+以 root 执行，比较检查前后的 UCI、ocserv 模板和 APK 数据库摘要，以及 ocserv PID 和进程启动时间；只保留核对结果，不输出配置正文或凭据。`--check` 验证二进制和系统库能加载，并可读取现有状态与证书能力；它**不验证**生产安装、Guard 规则应用、账号撤权、真实 VPN 转发或升级回退。
+
 ## 连接数与资源验收
 
 新增 tests/router_resource_tests.py，要求真实服务运行、隔离关闭且没有既有 VPN 会话。使用已核对的 SSH known_hosts；指定一枚未占用的家庭 LAN 地址给临时 HTTP 目标，先做 ARP 重复地址检测，再创建独立命名空间。需安装 openconnect、uhttpd、arping、完整 iproute2、nftables 与 curl。

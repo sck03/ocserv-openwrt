@@ -4,6 +4,7 @@
 #include "guard_ownership.h"
 #include "guard_preflight.h"
 #include "guard_plan.h"
+#include "guard_services.h"
 #include "guard_state.h"
 #include "guard_worker.h"
 #include <stdio.h>
@@ -312,6 +313,58 @@ static void worker(void) {
     CHECK(!rmdir(root)); json_object_put(q);
 }
 
+typedef struct { const char *path,*action; unsigned ms; } ExpectedCommand;
+typedef struct {
+    const ExpectedCommand *commands;
+    size_t count,calls,fail_step;
+    unsigned proxy_checks,vpn_checks,invalidations;
+    uint64_t now;
+    bool managed,proxy_unavailable;
+} ServiceFixture;
+static int service_fixture_command(const char *const argv[],unsigned ms,Text *output,void *context) {
+    ServiceFixture *f=context;
+    CHECK(f->calls<f->count && output);
+    const ExpectedCommand *expected=&f->commands[f->calls++];
+    CHECK(str_eq(argv[0],expected->path) && str_eq(argv[1],expected->action) && !argv[2] && ms==expected->ms);
+    return f->fail_step==f->calls ? 1 : 0;
+}
+static bool service_fixture_proxy(const char *name,bool managed,void *context) {
+    ServiceFixture *f=context; CHECK(str_eq(name,"openclash") && managed==f->managed);
+    return ++f->proxy_checks>=2 && !f->proxy_unavailable;
+}
+static bool service_fixture_vpn(void *context) { return ++((ServiceFixture *)context)->vpn_checks>=2; }
+static uint64_t service_fixture_now(void *context) { return ((ServiceFixture *)context)->now; }
+static void service_fixture_pause(unsigned ms,void *context) { ((ServiceFixture *)context)->now+=ms; }
+static void service_fixture_invalidate(void *context) { ((ServiceFixture *)context)->invalidations++; }
+static void service_reconcile(void) {
+    const ExpectedCommand commands[]={
+        {"/sbin/fw4","check",10000},{"/etc/init.d/firewall","reload",20000},{"/etc/init.d/dnsmasq","restart",20000},
+        {"/etc/init.d/openclash","restart",90000},{"/etc/init.d/ocserv","restart",20000}
+    };
+    J *q=queued(); Error err={0};
+    put_string(member(q,"before"),"dhcp","config dnsmasq main\n option localservice '1'\n");
+    json_object_array_add(member(q,"ops"),json("{\"package\":\"dhcp\",\"id\":\"main\",\"key\":\"localservice\",\"before\":\"1\",\"after\":\"0\"}"));
+    ServiceFixture f={.commands=commands+1,.count=4,.managed=true};
+    GuardServices runtime={.commands={.execute=service_fixture_command,.context=&f},.context=&f,
+        .proxy_ready=service_fixture_proxy,.vpn_running=service_fixture_vpn,.now_ms=service_fixture_now,
+        .pause=service_fixture_pause,.invalidate_online=service_fixture_invalidate};
+    CHECK(!guard_reload_services(q,GUARD_RELOAD_APPLY,&runtime,&err) && !f.calls); err.code=NULL;
+    CHECK(guard_transition(q,GUARD_START,100,NULL,NULL,&err));
+    CHECK(guard_reload_services(q,GUARD_RELOAD_APPLY,&runtime,&err) && f.calls==4 && f.invalidations==1 && f.now==1100);
+    f=(ServiceFixture){.commands=commands+1,.count=3,.managed=true,.proxy_unavailable=true};
+    CHECK(!guard_reload_services(q,GUARD_RELOAD_APPLY,&runtime,&err) && f.calls==3 && f.proxy_checks==30 && !f.vpn_checks);
+    CHECK(str_eq(err.code,"guard_proxy_failed") && !f.invalidations); err.code=NULL;
+
+    CHECK(guard_transition(q,GUARD_APPLIED,105,NULL,NULL,&err) && guard_transition(q,GUARD_DISABLE,106,NULL,NULL,&err));
+    f=(ServiceFixture){0};
+    CHECK(guard_reload_services(q,GUARD_RELOAD_BOOT,&runtime,&err) && !f.calls && !f.invalidations);
+    f=(ServiceFixture){.commands=commands,.count=5};
+    CHECK(guard_reload_services(q,GUARD_RELOAD_RESTORE,&runtime,&err) && f.calls==5 && f.invalidations==1);
+    f=(ServiceFixture){.commands=commands,.count=1,.fail_step=1};
+    CHECK(!guard_reload_services(q,GUARD_RELOAD_RESTORE,&runtime,&err) && str_eq(err.code,"guard_firewall_failed") && f.calls==1);
+    json_object_put(q);
+}
+
 static void stage_directory(const char *root,const char *name,bool create) {
     Text path={0}; text_format(&path,"%s%s",root,name);
     CHECK(create ? !mkdir(path.data,0700) : !rmdir(path.data)); text_free(&path);
@@ -429,6 +482,6 @@ static void staging(void) {
     stage_directory(root,"/etc/ocserv",false); stage_directory(root,"/etc",false); CHECK(!rmdir(root));
 }
 int main(int argc,char **argv) {
-    CHECK(argc==2); schema(); transitions(); status(); ownership(); eligibility(); planning(argv[1]); worker(); staging();
+    CHECK(argc==2); schema(); transitions(); status(); ownership(); eligibility(); planning(argv[1]); worker(); service_reconcile(); staging();
     printf("%u native guard checks\n",checks); return 0;
 }

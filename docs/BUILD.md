@@ -155,6 +155,8 @@ Actions 的 Windows 应用附件只上传便携 ZIP 和校验文件。原生测�
 
 仅修改安装工具或管理页逻辑并运行回归时，可勾选工作流的 `validate_only`；这会执行完整验证，跳过六架构编译和发布，且不生成新的安装包。生成发行套装时保持默认关闭。
 
+只验证服务端 C 候选时，选择 `native_check_only`，不要选择 `publish_release`。仍执行回归与六架构 SDK 构建，但只上传 `native-check-*` 诊断构件，不生成生产安装套装。`BUILDINFO.json` 记录最终 APK 解包后 ELF 的大小和 SHA-256；包内只允许诊断 ELF 及 OpenWrt 自动生成的本包文件索引。详见 [原生构建说明](../server/native/README.md) 和 [旁路由只读检查](ROUTER-TESTING.md#原生候选的只读检查)。
+
 使用匹配固件的 OpenWrt 25.12.x / APK SDK。目标清单统一维护在 `server/openwrt/targets.json`，GitHub Actions 自动从该清单生成六目标矩阵。以下以 x86/64 为例；省略 `--target` 时仍使用 armsr/armv8：
 
 ~~~sh
