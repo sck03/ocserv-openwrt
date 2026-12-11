@@ -1,4 +1,4 @@
-"""Exercise the production installer in a private file tree with simulated APK/procd."""
+"""Exercise production maintenance in a private tree with simulated APK/procd."""
 from pathlib import Path
 import hashlib
 import os
@@ -62,7 +62,11 @@ case "$1" in
             shift
         done
         [ -f "$FIXTURE/etc/config/ocserv" ] || printf 'factory config' > "$FIXTURE/etc/config/ocserv" ;;
-    del) rm -f "$state/$2" ;;
+    del)
+        shift
+        [ "$1" != --simulate ] || exit 0
+        [ "${FAIL_DEL:-0}" = 0 ] || exit 1
+        for package; do rm -f "$state/$package"; done ;;
     *) exit 2 ;;
 esac
 ''')
@@ -96,6 +100,7 @@ esac
 case "$1" in
     --version) echo "lansyra-backend API 10" ;;
     install-network) cp "$2" "$3"; printf 'VPN zone fixture\\n' >> "$3" ;;
+    uninstall-network) sed -i '/^VPN zone fixture$/d' "$2/firewall" ;;
     *) exit 2 ;;
 esac
 ''')
@@ -113,11 +118,8 @@ esac
             self.put('state/' + name, '')
         # Redirect all system paths before the script can be executed. The
         # real commands are never pointed at an installed application's data.
-        source = (ROOT / 'server/tools/install-native.sh').read_text(encoding='utf-8')
-        source = re.sub(r'(?<![A-Za-z\d])/(?:etc|var|usr|tmp|root|sbin)/',
-                        lambda m: self.root.as_posix() + m[0], source)
-        source = source.replace('/bin/sh', SHELL.replace('\\', '/'))
-        self.put('bundle/install.sh', source)
+        self.maintenance_script('install.sh', 'server/tools/install-native.sh')
+        self.maintenance_script('uninstall.sh', 'server/openwrt/luci-app-ocserv-easy/native/root/usr/sbin/lansyra-uninstall')
         self.manifest(self.bundle)
         self.manifest(self.previous)
         self.record = self.root / 'etc/ocserv/easy-upgrade-pending'
@@ -131,13 +133,20 @@ esac
     def script(self, name, content):
         self.put(name, '#!/bin/sh\nset -eu\n' + content + '\n').chmod(0o755)
 
+    def maintenance_script(self, name, source_path):
+        source = (ROOT / source_path).read_text(encoding='utf-8')
+        source = re.sub(r'(?<![A-Za-z\d])/(?:etc|var|usr|tmp|root|sbin)/',
+                        lambda m: self.root.as_posix() + m[0], source)
+        source = source.replace('/bin/sh', SHELL.replace('\\', '/'))
+        self.put('bundle/' + name, source)
+
     @staticmethod
     def manifest(folder):
         rows = [f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in sorted(folder.iterdir())]
         (folder / 'SHA256SUMS').write_bytes(''.join(rows).encode('ascii'))
 
-    def invoke(self, *args, ok=True, **env):
-        run = subprocess.run([SHELL, 'install.sh', *args], cwd=self.bundle, env=dict(self.env, **env),
+    def invoke(self, *args, ok=True, command='install.sh', **env):
+        run = subprocess.run([SHELL, command, *args], cwd=self.bundle, env=dict(self.env, **env),
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=25)
         self.assertEqual(run.returncode == 0, ok, run.stdout.decode(errors='replace'))
         return run
@@ -197,6 +206,23 @@ esac
         self.assertIn(b'VPN zone fixture', firewall.read_bytes())
         self.assertFalse((self.root / 'etc/ocserv/easy-install-pending').exists())
         self.assertFalse((self.root / 'state/ocserv.running').exists())
+
+    def test_uninstall_preview_and_retry_after_a_failed_apk_removal(self):
+        self.put('state/lansyra-backend', '0.18.0-r2\n')
+        firewall = self.put('etc/config/firewall', 'admin firewall fixture\nVPN zone fixture\n')
+        record = self.root / 'etc/lansyra-uninstall'
+        key = self.root / 'etc/ocserv/server-key.pem'
+        self.invoke('--dry-run', command='uninstall.sh')
+        self.assertTrue((self.root / 'state/ocserv.running').exists())
+        self.assertFalse(record.exists())
+        self.assertIn(b'VPN zone fixture', firewall.read_bytes())
+        self.invoke('--yes', ok=False, command='uninstall.sh', FAIL_DEL='1')
+        self.assertTrue(self.config.exists() and key.exists() and (record / 'commit').exists())
+        self.assertEqual(firewall.read_bytes(), b'admin firewall fixture\n')
+        self.invoke('--yes', command='uninstall.sh')
+        self.assertFalse(record.exists() or self.config.exists() or key.exists())
+        self.assertTrue(list((self.root / 'root').glob('*/ocserv/server-key.pem')))
+        self.invoke('--yes', command='uninstall.sh')
 
 
 if __name__ == '__main__':
