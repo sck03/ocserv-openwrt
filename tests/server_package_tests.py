@@ -106,7 +106,8 @@ class ServerPackageTests(unittest.TestCase):
     def native_candidate(self):
         name = "lansyra-native-check"
         self.write(f"bin/packages/aarch64/fixture/{name}-0.18.0-r1.apk", b"synthetic native APK")
-        path = Path(f"build_dir/target-fixture/{name}-0.18.0/.pkgdir/{name}/usr/libexec/{name}")
+        self.write(f"build_dir/target-fixture/{name}-0.18.0/.pkgdir/{name}/usr/libexec/{name}", self.binary.read_bytes() + b"unstripped")
+        path = Path(f"native-apk-fixture/usr/libexec/{name}")
         self.write(path, self.binary.read_bytes())
         (self.root / "LICENSE").write_text("fixture license\n", encoding="ascii")
         binary = self.sdk / path
@@ -115,10 +116,20 @@ class ServerPackageTests(unittest.TestCase):
 
     def native_bundle(self, binary, *libraries):
         original_stat = Path.stat
+        extracted = None
+
+        def apk_extract(argv, **kwargs):
+            nonlocal extracted
+            self.assertEqual(argv[:4], [str(self.sdk / "staging_dir/host/bin/apk"), "extract", "--allow-untrusted", "--destination"])
+            self.assertEqual(Path(argv[5]).name, "lansyra-native-check-0.18.0-r1.apk")
+            self.assertTrue(kwargs["check"])
+            root = Path(argv[4])
+            shutil.copytree(binary.parents[2], root, dirs_exist_ok=True)
+            extracted = root / "usr/libexec/lansyra-native-check"
 
         def sdk_stat(path, *args, **kwargs):
             result = original_stat(path, *args, **kwargs)
-            if os.name == "nt" and path == binary:
+            if os.name == "nt" and path == extracted:
                 values = list(result)
                 values[0] |= 0o111
                 return os.stat_result(values)
@@ -126,8 +137,10 @@ class ServerPackageTests(unittest.TestCase):
 
         dynamic = "\n".join(f"(NEEDED) Shared library: [lib{library}.so.1]" for library in libraries)
         with patch.object(package, "ROOT", self.root), patch.object(sys, "argv", ["package-server", str(self.sdk), "--native-check"]), \
-                patch.object(package.subprocess, "check_output", return_value=dynamic), patch.object(Path, "stat", sdk_stat):
+                patch.object(package.subprocess, "run", side_effect=apk_extract), \
+                patch.object(package.subprocess, "check_output", return_value=dynamic) as readelf, patch.object(Path, "stat", sdk_stat):
             package.main()
+            self.assertEqual(Path(readelf.call_args.args[0][2]), extracted)
         return self.root / "dist/native-check/aarch64_generic"
 
     def test_native_check_is_an_independent_read_only_artifact(self):
@@ -137,6 +150,7 @@ class ServerPackageTests(unittest.TestCase):
         info = json.loads((output / "BUILDINFO.json").read_text(encoding="utf-8"))
         self.assertEqual(info["mode"], "read-only-native-check")
         self.assertEqual(info["binary_bytes"], binary.stat().st_size)
+        self.assertEqual(info["binary_sha256"], package.sha256(binary))
         for line in (output / "SHA256SUMS").read_text().splitlines():
             digest, name = line.split("  ", 1)
             self.assertEqual(digest, package.sha256(output / name))

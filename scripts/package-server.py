@@ -25,6 +25,29 @@ def audit_elf(path, target):
         raise RuntimeError(f"{path.name} ELF does not match {target['architecture']}")
 
 
+def audit_native_payload(sdk, package, target):
+    relative = Path("usr/libexec/lansyra-native-check")
+    # OpenWrt strips the staged .pkgdir tree when creating the APK. Audit the
+    # actual payload with the SDK's host tool, never install or run the package.
+    with tempfile.TemporaryDirectory(prefix="lansyra-audit-apk-") as directory:
+        root = Path(directory)
+        subprocess.run([str(sdk / "staging_dir/host/bin/apk"), "extract", "--allow-untrusted",
+                        "--destination", str(root), str(package)], check=True, timeout=30)
+        payload = {path.relative_to(root) for path in root.rglob("*")}
+        parents = {Path("usr"), relative.parent}
+        binary = root / relative
+        if (payload != (parents | {relative}) or any((root / parent).is_symlink() for parent in parents) or
+                binary.is_symlink() or not binary.is_file() or not binary.stat().st_mode & 0o111):
+            raise RuntimeError("The native check APK must contain only its executable")
+        audit_elf(binary, target)
+        dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True, timeout=30)
+        if not all(re.search(rf"\(NEEDED\).*\[lib{lib}\.so(?:\.[^\]]+)?\]", dynamic) for lib in ("uci", "gnutls", "json-c")):
+            raise RuntimeError("Expected shared SDK libuci, json-c and GnuTLS dependencies")
+        if re.search(r"\(NEEDED\).*\[lib(lua|luajit)", dynamic):
+            raise RuntimeError("The candidate must not load a Lua interpreter")
+        return binary.stat().st_size, sha256(binary), dynamic
+
+
 def package_native_check(sdk, entry, target):
     name = "lansyra-native-check"
     if "CONFIG_USE_APK=y" not in (sdk / ".config").read_text().splitlines():
@@ -35,20 +58,9 @@ def package_native_check(sdk, entry, target):
     release = re.search(r"(?m)^PKG_RELEASE:=(\d+)$", recipe).group(1)
     filename = f"{name}-{version}-r{release}.apk"
     packages = list((sdk / "bin/packages").rglob(filename))
-    roots = list((sdk / "build_dir").glob(f"target-*/{name}-{version}/.pkgdir/{name}"))
-    relative = Path("usr/libexec") / name
-    if len(packages) != 1 or len(roots) != 1:
-        raise RuntimeError(f"Expected exactly one candidate package and staged tree: {filename}")
-    staged = {path.relative_to(roots[0]) for path in roots[0].rglob("*")}
-    binary = roots[0] / relative
-    if staged != {Path("usr"), relative.parent, relative} or not binary.is_file() or binary.is_symlink() or not binary.stat().st_mode & 0o111:
-        raise RuntimeError("The native check APK must contain only its executable")
-    audit_elf(binary, target)
-    dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True)
-    if not all(re.search(rf"\(NEEDED\).*\[lib{lib}\.so(?:\.[^\]]+)?\]", dynamic) for lib in ("uci", "gnutls", "json-c")):
-        raise RuntimeError("Expected shared SDK libuci, json-c and GnuTLS dependencies")
-    if re.search(r"\(NEEDED\).*\[lib(lua|luajit)", dynamic):
-        raise RuntimeError("The candidate must not load a Lua interpreter")
+    if len(packages) != 1:
+        raise RuntimeError(f"Expected exactly one candidate package: {filename}")
+    binary_bytes, binary_sha256, dynamic = audit_native_payload(sdk, packages[0], target)
 
     out = ROOT / "dist/native-check" / target["architecture"]
     out.mkdir(parents=True, exist_ok=True)
@@ -59,14 +71,14 @@ def package_native_check(sdk, entry, target):
     (out / "BUILDINFO.json").write_text(json.dumps({
         "mode": "read-only-native-check", "sdk": entry, "architecture": target["architecture"],
         "apk_architectures": target["apk_architectures"], "package": filename,
-        "binary_bytes": binary.stat().st_size, "commit": os.environ.get("GITHUB_SHA", "local"),
+        "binary_bytes": binary_bytes, "binary_sha256": binary_sha256, "commit": os.environ.get("GITHUB_SHA", "local"),
     }, indent=2) + "\n", encoding="utf-8")
     (out / "elf-dependencies.txt").write_text(dynamic, encoding="utf-8")
     with tarfile.open(out / "native-check-source.tar.gz", "w:gz") as archive:
         for path in source_files(ROOT, ("server/native",), (recipe_path, "server/tools/build-ocserv.sh", "LICENSE")):
             archive.add(path, arcname=path.relative_to(ROOT).as_posix())
     (out / "SHA256SUMS").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in sorted(out.iterdir())), encoding="ascii")
-    print(f"Staged read-only {filename} for {target['architecture']}; {binary.stat().st_size} bytes installed ELF.")
+    print(f"Staged read-only {filename} for {target['architecture']}; {binary_bytes} bytes installed ELF.")
 
 
 def main():
