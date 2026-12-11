@@ -19,7 +19,10 @@ cd "$sdk"
 [[ -f feeds.conf ]] || cp feeds.conf.default feeds.conf
 if [[ "$mode" == --native-check-only ]]; then
     ./scripts/feeds update base packages
-    ./scripts/feeds install libgnutls
+    # The SDK's base feed is indexed, not installed. Dependency names in the
+    # out-of-tree recipe cannot select packages until their recipes are linked.
+    native_dependencies=(libjson-c libuci libubus libubox libblobmsg-json libgnutls)
+    ./scripts/feeds install "${native_dependencies[@]}" libcrypt-compat
     native="$feed/../native"
     destination=package/ocserv-easy/lansyra-native-check
     mkdir -p "$destination/src"
@@ -31,6 +34,15 @@ if [[ "$mode" == --native-check-only ]]; then
     make defconfig
     grep -q '^CONFIG_USE_APK=y$' .config
     grep -Eq '^CONFIG_PACKAGE_lansyra-native-check=(y|m)$' .config
+    if grep -q '^CONFIG_USE_GLIBC=y$' .config; then
+        native_dependencies+=(libcrypt-compat)
+    fi
+    for dependency in "${native_dependencies[@]}"; do
+        grep -Eq "^CONFIG_PACKAGE_${dependency}=(y|m)$" .config || {
+            printf 'Missing OpenWrt SDK dependency: %s\n' "$dependency" >&2
+            exit 1
+        }
+    done
     python3 "$feed/../../scripts/validate_sdk.py" "$sdk"
     make -j"$build_jobs" package/ocserv-easy/lansyra-native-check/compile V=s
     find bin -type f -name 'lansyra-native-check-*.apk' -print
