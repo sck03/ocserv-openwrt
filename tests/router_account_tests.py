@@ -5,6 +5,7 @@ settings, removes test accounts/devices/rules, and leaves the selected proxy on.
 Never uploads firmware or modifies proxy nodes/subscriptions.
 """
 import argparse
+import configparser
 import ipaddress
 import json
 import os
@@ -15,16 +16,17 @@ import sys
 import time
 
 import paramiko
+from router_api_tests import API_VERSION, RouterAPI
 
 
 class Router:
-    def __init__(self, host, password):
+    def __init__(self, host, password, known_hosts):
         self.ssh = paramiko.SSHClient()
         self.ssh.load_system_host_keys()
-        self.ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        self.ssh.load_host_keys(str(known_hosts))
         self.ssh.connect(host, username='root', password=password, timeout=15,
                          look_for_keys=False, allow_agent=False)
-        self.admin = self.ssh.get_transport().sock.getsockname()[0]
+        self.api = RouterAPI('http://' + host, 'root', password)
 
     def run(self, text, data=None, timeout=35, check=True):
         i, o, e = self.ssh.exec_command(text, timeout=timeout)
@@ -38,30 +40,10 @@ class Router:
             raise RuntimeError(f'Remote command {text[:200]!r} exited {code}: {(output + error)[-1800:]}')
         return code, output
 
-    def lua(self, source, data=None, timeout=150):
-        # Program and request use different channels: passwords never enter argv.
-        source = 'local ok,err=pcall(function()\n' + source + '\nend);if not ok then print(require("luci.jsonc").stringify({error=type(err)=="table" and err.code or "lua_error"})) end'
-        command = 'lua -e ' + shlex.quote(source)
-        _, out = self.run(command, json.dumps(data) if data is not None else None, timeout)
-        result = json.loads(out)
-        if result.get('error'):
-            raise RuntimeError(result['error'])
-        return result
-
-    def backend(self, request=None, operation='data'):
-        return self.lua('''local j=require "luci.jsonc";local b=require "luci.model.ocserv_easy.backend"
-local ok,res=pcall(function()
- OPERATION
-end)
-if not ok then res={error=type(res)=="table" and res.code or "internal_error"} end
-print(j.stringify(res))'''.replace('OPERATION',
-            'local r=j.parse(io.read("*a"));r.revision=b.data().revision;return b.action(r,' + json.dumps(self.admin) + ')' if request else
-            'return b.' + operation + '(' + (json.dumps(self.admin) if operation == 'data' else '') + ')'), request)
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--host', required=True)
+    ap.add_argument('--known-hosts', type=Path, required=True)
     ap.add_argument('--proxy', choices=('openclash', 'nikki', 'momo', 'gateway'), required=True)
     ap.add_argument('--home-network', required=True)
     ap.add_argument('--gateway', required=True)
@@ -76,17 +58,20 @@ def main():
     password = sys.stdin.readline().rstrip('\r\n') if args.password_stdin else os.environ.get('LANSYRA_ROUTER_PASSWORD')
     if not args.exercise or not password:
         ap.error('--exercise and router credentials are required')
-    r = Router(args.host, password)
-    baseline = r.backend()
+    r = Router(args.host, password, args.known_hosts)
+    api = r.api
+    baseline = api.data()
+    if baseline['api_version'] != API_VERSION or baseline['recovery_pending']:
+        raise RuntimeError('Use the installed production C backend with no pending recovery')
     if baseline['running'] or baseline['settings'].get('account_policy') == '1' or baseline['guard']['phase'] != 'disabled':
         raise RuntimeError('Begin with VPN stopped, account policy off, physical LAN isolation off')
     if args.proxy == 'gateway':
         if not args.proxy_gateway or not args.proxy_dns or args.guard:
             ap.error('Gateway mode requires --proxy-gateway/--proxy-dns and does not support --guard')
-        engine = {'name': 'gateway'}
+        engine = {'proxy': 'gateway', 'running': True}
     else:
-        engine = r.lua('local p=require "luci.model.ocserv_easy.proxy";local c=require("uci").cursor();print(require("luci.jsonc").stringify({name=p.detect(c)}))')
-    if engine['name'] != args.proxy:
+        engine = api.api('proxy-status')
+    if engine['proxy'] != args.proxy or not engine['running']:
         raise RuntimeError('Requested proxy must be the sole enabled and running service')
     token = secrets.token_hex(3)
     work = '/tmp/lansyra-account-' + token
@@ -98,17 +83,7 @@ def main():
         checks.append(label)
         print('PASS ' + label, flush=True)
 
-    def action(**request):
-        # The guard worker can briefly own the configuration lease after a
-        # firewall reload. Only this explicit pre-mutation rejection is safe
-        # to retry; network/SSH timeouts must never replay a write.
-        for attempt in range(50):
-            try:
-                return r.backend(request)
-            except RuntimeError as error:
-                if str(error) != 'busy' or attempt == 49:
-                    raise
-                time.sleep(.1)
+    action = api.action
 
     def stop_client(client):
         pid = client['base'] + '.pid'
@@ -161,7 +136,7 @@ def main():
 
     def guard_phase(wanted):
         for _ in range(90):
-            state = r.backend()['guard']
+            state = api.data()['guard']
             if state['phase'] in wanted:
                 return state
             if state['phase'] == 'recovery_failed':
@@ -170,10 +145,13 @@ def main():
         raise RuntimeError('Physical LAN isolation did not reach ' + ','.join(wanted))
 
     def proxy_ready():
-        if args.proxy == 'gateway': return
+        if args.proxy == 'gateway':
+            return
+        chain = 'openclash_dns_redirect' if args.proxy == 'openclash' else 'lan_dns_hijack'
         for _ in range(90):
-            value = r.lua('print(require("luci.jsonc").stringify({ready=require("luci.model.ocserv_easy.proxy").ready(' + json.dumps(args.proxy) + ',true)}))')
-            if value.get('ready'):
+            value = api.api('proxy-status')
+            listeners = value.get('targets', {}).get(chain, {}).get('ports', [])
+            if value.get('running') and any(port.get('udp') for port in listeners):
                 return
             time.sleep(.5)
         raise RuntimeError('Proxy rules/listeners did not recover after firewall reload')
@@ -194,10 +172,14 @@ def main():
         action(action='settings', settings=settings, allow_restart=True)
         passed('account policy committed with generic gateway routes' if args.proxy == 'gateway' else 'account policy committed with real proxy ACL, ingress and DNS listeners')
         action(action='service', command='start')
-        pin = r.lua('local b=require "luci.model.ocserv_easy.backend";local p=b.export("pin",' + json.dumps('https://' + args.host + ':' + settings['port']) + ',"windows");print(require("luci.jsonc").stringify({pin=p:match("ServerPin=([^%s]+)")}))')['pin']
+        status, content = api.download('pin', 'https://' + args.host + ':' + settings['port'])
+        assert status == 200
+        profile = configparser.ConfigParser(interpolation=None)
+        profile.read_string(content.decode())
+        pin = profile['VPN']['ServerPin']
         tcp_ports = [9]
         if args.proxy != 'gateway':
-            diag = r.lua('print(require("luci.jsonc").stringify(require("luci.model.ocserv_easy.proxy").diagnostics(require("uci").cursor(),' + json.dumps(args.proxy) + ')))')
+            diag = api.api('proxy-status')
             tcp_ports = [p['port'] for p in diag['targets'].get('lan_redirect', {}).get('ports', [])]
             if args.proxy == 'openclash':
                 tcp_ports = [int(r.run('uci -q get openclash.config.proxy_port')[1].strip())]
@@ -225,7 +207,7 @@ chain observe_dns {{ type filter hook prerouting priority -89; policy accept;
                     transport='192.0.2.' + str(index * 4 + 241))
                 clients[mode] = client
                 action(action='save_user', name=client['user'], group='*', password=client['password'], enabled=True, access=mode)
-                row = next(u for u in r.backend()['users'] if u['name'] == client['user'])
+                row = next(u for u in api.data()['users'] if u['name'] == client['user'])
                 users.append(client['user']); client['id'] = row['id']
                 script = '''#!/bin/sh
 set -eu
@@ -303,7 +285,7 @@ case "$reason" in connect|reconnect)
         c = clients['proxy']
         action(action='save_user', id=c['id'], name=c['user'], group='*', password='', enabled=True, access='direct')
         for _ in range(20):
-            online = r.backend(operation='status')['online'] or []
+            online = api.api('online')['online'] or []
             if not any(u['name'] == c['user'] for u in online):
                 break
             time.sleep(.2)
@@ -324,14 +306,14 @@ case "$reason" in connect|reconnect)
         for c in clients.values():
             stop_client(c)
         try:
-            if r.backend()['guard']['phase'] != 'disabled':
+            if api.data()['guard']['phase'] != 'disabled':
                 action(action='guard', command='disable')
                 guard_phase({'disabled'})
             if changed:
                 action(action='service', command='stop', allow_restart=True)
             for name in users:
                 # UCI anonymous section IDs change when an earlier row is deleted.
-                row = next((u for u in r.backend()['users'] if u['name'] == name), None)
+                row = next((u for u in api.data()['users'] if u['name'] == name), None)
                 if row:
                     action(action='delete_user', id=row['id'])
             if changed:

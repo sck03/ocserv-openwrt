@@ -59,6 +59,7 @@ jobs:
           python tests/server_certificate_tests.py
           python tests/server_maintenance_tests.py
           python tests/server_install_tests.py
+          python tests/server_native_install_tests.py
           python tests/server_uninstall_tests.py
           python tests/server_package_tests.py
       - name: Native policies and JavaScript syntax

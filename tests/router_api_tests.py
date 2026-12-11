@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+API_VERSION = 10
 
 class APIError(RuntimeError):
     pass
@@ -56,7 +57,7 @@ class RouterAPI:
         background = payload['action'] in ('settings', 'initcerts', 'service')
         operation = dict(background=True, operation_id=secrets.token_hex(16)) if background else {}
         for attempt in range(50):
-            request = dict(api_version=9, revision=self.data()['revision'], **payload, **operation)
+            request = dict(api_version=API_VERSION, revision=self.data()['revision'], **payload, **operation)
             try:
                 result = self.api('action', request)
             except APIError as error:
@@ -134,22 +135,29 @@ def main():
         return next(user for user in (api.data()['users'] or []) if user['name'] in owned)
 
     try:
-        assert baseline['api_version'] == 9 and baseline['supported']
+        assert api.options['apiVersion'] == baseline['api_version'] == API_VERSION and baseline['supported']
         trust = api.api('client-status')
-        assert trust['api_version'] == 9 and trust['revision'] == baseline['revision']
+        assert trust['api_version'] == API_VERSION and trust['revision'] == baseline['revision']
         assert trust['certificates_ready'] and not baseline['installation_pending']
         passed('installed versions, certificate readiness and API contract')
+        anonymous = urllib.request.build_opener()
+        try:
+            with anonymous.open(api.url + api.options['base'] + '/data', timeout=15) as response:
+                assert response.headers.get_content_type() != 'application/json', 'Unauthenticated access reached the C API'
+        except urllib.error.HTTPError as error:
+            assert error.code in (401, 403, 404), error.code
+        passed('anonymous requests cannot read the management API')
         reject('interface_mismatch', lambda: api.api('action', {'api_version': 1, 'action': 'service'}))
         reject('stale_revision', lambda: api.api('action', {
-            'api_version': 9, 'action': 'service', 'command': 'start', 'revision': 'stale'}))
+            'api_version': API_VERSION, 'action': 'service', 'command': 'start', 'revision': 'stale'}))
         status, _ = api.request(api.options['base'] + '/action', {
-            'token': 'invalid', 'payload': json.dumps({'api_version': 9, 'action': 'service'})})
+            'token': 'invalid', 'payload': json.dumps({'api_version': API_VERSION, 'action': 'service'})})
         assert status == 403, status
         passed('API version, stale revision and CSRF rejection')
 
         plan = api.action(action='settings_plan', settings=settings)
         assert plan['effect'] == 'settings_plan' and plan['impact_token']
-        payload = dict(api_version=9, revision=api.data()['revision'], action='service',
+        payload = dict(api_version=API_VERSION, revision=api.data()['revision'], action='service',
                        command='enable' if baseline['autostart'] else 'disable',
                        background=True, operation_id=secrets.token_hex(16))
         receipt = api.api('action', payload)
@@ -194,7 +202,7 @@ def main():
         invalid = dict(settings, port='0')
         reject('invalid_port', lambda: api.settings(invalid))
         reject('bad_request', lambda: api.api('action', {
-            'api_version': 9, 'action': 'settings', 'revision': api.data()['revision'],
+            'api_version': API_VERSION, 'action': 'settings', 'revision': api.data()['revision'],
             'settings': dict(settings, dns=['1.1.1.1', None])}))
         passed('unchanged settings avoid writes; invalid port and JSON null are rejected')
         changed = dict(settings, port='4444' if settings['port'] != '4444' else '4445',
@@ -216,7 +224,8 @@ def main():
         api.settings(budget)
         actual = api.data()
         assert actual['settings']['max_clients'] == '64'
-        assert actual['bandwidth'] == plan['bandwidth']
+        assert 'bandwidth' not in actual  # Kept off the baseline read path.
+        assert api.action(action='settings_plan', settings=budget)['bandwidth'] == plan['bandwidth']
         assert api.settings(budget)['effect'] == 'unchanged'
         api.settings(settings)
         passed('64 connections and fixed bandwidth budgets apply without reloading firewall or proxy')

@@ -1,13 +1,20 @@
 # OpenWrt 实机验收
 
-适用于本项目 OpenWrt 25.12 / APK 服务端。使用尚未部署的测试路由器和局域网 SSH，先备份配置。测试会添加临时账号、重启 VPN 和修改服务设置；不能在有正式用户连接时执行。密码通过 `LANSYRA_ROUTER_PASSWORD` 环境变量传入，不写入测试源码或报告。
+适用于 OpenWrt 25.12 / APK 的 C 后端。使用独占维护窗口、已核对 SSH 主机密钥和 LAN 下的管理电脑。测试会添加临时账号、重启 VPN 和修改设置；不得在有正式 VPN 会话时执行。密码通过 `LANSYRA_ROUTER_PASSWORD` 传入，不写入源码或报告。
+
+## 安装与回退验收
+
+1. 核对 Actions 构件 SHA-256、内层 ZIP、全部包内校验值和 `BUILDINFO.json` 的提交、SDK、架构及 API。必须是含三个 APK 的生产套装，且最终 APK 解包审计已通过。
+2. 备份并独立核验 UCI、账号、证书、代理选项、APK 状态与启停状态。确认 TUN、依赖 ABI、无未提交 UCI、无待恢复事务、零在线连接；预演新 APK 与匹配原版本的离线回退。遇到计划更换内核模块时停止。
+3. 用 `sh install.sh --stage-upgrade /path/to/previous` 安装，检查 APK 版本、已安装文件清单中没有项目 Lua、`lansyra-backend --version`、真实 procd 实例、`occtl` 和只读 LuCI API。首次安装则使用 `sh install.sh`。暂存期间不要修改设置。
+4. 在升级验收中执行 `sh install.sh --recover`，验证确实安装回旧 APK、配置和证书未变、原服务运行与启用状态恢复。再安装候选并用 `--commit-upgrade` 提交，运行后续业务验收。卸载/首次安装验收应用专用设备或可独立恢复的环境，不删除要保留的账号或证书。
 
 ## 测试入口
 
 按账号代理权限使用 `tests/router_account_tests.py`。先安装当前服务端代码，停止 VPN、关闭账号策略与物理 LAN 隔离，仅运行待测的 OpenClash/Nikki/Momo 中一款。测试需要路由器上的 `openconnect`、`ip-full`、`nftables-json`、`curl`、`nslookup` 与网络命名空间支持。
 
 ```sh
-python tests/router_account_tests.py --host 192.168.19.253 --proxy nikki \
+python tests/router_account_tests.py --host 192.168.19.253 --known-hosts /path/to/known_hosts --proxy nikki \
   --home-network 192.168.18.0/23 --gateway 192.168.18.18 --dns 192.168.18.18 \
   --exercise --output test-results/nikki-accounts.json
 ```
@@ -16,20 +23,19 @@ python tests/router_account_tests.py --host 192.168.19.253 --proxy nikki \
 
 测试传输网段使用 `192.0.2.240/29`，避免与 OpenClash 默认 Fake-IP 范围冲突。报告不含 SSH/VPN 密码、订阅、节点或私钥。测试证明路由器上的实际加密与代理转发，不代表外网端口映射、手机 Wi-Fi 同网段、长期性能或跨运营商连接已通过。
 
-1. `tests/router_runtime_tests.lua` 在路由器本机运行：真实 UCI 渲染、ocserv 配置校验、nixio 进程退出/超时、原子文件与目录同步。只读现有配置，临时文件在执行后移除。
-2. `tests/router_api_tests.py` 在管理电脑运行：真实 LuCI 登录、接口版本、CSRF、修订冲突、账号操作、服务控制、设置预检/回滚、五个平台配置导出和状态耗时。使用随机测试账号，结束时删除自己的账号并恢复原设置、导出选项及启停状态。
-3. `tests/router_vpn_tests.py` 在管理电脑运行：通过 SSH 在路由器建立独立客户端网络命名空间，使用真正的 OpenConnect 客户端验证 TLS、DTLS、网关 ICMP、DNS、HTTPS、账号撤销与按连接断开。需要路由器已有 `openconnect`、完整 iproute2、nftables、curl 和 nslookup；管理电脑需要 `paramiko`。只给临时 veth 增加一条入站规则，不改管理电脑的路由。
-4. `tests/router_guard_tests.py` 使用已配置且运行的代理，验证开启/确认、普通 LAN 代理与 DNS 拦截、管理访问、网络设置锁定、隔离中的真实 VPN 流量及关闭恢复。`--unconfirmed-recovery` 额外等待实际确认期限，验证无人确认后的自动恢复；测试期间不要在另一个管理页确认该操作。
+1. `tests/router_api_tests.py`：真实 LuCI 登录、匿名访问拒绝、API 10、CSRF、修订冲突、账号与服务、设置预检和五个平台配置导出。另用浏览器确认标签、按钮、窄屏布局和脚本错误。
+2. `tests/router_vpn_tests.py`：通过 SSH 建立独立客户端网络命名空间，用 OpenConnect 验证 TLS、DTLS、网关 ICMP、DNS、HTTPS、在线撤权和按连接断开。需要路由器已有 `openconnect`、完整 iproute2、nftables、curl 和 nslookup；管理电脑需要 `paramiko`。
+3. `tests/router_guard_tests.py`：使用已配置且运行的代理，验证确认、普通 LAN 代理与 DNS 拦截、管理访问、设置锁定、真实 VPN 流量和关闭恢复。`--unconfirmed-recovery` 额外等待真实时限，其间不要从其他页面确认。
 
 接口和流量测试必须显式添加 `--exercise`。API 测试的 `--server` 可指定证书覆盖的导出地址；默认使用已保存的公开入口，未配置时才使用管理地址。管理 IP 同时作为 VPN DNS 时不能作为隧道入口，CA 导出还要求证书匹配该名称。导出检查不会连接这个地址；不要为了测试更换现有证书或放松校验。MPTCP 开关会临时切换并恢复，分流检查临时关闭账号策略后恢复：
 
 ```sh
 python tests/router_api_tests.py --url http://192.168.1.1 --exercise
-python tests/router_vpn_tests.py --host 192.168.1.1 --exercise
-python tests/router_guard_tests.py --url http://192.168.1.1 --exercise --unconfirmed-recovery
+python tests/router_vpn_tests.py --host 192.168.1.1 --known-hosts /path/to/known_hosts --exercise
+python tests/router_guard_tests.py --url http://192.168.1.1 --known-hosts /path/to/known_hosts --exercise --unconfirmed-recovery
 ```
 
-将 `router_runtime_tests.lua` 上传到路由器临时目录，再执行 `lua /tmp/router_runtime_tests.lua`。确认后删除上传的脚本。流量测试使用 `198.18.253.0/30` 作为隔离的传输网段，发现该路由已存在时拒绝运行；使用当前 VPN 地址池和 DNS，不假定公共 DNS 一定可达。测试结束清理客户端、账号、veth、命名空间、临时防火墙规则及 DNS 文件。若连接或清理失败，报告保留错误；检查现场后重试，不把失败当作通过。
+单客户端流量测试使用 `192.0.2.240/30`，不能与双账号或其他使用同一测试地址段的作业并行。结束时核对客户端、账号、veth、命名空间、临时规则和 DNS 文件已清理；有清理失败不算通过。
 
 ## 结果与边界
 
@@ -39,7 +45,7 @@ python tests/router_guard_tests.py --url http://192.168.1.1 --exercise --unconfi
 
 Python 报告默认写入 `test-results/router-api.json` 和 `test-results/router-vpn.json`，不保存登录密码、Cookie 或 VPN 凭据。正式记录前保存精简报告，再清理临时输出。安装/卸载还应单独确认 APK 状态、恢复目录消失、账号证书清理及重复运行结果；APK 的 `--simulate` 输出不能代替实际卸载。
 
-原生实机检查不能被提供额外方法的 UCI 替身或自动搜索 PATH 的执行器替身代替。Linux 安装/卸载回归分别在 `server_install_tests.py`、`server_uninstall_tests.py`；其执行器替身遵守 execv 路径约束。配置渲染回归的原生游标不提供 LuCI 的 `get_first`。
+C 主机回归由 `scripts/test-native-server.sh` 运行；`server_native_install_tests.py` 在隔离目录用 APK 和 procd 夹具验证首次安装、升级提交、回退和外部编辑门禁。旧版 `server_install_tests.py`、`server_uninstall_tests.py` 仅作 Lua 对照。上述均不能代替实机。
 
 网络命名空间测试验证真实的加密、认证、隧道和转发路径，但客户端仍在同一台路由器中，不能替代 Windows/手机、外网接入、长期重连或吞吐压力验收。未配置 OpenClash/Nikki/Momo 时，实机只验证隔离预检拒绝和无副作用；需要现有可用节点才能执行真实代理流量和隔离验收。`router_vpn_tests.py --guard-enabled` 可以单独检查已确认开启的隔离状态。
 
@@ -80,8 +86,4 @@ python tests/router_resource_tests.py --host 192.168.19.254 --known-hosts /path/
 
 2026-12-08 的 128 客户端记录中，下载阶段整机 CPU 为 63.36–79.16%，其中 ocserv 服务端占整机 31.15–43.00%，测试客户端占 21.63–27.48%；128 路空闲时服务端占整机仅 0.23%。同机 CPU 数值不能直接用作独立外部客户端的服务端容量结论。必须同时报告吞吐、连接数、协议、包长、CPU 核数、服务端/客户端/内核占用和是否启用代理。
 
-ocserv 数据面与加密库已是原生实现，Lua 管理层不负责逐包加解密。C 或 Rust 重写管理代码不能直接降低加密、内核转发和代理软件的开销。当前优先保留 UDP/DTLS 能力、默认关闭压缩，并减少管理读取的模块初始化、外部命令与重复序列化。账号权限依赖的防火墙与流量加速限制不能为跑分而绕开。
-
-管理读取比较应在同一设备、相同配置和无既有会话时进行：每次启动独立 Lua 进程，用 `os.clock()` 测量 `require` 的 CPU 时间，以 `collectgarbage("collect")` 后的 `collectgarbage("count")` 统计 Lua 堆，枚举 `package.loaded` 统计加载模块；多次采样取中位数。另用同一 LuCI 会话测量 `status/online/data` 往返耗时；它包含网络与 CGI 开销，不能等同于 CPU 时间。安装前后结果与设备版本一起保存，不能用单次冷请求声称提升比例。
-
-后续若采样证明管理轮询或批量会话操作占主要 CPU，才考虑以独立 C/Rust 组件集中采样，通过有界 IPC 返回投影；需要保留授权、缓存失效和事务一致性。若热点在 ocserv/GnuTLS、TLS 回退、softirq 或代理链，应分别优化原生热点、传输配置和转发路径，不先重写整套服务端。最终吞吐与长期容量仍应使用独立客户端主机验证。
+数据面与管理面分开测量。迁移管理层到 C 不直接降低加解密、内核转发或代理开销。用同一设备和配置多次测量 `status`、`online`、`data` 往返中位数、响应大小和设备 `/proc` 采样；往返耗时包含 CGI 与网络，不等于 C 进程 CPU。最终吞吐与长期容量应使用独立客户端主机验证，不为跑分绕开授权或防火墙。

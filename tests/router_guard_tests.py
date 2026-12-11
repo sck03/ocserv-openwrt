@@ -11,13 +11,14 @@ import sys
 import time
 import urllib.parse
 
-from router_api_tests import APIError, RouterAPI
+from router_api_tests import API_VERSION, APIError, RouterAPI
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--url', required=True)
     parser.add_argument('--username', default='root')
+    parser.add_argument('--known-hosts', type=Path)
     parser.add_argument('--exercise', action='store_true')
     parser.add_argument('--unconfirmed-recovery', action='store_true', help='Also wait for the real confirmation deadline and automatic rollback')
     parser.add_argument('--output', type=Path, default=Path('test-results/router-guard.json'))
@@ -28,6 +29,7 @@ def main():
     host = urllib.parse.urlsplit(args.url).hostname
     api = RouterAPI(args.url, args.username, password)
     before = api.data()
+    assert before['api_version'] == API_VERSION
     before['guard'] = api.api('guard-status')
     if not before['guard']['available'] or before['guard']['phase'] != 'disabled' or not before['running']:
         raise RuntimeError('A running VPN and configured proxy must pass the isolation preflight')
@@ -73,7 +75,8 @@ def main():
         raise TimeoutError('Isolation did not reach ' + ','.join(phases))
 
     proxy = api.api('proxy-status')
-    redirect = proxy['targets']['lan_redirect']['ports'][0]['port']
+    chain = 'openclash' if proxy['proxy'] == 'openclash' else 'lan_redirect'
+    redirect = next(row['port'] for row in proxy['targets'][chain]['ports'] if row.get('tcp'))
     baseline_tcp, baseline_dns = tcp(redirect), dns()
     assert baseline_tcp and baseline_dns, 'The direct LAN proxy/DNS baseline must be reachable'
     try:
@@ -94,9 +97,10 @@ def main():
             raise AssertionError('Network settings were writable during isolation')
         passed('network settings are locked while isolation is active')
         traffic = args.output.with_name(args.output.stem + '-vpn.json')
+        ssh_options = ['--known-hosts', str(args.known_hosts)] if args.known_hosts else []
         subprocess.run([sys.executable, '-X', 'utf8', '-u', str(Path(__file__).with_name('router_vpn_tests.py')),
                         '--host', host, '--username', args.username, '--exercise', '--guard-enabled',
-                        '--output', str(traffic)], check=True, timeout=180)
+                        '--output', str(traffic), *ssh_options], check=True, timeout=180)
         passed('real VPN traffic and account/session revocation work during isolation')
         api.action(action='guard', command='disable')
         after = wait({'disabled'})

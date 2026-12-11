@@ -17,7 +17,7 @@ Actions 使用官方 checkout、cache、setup-node、setup-python、upload-artif
 
 macOS / Linux 桌面工作流的 `platform` 可选 `all`（默认）、`linux` 或 `macos`。Linux 修改可只执行双架构编译、认证 IPC 回归与四组安装启动验证，减少无关平台的构建资源消耗。
 
-服务端同样提供 `release_version` 和 `publish_release`。发布默认关闭，且必须在 main、服务端原生迁移与实机验收完成后才启用。`build_jobs=auto` 通过 nproc 使用可用 CPU，GNU Make 和 SDK 的 Ninja 共用额度。`sdk_version` 默认 `auto`，在参数检查阶段解析为 25.12 系列最新稳定补丁版，后续全部架构使用同一版本。SDK 放在 Git 仓库之外，默认构建 ocserv 和独立中文管理页两个 APK。迁移期间可选择 `native_check_only=true`，只构建[原生只读诊断 APK](../server/native/README.md#openwrt-只读诊断包)，与生产套装和发布任务隔离。详见 [上游更新](UPSTREAM-UPDATES.md)。
+服务端提供 `release_version` 与 `publish_release`。发布默认关闭，仅 main 和实机验收门禁通过后才可启用。`build_jobs=auto` 使用可用 CPU。`sdk_version=auto` 在参数阶段解析 25.12 系列稳定补丁版，全部目标统一使用解析值。生产 SDK 构建 `ocserv`、`lansyra-backend` 和 `luci-app-ocserv-easy`；`arm64_acceptance_only=true` 只构建 ARM64 生产候选。另可用 `native_check_only=true` 构建独立[只读诊断 APK](../server/native/README.md#openwrt-只读诊断包)，不能安装验收或发布。
 
 服务端的 `ocserv_version` 默认 `1.6.1`。Windows 客户端的 `openconnect_version` 默认 `9.21`。切换正式版本时，两者均使用固定官方主密钥验证归档的分离签名，再计算 SHA-256；默认版本复用仓库已验证的锁定值。验证任务只解析一次，编译和对应源码任务使用同一摘要，下载时仍验证摘要。ocserv 使用 `.sig`，OpenConnect 使用 `.asc`，无需依赖不存在的 `.sha256sum`。
 
@@ -173,7 +173,7 @@ python3 scripts/package-server.py /tmp/sdk-25.12
 
 `python tests/linux_source_tests.py` 检查实际 Linux 源码 ZIP 是否包含全部 CMake 源文件和测试输入，避免源码包遗漏新增模块。
 
-管理 API v9 的自动回归同时运行 Windows 随包 JScript 校验、Linux 实际连接控制器的取消/激活测试，以及 Apple 诊断过滤和超时测试。Android 构建复制并执行 `StorageObservationTest`，与配置/路由/证书测试共用项目锁定的 Kotlin 和 Coroutines 依赖。缺少 Android SDK 时只能验证源码生成，不能把 Gradle 配置成功计为 APK 编译通过。
+自动回归同时运行 C 后端 API 10、Windows 随包 JScript、Linux 连接控制器和 Apple 诊断回归。Android 构建复制并执行 `StorageObservationTest`，与配置/路由/证书测试共用项目锁定的 Kotlin 和 Coroutines 依赖。缺少 Android SDK 时不能把 Gradle 配置成功计为 APK 编译通过。
 
 ## 轻量 Android 策略回归
 

@@ -1,42 +1,26 @@
-# 服务端一键卸载与重装
+# 服务端卸载与重装
 
-适用于本项目 OpenWrt 25.12 / APK 服务端。通过**局域网 SSH** 以 root 执行；卸载会断开所有 VPN 连接，删除账号、配置和 `/etc/ocserv` 内的证书。管理页 **系统维护** 提供步骤说明和命令复制，实际卸载在 SSH 终端执行。
+适用于 OpenWrt 25.12 APK 上的 Lansyra **C 后端**。通过**局域网 SSH** 以 root 执行；卸载会断开所有 VPN 连接，并删除 `/etc/ocserv` 下的账号材料与证书，以及 `/etc/config/ocserv` 中的账号和设置。管理页的**系统维护**只提供说明和复制命令，不会从网页发起卸载。
 
 ```sh
+lansyra-uninstall --dry-run
 lansyra-uninstall --yes
 ```
 
-不加参数时输入 `UNINSTALL` 确认；`--dry-run` 只预览软件包计划，不恢复事务、停止服务或删除配置。无需更新软件源，也不依赖系统 `timeout`。服务命令复用项目的 Lua/nixio 执行器，包含时限、输出预算及超时后的子进程组清理。
+不带参数时须输入 `UNINSTALL`。`--dry-run` 只预演 APK 计划，不停服或修改配置。若仍在运行旧 Lua 版，请用**对应旧版套装**先处理恢复和卸载；不要用 C 套装接管旧恢复记录。原地迁移并保留账号/证书时，不要卸载，走[原地升级](OPENWRT.md#原地升级提交与回退)。
 
-安装后的命令尚未更新或仍提示缺少 `timeout` 时，将**新套装完整解压**到 `/tmp/lansyra`，直接使用套装入口，无需先覆盖安装：
+## 卸载范围
 
-```sh
-cd /tmp/lansyra
-sh uninstall.sh --yes
-sh install.sh
-```
+1. 先通过当前版本关闭 VPN 专用上网并完成事务恢复。工具拒绝未提交的 UCI 修改，以及未完成的安装、升级、设置或 Guard 事务。
+2. 获取共享管理锁，在 `/root/lansyra-before-uninstall-*` 保存配置、证书和独立重试入口。重试入口包含 `uninstall.sh` 与静态 `lansyra-maintenance`；不依赖已删除的 APK、Lua/nixio 或系统 `timeout`。
+3. C 后端先生成防火墙与代理候选。只清理受管防火墙段、账号访问规则、仍属本项目的 flow offloading/代理配置和内核会话状态；保留外部修改。停止并确认 `ocserv` 和后台服务不再运行，原子替换候选并重载受影响的服务。`active with no instances` 不表示进程在运行。
+4. 删除 `ocserv`、`lansyra-backend`、`luci-app-ocserv-easy` 及已安装的原版 ocserv 页面和中文翻译包。不联网强制删除依赖；APK 仅按自身依赖关系清理。
+5. 确认 APK 已删除后再清除账号、证书、派生配置、缓存和路由授权资料；保留共享锁 inode、安装/卸载备份、代理软件及订阅、外部证书和管理员规则。自建 WAN 入口、上级端口转发或 DDNS 另行处理。
 
-`uninstall.sh` 及 `with-lock.lua`、`lease.lua`、`run.lua`、`process.lua`、`network.lua`、`firewall.lua`、`offloading.lua` 必须在同一目录；请保留整个套装，不单独复制脚本。不迁移旧数据；重新安装后重新创建账号，核实新证书指纹并分发客户端配置。
+彻底重装：确认卸载成功后解压完整新套装，执行 `sh install.sh`；重新创建账号，核对新的服务端指纹并分发连接配置。
 
-## 自动清理范围
+## 中断与重试
 
-1. 使用已安装版本的恢复入口，恢复普通配置事务并关闭 VPN 专用上网；恢复失败保留记录和软件包。
-2. 取得与管理页共用的维护锁，拒绝未提交的 UCI 修改，预演 APK 删除计划。
-3. 在 `/root/lansyra-before-uninstall-*` 保存配置、证书和完整的重试入口，备份目录权限为 700。创建 `.lansyra-uninstall-runtime` 临时 APK 依赖，使用已经安装的 Lua/nixio 和 libuci-lua，不联网下载。
-4. 恢复受管 flow offloading 原值，保留外部修改；独立副本带有恢复模块，APK 删除后仍可重试。停止并禁用 `ocserv`、`ocserv-easy-guard` 和后台操作服务 `ocserv-easy-operation`；删除受管防火墙段 `ocserv_vpn`、`ocserv_vpn_to_lan`、`ocserv_vpn_nat`、`ocserv_vpn_entry`、`ocserv_vpn_entry_udp`、`ocserv_account_policy`。按所有权记录恢复代理的账号访问控制、DNS 选项及模板，删除 Nikki/Momo 普通接入的 `lansyra_vpn` 段和精确匹配的 `Lansyra VPN ingress` 标记。重载受影响的运行中服务，并移除自有 nft 表及表 177/187 的准确路由与规则；检测到外部改动时停止并保留恢复记录。通用网关上的代理配置不受影响。
-5. 删除 `ocserv`、`luci-app-ocserv-easy` 及存在的原版页面、中文翻译包。恢复所需运行库继续保留；其余不再需要的依赖由 APK 自动清理，不使用强制或反向依赖递归删除。
-6. 确认软件包已移除后，删除 VPN 账号、证书、临时密码、按账号派生配置、会话授权记录和页面缓存，完成网络事务，再释放临时运行库依赖。共享锁 inode 保留到重启，避免等待者使用不同锁。
-
-代理软件、订阅、其他管理员规则、外部证书和所有安装/卸载备份保留。普通 VPN 接入曾启用的代理全局开关也保留，避免覆盖后续设置。自行添加的 WAN 规则、主路由转发和 DDNS 按实际用途处理。
-
-## 失败与重试
-
-网络变更在 `/etc/lansyra-uninstall` 保存前后文件，逐个原子替换。防火墙检查、重载或 APK 删除失败时恢复网络文件；已停止的 VPN 服务不会自动启用。再次执行同一命令即可重试。进程中断后先核对全部现场，发现管理员后续修改则保留现场与记录，不覆盖新配置。
-
-`卸载预演` 下的 `Purging … OK` 是 `apk del --simulate` 输出，尚未删除软件包。只有最后出现 `卸载完成。备份：…` 且脚本退出码为 0，才表示全部卸载完成。页面仍可打开或 `/etc/init.d/ocserv status` 显示 `active with no instances`，都不代表 VPN 进程正在运行。
-
-旧脚本曾以裸命令名 `fw4` 调用不搜索 PATH 的执行器，导致网络恢复返回 127、保留恢复记录，并阻止下一次安装。修正版使用 `command -v fw4` 得到的完整路径，并报告失败命令与退出码；用修正版套装中的 `uninstall.sh` 重试即可继续恢复，不要手动删除 `/etc/lansyra-uninstall` 来绕过检查。
-
-若命令已随软件包删除，使用终端打印的实际目录执行 `sh /root/lansyra-before-uninstall-实际后缀/uninstall.sh --yes`，或重新解压套装执行 `sh uninstall.sh --yes`。中断期间保留 Lua/nixio；全部清理完成后，即使运行库已被自动移除，备份入口仍能确认已卸载或完成最后的依赖释放。卸载恢复记录存在时，安装器拒绝开始新安装。
-
-遇到 `/etc/ocserv/easy-install-network` 未完成首次安装记录，先用对应完整套装运行 `sh install.sh` 完成安装恢复，再卸载。损坏或不支持的隔离事务使用原版本处理，不直接删除记录。卸载依赖现有 APK、UCI、Lua/nixio 和 Firewall4，不适用于 IPK 固件或其他项目。
+- `/etc/lansyra-uninstall` 存放候选前后版本。网络变更未提交时失败会尝试恢复；已提交后重试继续完成 APK 和数据清理，不重新加回网络规则。后续管理员修改与记录不符时停止，不覆盖现场。中止后 VPN 可能保持停止，不能只凭网页可打开判断恢复完成。
+- 如果命令已随 APK 删除，用终端打印的实际备份目录执行 `sh /root/lansyra-before-uninstall-实际后缀/uninstall.sh --yes`，也可使用同版完整套装的 `sh uninstall.sh --yes`。不要单独复制脚本，或手动删除事务目录来绕过核对。
+- 只有退出码为 0 并显示“卸载完成”或经重复检查确认“已卸载”，才算完成。`Purging … OK` 可能仅是 `--simulate` 的输出。安装器会拒绝有未完成卸载记录的设备。

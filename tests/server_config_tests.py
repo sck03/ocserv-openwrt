@@ -49,7 +49,7 @@ class ConfigTests(unittest.TestCase):
         self.assertIn('apiVersion: ' + native_api, read(ui / 'native/root/usr/share/ucode/luci/template/ocserv-easy/index.ut'))
         contract = re.search(r'settings_contract = (\d+)', read(ROOT / 'server/openwrt/ocserv/files/lua/logic.lua')).group(1)
         document = read(ROOT / 'docs/CONNECTION-PROFILE.md')
-        self.assertEqual(set(re.findall(r'api_version: (\d+)', document)), {api})
+        self.assertEqual(set(re.findall(r'api_version: (\d+)', document)), {native_api})
         self.assertIn('settings_contract = ' + contract, document)
 
     @classmethod

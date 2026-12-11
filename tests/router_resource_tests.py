@@ -13,7 +13,7 @@ import statistics
 import time
 
 import paramiko
-from router_api_tests import RouterAPI
+from router_api_tests import API_VERSION, RouterAPI
 
 
 def main():
@@ -37,7 +37,8 @@ def main():
     ssh.connect(args.host, username='root', password=password, look_for_keys=False, allow_agent=False, timeout=12)
     api = RouterAPI('http://' + args.host, 'root', password)
     baseline = api.data()
-    if not baseline['running'] or baseline['guard']['phase'] != 'disabled' or baseline['recovery_pending']:
+    if (baseline['api_version'] != API_VERSION or not baseline['running'] or
+            baseline['guard']['phase'] != 'disabled' or baseline['recovery_pending']):
         ssh.close()
         raise RuntimeError('Use a running test VPN with isolation disabled and no pending recovery')
     if any(row.get('name') not in (None, '', '(none)') for row in api.api('online')['online'] or []):
@@ -80,8 +81,8 @@ def main():
         print('PASS ' + label, flush=True)
 
     def raw_resources():
-        _, output = command("lua " + shlex.quote(work + '/sample.lua'))
-        return json.loads(output)
+        _, output = command("sh " + shlex.quote(work + '/sample.sh'))
+        return {key: int(value) for key, value in (line.split() for line in output.splitlines())}
 
     def measure(label):
         first = raw_resources()
@@ -122,27 +123,7 @@ def main():
             raise RuntimeError('Reserved test transport network is in use')
         _, work = command('umask 077; mktemp -d /tmp/lansyra-resource-XXXXXX')
         work = work.strip()
-        write(work + '/sample.lua', '''local fs=require 'nixio.fs'
-local function read(path) local f=io.open(path);if not f then return '' end;local s=f:read('*a');f:close();return s end
-local r={server_pss_kib=0,client_pss_kib=0,server_ticks=0,client_ticks=0,server_fds=0,server_processes=0,client_processes=0}
-local cpu=read('/proc/stat'):match('cpu%s+([^\\n]+)');r.cpu_total=0;local i=0
-for value in cpu:gmatch('%d+') do i=i+1;if i<=8 then r.cpu_total=r.cpu_total+tonumber(value) end;if i==4 then r.cpu_idle=tonumber(value) end;if i==5 then r.cpu_idle=r.cpu_idle+tonumber(value) end end
-r.available_kib=tonumber(read('/proc/meminfo'):match('MemAvailable:%s*(%d+)'))
-for pid in fs.dir('/proc') do
- if pid:match('^%d+$') then
-  local prefix='/proc/'..pid..'/';local name=read(prefix..'comm')
-  local kind=name:match('^ocserv') and 'server' or name:match('^openconnect') and 'client'
-  if kind then
-   r[kind..'_processes']=r[kind..'_processes']+1
-   r[kind..'_pss_kib']=r[kind..'_pss_kib']+(tonumber(read(prefix..'smaps_rollup'):match('\\nPss:%s*(%d+)')) or 0)
-   local fields=read(prefix..'stat'):match('^%d+ %b() (.+)') or '';local n=0
-   for value in fields:gmatch('%S+') do n=n+1;if n==12 or n==13 then r[kind..'_ticks']=r[kind..'_ticks']+(tonumber(value) or 0) end end
-   if kind=='server' then local entries=fs.dir(prefix..'fd');if entries then for _ in entries do r.server_fds=r.server_fds+1 end end end
-  end
- end
-end
-print(require('luci.jsonc').stringify(r))
-''')
+        write(work + '/sample.sh', Path(__file__).with_name('router-proc-sample.sh').read_text(encoding='utf-8'))
         measure('baseline')
         desired = dict(settings, max_clients=str(args.clients), max_same='1', upload_kbps='0', download_kbps='0',
                        budget_upload_kbps=str(args.clients * args.upload_kbps), budget_download_kbps=str(args.clients * args.download_kbps))

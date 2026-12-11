@@ -1,6 +1,6 @@
 # OpenWrt 多架构服务端
 
-服务端支持 OpenWrt 25.12.x、APK、firewall4 和 LuCI。GitHub Actions 为以下目标分别编译 ocserv 与中文管理页：
+服务端支持 OpenWrt 25.12.x、APK、firewall4 和 LuCI。生产套装包含 `ocserv`、C 后端 `lansyra-backend` 和 `luci-app-ocserv-easy` 三个 APK，管理 API 为 10。GitHub Actions 支持以下目标：
 
 | OpenWrt target/subtarget | ZIP / APK 架构 | 常见设备类型 |
 |---|---|---|
@@ -17,18 +17,26 @@
 
 N1 使用 Cortex-A53 CPU，但用户这套 OPL/Flippy 固件的软件包架构是 **`aarch64_generic`**，应下载 `openwrt-25.12-aarch64_generic`。这里的 `aarch64_cortex-a53` 套装由 **mediatek/filogic SDK** 构建，不是所有 A53 设备的通用安装包。通用 ARM64 编译的程序可以在 N1 的 A53 CPU 上运行；不要修改 `/etc/apk/arch` 或强制安装来绕过固件的包架构选择。
 
-从 Releases 下载对应架构的 ZIP，完整解压到新目录并上传路由器，以 root 执行：
+使用已核对 SHA-256 的对应架构生产 ZIP，完整解压到新目录并上传路由器。生产候选可来自 Actions；只读诊断构件不是安装套装。通过 LAN SSH 以 root 执行：
 
 ```sh
 cd /tmp/lansyra
 sh install.sh
 ```
 
-脚本校验 SHA256SUMS 和 APK-ARCHITECTURES，再预演安装和备份配置；错架构时在安装前停止。同名 Lansyra 包可原地更新。清空重装先执行 `lansyra-uninstall --yes`；旧安装无此命令时直接运行新套装的 `sh uninstall.sh --yes`。不迁移旧数据，详见[卸载与重装](UNINSTALL.md)。
+脚本校验 `SHA256SUMS` 和 `APK-ARCHITECTURES`，再预演依赖安装并备份配置；错架构或计划变更内核模块时停止。计划中的普通依赖应来自当前固件的可信软件源。备份位于 `/root/lansyra-before-install-*`，含私有材料，请限制访问并另存到管理电脑。
 
-完整套装还包含 `with-lock.lua` 和 `lease.lua`。安装器、命令行账号脚本、管理页与后台恢复共享 `/var/run/ocserv-easy/lock` 的 POSIX 文件锁；已有维护操作时，新操作提示稍后重试。首次安装缺少 Lua/nixio 时，安装器先从固件软件源预演并安装 `luci-lib-nixio`，再取得共享锁，之后才读取和修改 VPN 配置。运行库预演也拒绝涉及内核模块的计划。锁由进程退出自动释放，不应删除锁文件来强行解锁。
+安装、账号 CLI、管理页、Guard 和卸载共用 `/var/run/ocserv-easy/lock` 的 POSIX 文件锁。套装的静态 `lansyra-maintenance` 在安装 C 后端之前就能使用，不需要安装 Lua、nixio 或系统 `timeout`。已有维护操作时稍后重试；不要删除锁文件。
 
-安装器要求先关闭 VPN 专用上网并完成恢复；只要隔离记录仍存在，即使已确认启用，也会在替换软件包和停止服务之前退出。普通配置事务或卸载恢复记录未完成时也不允许安装。卸载工具先调用已安装版本的恢复入口，恢复失败则保留现场。
+### 原地升级、提交与回退
+
+先用原版本关闭 VPN 专用上网并完成恢复，同时处理未提交的 UCI 和所有安装、普通配置或卸载事务。旧 Lua 恢复记录必须用原版本处理，不能直接删除或由 C 后端接管。安排无在线 VPN 用户的维护窗口。原地升级保留受支持的 UCI、账号、证书和设置，不等于迁移旧事务格式。
+
+准备已安装的每个 Lansyra APK 的**完全相同版本**及其 `SHA256SUMS`，放在独立目录。旧版提供 ocserv、LuCI 两个 APK；C 版还须提供 `lansyra-backend`。普通升级使用 `sh install.sh --rollback-dir /path/to/previous`。需要在最终提交前检查或演练真实降级时，用 `sh install.sh --stage-upgrade /path/to/previous`，从同一套装运行 `sh install.sh --commit-upgrade` 提交，或运行 `sh install.sh --recover` 离线回退。暂存期间不要修改配置或重启设备；管理写入会被恢复门禁拒绝。
+
+回退资料在停止旧服务前写入 `/etc/ocserv/easy-upgrade-pending`；升级失败会尝试离线恢复旧 APK 及运行/开机启用状态。失败或发现外部配置修改时保留现场；不要强制安装、删记录或直接覆盖备份。升级期间旧 Lua 运行依赖可暂留供回退，C 产品本身不调用这些依赖。成功后旧 APK 保存在安装前备份中。若确需清空重装，按[卸载说明](UNINSTALL.md)使用与已安装实现匹配的卸载工具。
+
+### 首次网络初始化
 
 首次网络初始化使用独立 UCI 候选文件，替换前在 `/etc/ocserv/easy-install-network` 保存前后版本。执行中断后，重跑同一完整套装会恢复未完成的事务，或收尾已验证的安装。若中断后管理员修改过防火墙，则保留现场和恢复记录并停止，避免覆盖后续修改；核对记录和安装前备份后再处理。旧安装器没有这份记录的遗留中断仍需手动核对，不能通过删除配置强行重跑。
 
@@ -38,7 +46,7 @@ sh install.sh
 
 VPN 专用上网支持 OpenClash、Nikki、Momo，仍只针对已确认的 N1 单网口旁路由拓扑，其他设备保持关闭；多架构编译不扩大实机验证范围。N1 专项说明见 [OPENWRT-N1.md](OPENWRT-N1.md)。
 
-GitHub 的服务端工作流默认并行构建表中全部六个目标；仅全部编译与回归通过后发布同一 Release。每个 ZIP 包含两个 APK、源码、BUILDINFO、架构清单及校验值。BUILDINFO 保存 SDK target、版本、SHA-256 和提交号，打包检查 SDK 配置、ELF 位数、字节序和机器类型。
+服务端工作流默认并行构建六个目标，且默认不发布；ARM64 验收模式只构建 `armsr/armv8`。每个生产 ZIP 有三个 APK、维护工具、源码、`BUILDINFO.json`、架构清单和校验值。构建检查最终 APK 的文件内容、ELF 架构和共享库依赖，拒绝随包分发 Lua 后端。发布另需全部任务成功并通过实机发布门禁。
 
 ## 初始化和默认值
 

@@ -117,6 +117,7 @@ jobs:
           python tests/process_tests.py
           python tests/occtl_runtime_tests.py 2>&1 | tee test-results/occtl-runtime-tests.log
           python tests/server_install_tests.py
+          python tests/server_native_install_tests.py
           python tests/server_uninstall_tests.py
           python tests/server_userfile_tests.py
           for script in server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/*.js; do node --check "$script"; done

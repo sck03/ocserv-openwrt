@@ -1,12 +1,12 @@
 # 岚序（Lansyra）
 
-当前维护版本使用管理 API v9，配置读取与证书/隔离探测分开；不兼容旧管理接口。公共 `.vpn` 仍为 Version 1，CA 严格使用 PEM。模块边界见 [架构说明](docs/ARCHITECTURE.md)，平台支持与格式见 [公共配置契约](docs/CONNECTION-PROFILE.md)，验证范围见 [验证记录](docs/VALIDATION.md)。
+OpenWrt 服务端生产配方使用 C 后端与管理 API 10。原 LuCI 界面保留；配置读取与证书、隔离探测分开。公共 `.vpn` 仍为 Version 1，CA 严格使用 PEM。见[架构说明](docs/ARCHITECTURE.md)、[公共配置契约](docs/CONNECTION-PROFILE.md)和[验证记录](docs/VALIDATION.md)。
 
-岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.3、macOS 13+ Universal 客户端 0.2.2 和 Linux amd64/arm64 桌面客户端 0.3.2，以及 Android 0.4.5 / iOS 0.3.1 移动客户端。配套 ocserv 1.6.1-r5 服务端和中文管理页 0.17.0-r1。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
+岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.3、macOS 13+ Universal 客户端 0.2.2 和 Linux amd64/arm64 桌面客户端 0.3.2，以及 Android 0.4.5 / iOS 0.3.1 移动客户端。配套 ocserv 1.6.1-r6 服务端和中文管理页 0.18.0-r2。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
 
 客户端界面名称统一为 **岚序 Lansyra**，Windows 程序为 `Lansyra.exe`，Linux 包和命令为 `lansyra`，Android / iOS 默认安装 ID 为 `io.github.sck03.lansyra`，macOS 为 `io.github.sck03.lansyra.macos`。本轮按未部署项目重构，不迁移旧客户端数据：Windows 使用 schema 3 与独立偏好文件，Android 使用 schema 4，macOS 使用 schema 2。请创建新配置或导入公共连接信息后重新填写凭据；Apple 签名描述文件须匹配应用标识。模块和存储契约见[架构说明](docs/ARCHITECTURE.md)。
 
-重新部署服务端可先运行 `lansyra-uninstall --yes`，自动备份并清理软件包、账号、证书和本项目网络规则，再执行新套装的 `sh install.sh`。安装后的命令尚未更新时，可直接运行完整新套装中的 `sh uninstall.sh --yes`，无需先覆盖安装。两个入口共用源码，不依赖系统 `timeout`；卸载期间保留恢复所需的 Lua/nixio，完成后释放。不迁移旧数据；范围和故障重试见[卸载与重装](docs/UNINSTALL.md)。同名包仍可原地更新，但必须先关闭 VPN 专用上网并完成恢复。
+保留账号、证书和现有配置时，先用原版本关闭 VPN 专用上网并完成事务恢复，然后按[原地升级](docs/OPENWRT.md#原地升级提交与回退)提供与已装版本完全匹配的回退 APK。只有确需清空时才使用[对应版本的卸载方法](docs/UNINSTALL.md)。
 
 0.8.1 / ocserv r4 修复 N1 实机的启动渲染和卸载恢复；安装结束前实际验证运行配置，卸载预演与完成提示明确区分。原生运行库、管理接口及真实 TLS/DTLS 隧道的重复验收方法见[路由器测试](docs/ROUTER-TESTING.md)。
 
@@ -29,9 +29,9 @@ Windows 客户端提供服务器配置列表、VPN 信息、独立日志、服�
 
 2026-12-04 修复源码包回归、页内操作恢复及能力页修订重载，按账号断开改用共享绑定索引；Android 策略依赖统一并新增生产源码编译检查。当前变更的验证范围与清理记录见[验证记录](docs/VALIDATION.md)。
 
-0.17.0 管理页使用接口 v9 与设置契约 7，隔离恢复记录为 schema 5，普通事务及路由记录为版本 2，按成套全新安装使用。CA 分发会校验实际服务端证书链、TLS 服务端用途和连接地址；更换外部证书后不会继续分发不匹配的初始 CA。Windows / Android / macOS / iOS 编辑器保留本次新输入，清除来自旧服务器的凭据；Windows HOTP 在生成验证码前持久预留计数，失败停止认证。
+管理 API 10 沿用设置契约 7。C 后端不接管旧版未完成的事务。CA 分发校验实际服务端证书链、TLS 服务端用途和连接地址；更换外部证书后不会继续分发不匹配的初始 CA。Windows / Android / macOS / iOS 编辑器保留新输入、清除来自旧服务器的凭据；Windows HOTP 在生成验证码前持久预留计数，失败即停止认证。
 
-状态轮询返回小摘要，仅在账号页且在线内容版本变化时获取列表；摘要缓存命中无需解码完整会话列表；TTL 刷新但内容未变时不重新传输在线列表。Pin、CA 与地址模式分别报告能力和不可用原因。Windows / Linux 的连接控制独立于界面，Android 共用配置解析结果，并按界面、通知和小组件的实际需求请求统计。验证证据和实机边界见[验证记录](docs/VALIDATION.md)。
+状态轮询响应不包含在线列表，仅在账号页且在线内容版本变化时获取列表。Pin、CA 与地址模式分别报告能力和不可用原因。Windows / Linux 的连接控制独立于界面，Android 共用配置解析结果，并按界面、通知和小组件的实际需求请求统计。验证证据和实机边界见[验证记录](docs/VALIDATION.md)。
 
 外网连接需要可达的公网入口。运营商 CGNAT 环境不能仅靠域名/DDNS 穿透，需要公网 IPv6、公网 IPv4 或公网中转。N1 旁路由的端口转发、证书选择和升级步骤见[域名与公网连接](docs/WAN.md)。
 
@@ -46,13 +46,13 @@ cd /tmp/lansyra
 sh install.sh
 ```
 
-请解压到新目录，避免混入旧 APK。安装脚本校验文件、检查 25.12/APK/TUN、预演依赖安装并备份配置，然后安装 **ocserv、luci-app-ocserv-easy 两个 APK**，移除重复的原版界面和翻译包。全新安装生成证书并配置旁路由的基本 VPN 转发。重新登录 LuCI，进入 **VPN → 岚序 Lansyra**，添加账号、核对服务设置并启动服务。
+请解压到新目录，避免混入旧包。安装脚本校验文件、检查 25.12/APK/TUN、预演依赖并备份配置，然后安装 **`ocserv`、`lansyra-backend`、`luci-app-ocserv-easy` 三个 APK**。全新安装生成证书并配置基本 VPN 转发。重新登录 LuCI，进入 **VPN → 岚序 Lansyra**，添加账号、核对设置并启动服务。
 
 默认端口 `10443`、VPN 网段 `10.77.0.0/24`、每个账号同时一台设备。没有预设账号或密码。初始 DNS 为 `1.1.1.1`，需按实际部署检查连通性。
 
 ## 账号代理权限与 VPN 专用代理开关
 
-管理页 **0.17.0 / API v9** 支持按账号选择 **主路由直连** 或 **允许代理**，适配 **OpenClash、Nikki、Momo**。两类账号都能通过 VPN 访问家庭局域网；直连账号通过指定主路由和 DNS 上网，授权账号按当前代理规则分流。默认关闭，使用两个独立 IPv4 地址池，连接时验证账号、来源地址与真实隧道接口。部署和切换代理步骤见[账号授权说明](docs/ACCOUNT-ACCESS.md)。 另提供“通用网关”模式：将授权账号送到另一台家庭网关及其 DNS，网关可运行其他代理软件。此模式不修改代理配置，HTTP/SOCKS 端口不能直接作为网关；未知本机透明代理需扩展适配器。
+管理页支持按账号选择 **主路由直连** 或 **允许代理**，适配 **OpenClash、Nikki、Momo**。两类账号都能通过 VPN 访问家庭局域网；直连账号通过指定主路由和 DNS 上网，授权账号按代理规则分流。功能默认关闭，使用两个 IPv4 地址池，连接时验证账号、来源地址与隧道接口。“通用网关”将授权账号送到独立家庭网关，不修改代理配置，也不能用 HTTP/SOCKS 端口代替网关。见[账号授权说明](docs/ACCOUNT-ACCESS.md)。
 
 管理页提供 **VPN 专用上网**，支持 **OpenClash、Nikki、Momo**，自动识别唯一启用的代理。默认关闭；代理由管理员先安装并配置。开启后自动处理 VPN 入口、DNS、访问控制、防火墙和标准流量卸载。普通 LAN 设备不能借 N1 的网关、DNS 或代理端口上网；通过主路由的普通上网保持原有行为。升级 Nikki/Momo 或切换代理前先关闭本开关。
 
@@ -77,7 +77,7 @@ sh install.sh
 - Windows 和服务端手动工作流全部检查成功后发布独立 Pre-release；[Releases](https://github.com/sck03/ocserv-openwrt/releases) 附件长期保留，Actions artifacts 保留 7 天。移动端工作流目前仅上传 artifacts。
 - 客户端下载附件包含应用、必要运行文件、许可资料和少量版本/校验信息。Windows 包不再附带完整 `WAN.md`，使用说明提供在线文档链接；`BUILDINFO.json` 不参与运行，但保留用于核对组件和构建来源。`licenses/` 和第三方声明属于发行许可资料，不能当作无用代码删除。对应源码单独放在 `corresponding-source`（Windows）或 `linux-source`、`macos-source`、`android-source`、`ios-source` 附件中；测试程序和报告单独上传，安装时无需下载。再分发时仍须提供匹配的对应源码和许可证。
 - Linux DEB 使用系统 GTK、NetworkManager 和 OpenConnect 插件，包本身只有几十 KB 是正常的；首次安装所需依赖由 `apt` 下载。工作流检查真实 ELF、动态库依赖和安装内容，并在干净 Debian 13 / Ubuntu 26.04 环境验证两种架构的安装与启动。
-- 服务端 artifact 为 `openwrt-25.12-<架构>`，各架构分别包含两个 APK、安装工具、源码、BUILDINFO 和 SHA256SUMS；ZIP 名称带架构和管理页版本。
+- 服务端 artifact 为 `openwrt-25.12-<架构>`，各架构包含三个 APK、安装工具、源码、BUILDINFO 和 SHA256SUMS；ZIP 名称带架构和管理页版本。
 
 ## 资料
 

@@ -11,13 +11,16 @@ import shlex
 import time
 
 import paramiko
-from router_api_tests import RouterAPI
+from router_api_tests import API_VERSION, RouterAPI
+
+TRANSPORT = ipaddress.IPv4Network('192.0.2.240/30')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', required=True)
     parser.add_argument('--username', default='root')
+    parser.add_argument('--known-hosts', type=Path)
     parser.add_argument('--exercise', action='store_true')
     parser.add_argument('--guard-enabled', action='store_true', help='Test an already confirmed VPN-only isolation session')
     parser.add_argument('--cycles', type=int, default=0, help='Additional TLS connect/disconnect cycles (0-64)')
@@ -30,11 +33,12 @@ def main():
         parser.error('--cycles must be between 0 and 64')
     ssh = paramiko.SSHClient()
     ssh.load_system_host_keys()
-    # Testing an explicitly selected private router may precede its first SSH use.
-    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    if args.known_hosts:
+        ssh.load_host_keys(str(args.known_hosts))
     ssh.connect(args.host, username=args.username, password=password, look_for_keys=False, allow_agent=False, timeout=12)
     api = RouterAPI('http://' + args.host, args.username, password)
     original = api.data()
+    assert original['api_version'] == API_VERSION
     expected_guard = 'enabled' if args.guard_enabled else 'disabled'
     if not original['running'] or original['guard']['phase'] != expected_guard:
         raise RuntimeError('VPN must be running and isolation must be ' + expected_guard)
@@ -44,7 +48,9 @@ def main():
     marker = 'lansyra-qa-' + token
     work, user_id, created_ns, dns_directory = None, None, False, False
     gateway = str(ipaddress.IPv4Network((original['settings']['ipaddr'], original['settings']['netmask'])).network_address + 1)
-    dns = str(ipaddress.ip_address(original['settings']['dns'][0]))
+    settings = original['settings']
+    direct = settings['account_policy'] == '1'
+    dns = str(ipaddress.ip_address(settings['direct_dns'] if direct else settings['dns'][0]))
     checks, errors = [], []
     resources = []
 
@@ -65,14 +71,15 @@ def main():
         print('PASS ' + label, flush=True)
 
     def sample_resources():
-        _, output = command("""lua - <<'LUA'
-local fs=require 'nixio.fs'
-local f=assert(io.open('/var/run/ocserv.pid'));local pid=f:read('*l');f:close()
-local f=assert(io.open('/proc/'..pid..'/status'));local status=f:read('*a');f:close()
-local count=0;for name in fs.dir('/proc/'..pid..'/fd') do if name~='.' and name~='..' then count=count+1 end end
-print(require('luci.jsonc').stringify({fds=count,rss_kib=tonumber(status:match('VmRSS:%s*(%d+)'))}))
-LUA""")
-        resources.append(json.loads(output))
+        _, output = command('''set -e
+read -r pid < /var/run/ocserv.pid
+case "$pid" in ''|*[!0-9]*) exit 1;; esac
+[ "$(readlink "/proc/$pid/exe")" = /usr/sbin/ocserv ]
+printf '%s ' "$(find "/proc/$pid/fd" -mindepth 1 -maxdepth 1 | wc -l)"
+awk '/^VmRSS:/ {print $2}' "/proc/$pid/status"
+''')
+        fds, rss = map(int, output.split())
+        resources.append({'fds': fds, 'rss_kib': rss})
 
     def online():
         return [row for row in api.api('online')['online'] or [] if row['name'] == account]
@@ -92,9 +99,9 @@ LUA""")
                 '--pid-file=' + work + '/client.pid', '--no-proxy']
         if not dtls:
             argv.append('--no-dtls')
-        argv.append('https://198.18.253.1:' + original['settings']['port'])
+        argv.append(f'https://{TRANSPORT[1]}:' + original['settings']['port'])
         command(shlex.join(argv) + ' >' + shlex.quote(work + '/client.log') + ' 2>&1', secret + '\n', timeout=40)
-        for _ in range(15):
+        for _ in range(40):
             if online():
                 return
             time.sleep(0.2)
@@ -103,7 +110,7 @@ LUA""")
 
     try:
         command('command -v openconnect >/dev/null && ip netns list >/dev/null')
-        status, routes = command('ip route show 198.18.253.0/30')
+        status, routes = command('ip route show ' + str(TRANSPORT))
         if routes.strip():
             raise RuntimeError('The reserved test transport subnet is already in use')
         _, work = command('umask 077; mktemp -d /tmp/lansyra-vpn-test-XXXXXX')
@@ -124,7 +131,7 @@ esac
             destination.write(script)
         sftp.chmod(work + '/vpnc.sh', 0o700)
         sftp.close()
-        api.action(action='save_user', name=account, group='*', password=secret, enabled=True)
+        api.action(action='save_user', name=account, group='*', password=secret, enabled=True, access='direct')
         user_id = next(row['id'] for row in api.data()['users'] if row['name'] == account)
         status, content = api.download('pin', 'https://' + args.host + ':' + original['settings']['port'])
         assert status == 200
@@ -139,10 +146,10 @@ esac
         setup = [
             ['ip', 'link', 'add', host_if, 'type', 'veth', 'peer', 'name', peer_if],
             ['ip', 'link', 'set', peer_if, 'netns', ns],
-            ['ip', 'addr', 'add', '198.18.253.1/30', 'dev', host_if],
+            ['ip', 'addr', 'add', f'{TRANSPORT[1]}/30', 'dev', host_if],
             ['ip', 'link', 'set', host_if, 'up'],
             ['ip', '-n', ns, 'link', 'set', 'lo', 'up'],
-            ['ip', '-n', ns, 'addr', 'add', '198.18.253.2/30', 'dev', peer_if],
+            ['ip', '-n', ns, 'addr', 'add', f'{TRANSPORT[2]}/30', 'dev', peer_if],
             ['ip', '-n', ns, 'link', 'set', peer_if, 'up'],
         ]
         for argv in setup:
@@ -159,10 +166,10 @@ esac
                                                 '--connect-timeout', '10', '--max-time', '20', 'https://example.com']), timeout=25)
         assert http.strip() == '200', http
         passed('DNS and public HTTPS traffic cross VPN forwarding and NAT')
-        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=False)
+        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=False, access='direct')
         assert not online()
         passed('disabling the account revokes its active tunnel')
-        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=True)
+        api.action(action='save_user', id=user_id, name=account, group='*', password='', enabled=True, access='direct')
         connect(True)
         command(shlex.join(prefix + ['ping', '-c', '3', '-W', '2', gateway]))
         _, log = command('cat ' + shlex.quote(work + '/client.log'))
