@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "runtime.h"
 #include "service.h"
+#include "proxy_runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,12 +47,26 @@ static void service_tests(const char *root) {
     CHECK(!unlink(link.data) && !unlink(pid.data) && !rmdir(executable.data) && !rmdir(init.data) && !rmdir(proc.data));
     text_free(&proc); text_free(&pid); text_free(&executable); text_free(&init); text_free(&expected); text_free(&link);
 }
+static void proxy_tests(void) {
+    Error error={0}; const char *running_json="{\"openclash\":{\"instances\":{\"openclash\":{\"running\":true}}}}";
+    J *running=parse_json(running_json,strlen(running_json),false,&error);
+    CHECK(running && proxy_process_running(running,"openclash") && !proxy_process_running(running,"nikki")); json_object_put(running);
+    const char *source="{\"nftables\":[{\"rule\":{\"expr\":[{\"redirect\":{\"port\":53}},{\"redirect\":{\"port\":\"5353\"}},{\"redirect\":{\"port\":53}},{\"redirect\":{\"port\":0}},{\"tproxy\":{\"port\":1234}}]}}]}";
+    J *data=parse_json(source,strlen(source),false,&error); unsigned ports[4]; size_t count=0;
+    CHECK(data && proxy_target_ports(data,"redirect",ports,4,&count) && count==2 && ports[0]==53 && ports[1]==5353);
+    CHECK(proxy_target_ports(data,"tproxy",ports,4,&count) && count==1 && ports[0]==1234);
+    CHECK(!proxy_target_ports(data,"redirect",ports,1,&count)); json_object_put(data);
+    unsigned port=0; char state[3];
+    CHECK(proxy_proc_port_line("  0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 123\n",&port,state) && port==8080 && !strcmp(state,"0A"));
+    CHECK(proxy_proc_port_line("  0: 00000000000000000000000000000000:0035 00000000000000000000000000000000:0000 07 00000000:00000000 00:00000000 00000000 0 0 124",&port,state) && port==53 && !strcmp(state,"07"));
+    CHECK(!proxy_proc_port_line("not a socket row",&port,state));
+}
 static void check_absent(const char *prefix) {
     const char *suffix[]={".conf",".passwd"};
     for(size_t i=0;i<2;i++) { Text path={0}; File file={0}; Error error={0}; text_format(&path,"%s%s",prefix,suffix[i]); CHECK(file_read(path.data,FILE_LIMIT,&file,&error) && !file.exists); file_free(&file); text_free(&path); }
 }
 int main(void) {
-    char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root);
+    char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests();
     Text prefix={0}; text_format(&prefix,"%s/preflight",root);
     Fixture fixture={.prefix=prefix.data}; RuntimeRunner runner={.execute=execute,.context=&fixture};
     const char *config="auth = \"plain[passwd=/var/etc/ocpasswd]\"\n"; Error error={0};
