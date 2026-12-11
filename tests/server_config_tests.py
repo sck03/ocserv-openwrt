@@ -41,8 +41,12 @@ class ConfigTests(unittest.TestCase):
         def read(path): return path.read_text(encoding='utf-8')
         api = re.search(r'api_version==(\d+)', read(ui / 'luasrc/controller/ocserv_easy.lua')).group(1)
         self.assertEqual(set(re.findall(r'api_version=(\d+)', read(ui / 'luasrc/model/ocserv_easy/state_reader.lua'))), {api})
-        self.assertIn('api_version: ' + api, read(ui / 'htdocs/luci-static/resources/ocserv-easy/api.js'))
-        self.assertIn('data.api_version !== ' + api, read(ui / 'htdocs/luci-static/resources/ocserv-easy/app.js'))
+        js = ui / 'htdocs/luci-static/resources/ocserv-easy'
+        self.assertIn('options.apiVersion || ' + api, read(js / 'api.js'))
+        for page in ('app.js', 'resources.js'):
+            self.assertIn('data.api_version !== api.version', read(js / page))
+        native_api = re.search(r'#define API_VERSION (\d+)', read(ROOT / 'server/native/backend.h')).group(1)
+        self.assertIn('apiVersion: ' + native_api, read(ui / 'native/root/usr/share/ucode/luci/template/ocserv-easy/index.ut'))
         contract = re.search(r'settings_contract = (\d+)', read(ROOT / 'server/openwrt/ocserv/files/lua/logic.lua')).group(1)
         document = read(ROOT / 'docs/CONNECTION-PROFILE.md')
         self.assertEqual(set(re.findall(r'api_version: (\d+)', document)), {api})

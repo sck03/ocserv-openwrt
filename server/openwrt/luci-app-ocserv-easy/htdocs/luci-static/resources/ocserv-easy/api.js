@@ -2,6 +2,7 @@
 (function () {
   "use strict";
   window.OcservEasyAPI = function (options) {
+    var version = options.apiVersion || 9;
     async function request(path, payload, controller) {
       controller = controller || new AbortController();
       var timer = setTimeout(
@@ -26,7 +27,7 @@
             "token=" +
             encodeURIComponent(options.token) +
             "&payload=" +
-            encodeURIComponent(JSON.stringify(Object.assign({}, payload, { api_version: 9 })));
+            encodeURIComponent(JSON.stringify(Object.assign({}, payload, { api_version: version })));
         }
         var response = await fetch(options.base + "/" + path, settings);
         var data;
@@ -85,6 +86,6 @@
       };
       return slot;
     }
-    return { request: request, readSlot: readSlot };
+    return { request: request, readSlot: readSlot, version: version };
   };
 })();

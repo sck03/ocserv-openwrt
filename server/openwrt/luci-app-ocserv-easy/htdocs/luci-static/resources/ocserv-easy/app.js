@@ -445,7 +445,7 @@
     statusRead.cancel();
     onlineRead.cancel();
     return loadRead.run(function (data) {
-      if (data.api_version !== 9 || !data.permissions) throw { code: "interface_mismatch" };
+      if (data.api_version !== api.version || !data.permissions) throw { code: "interface_mismatch" };
       backgroundRefresh = false;
       state = data;
       onlineLoadedVersion = null;

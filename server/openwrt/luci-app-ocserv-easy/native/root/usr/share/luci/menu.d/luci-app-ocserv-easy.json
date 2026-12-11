@@ -1,0 +1,19 @@
+{
+  "admin/vpn": { "title": "VPN", "order": 45, "action": { "type": "firstchild" } },
+  "admin/vpn/ocserv": {
+    "title": "岚序 Lansyra",
+    "order": 50,
+    "depends": { "acl": ["luci-app-ocserv-easy"], "fs": { "/etc/config/ocserv": "file" } },
+    "action": { "type": "template", "path": "ocserv-easy/index" }
+  },
+  "admin/vpn/ocserv/data": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["data"] } },
+  "admin/vpn/ocserv/status": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["status"] } },
+  "admin/vpn/ocserv/online": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["online"] } },
+  "admin/vpn/ocserv/client-status": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["client-status"] } },
+  "admin/vpn/ocserv/guard-status": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["guard-status"] } },
+  "admin/vpn/ocserv/guard-log": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["guard-log"] } },
+  "admin/vpn/ocserv/proxy-status": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["proxy-status"] } },
+  "admin/vpn/ocserv/operation": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["operation"] } },
+  "admin/vpn/ocserv/action": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["action"], "post": true } },
+  "admin/vpn/ocserv/download": { "action": { "type": "function", "module": "luci.lansyra", "function": "api", "parameters": ["download"], "post": true } }
+}
