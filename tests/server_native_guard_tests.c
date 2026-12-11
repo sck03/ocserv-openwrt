@@ -322,6 +322,39 @@ static void stage_firewall(const char *root,const char *flow,const char *hw,bool
     CHECK(guard==str_eq(config_get(&config,"firewall","lansyra_guard","path",NULL),GUARD_RULE_FILE));
     config_close(&config); file_free(&source);
 }
+static void stage_anonymous(const char *root,J *q) {
+    const char package[]="/etc/config/firewall";
+    const char original[]="# preserve comments and anonymous section formatting\nconfig defaults\n"
+        " option flow_offloading '1'\n option flow_offloading_hw '1'\n";
+    J *plan=json_clone(q); Config uci={0}; Error err={0}; GuardStage stage={0};
+    CHECK(config_open(&uci,&err)); plan_config(&uci,member(plan,"before"),"firewall",original);
+    J *rows=config_sections(&uci,"firewall","defaults");
+    const char *id=string_value(member(json_object_array_get_idx(rows,0),".name"));
+    CHECK(id && config_anonymous(&uci,"firewall",id));
+    for(size_t i=0;i<2;i++) put_string(json_object_array_get_idx(member(plan,"ops"),i),"id",id);
+    json_object_put(rows); config_close(&uci);
+    stage_fixture_write(root,package,original);
+    CHECK(guard_stage_build(&stage,plan,root,false,&err) && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+    CHECK(guard_stage_build(&stage,plan,root,true,&err) && !stage.preserved && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+    stage_fixture_expect(root,package,original);
+    CHECK(guard_stage_build(&stage,plan,root,false,&err) && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+
+    /* An administrator can create a named section that happens to reuse the
+     * old generated ID. That does not make it the original anonymous row. */
+    J *first=json_object_array_get_idx(member(plan,"ops"),0);
+    File applied=stage_fixture_read(root,package); Text edited={0};
+    text_format(&edited,"%s\nconfig defaults %s\n option flow_offloading '0'\n option flow_offloading_hw '0'\n option marker 'foreign'\n",
+        applied.data,string_value(member(first,"id")));
+    stage_fixture_write(root,package,edited.data); text_free(&edited); file_free(&applied);
+    CHECK(guard_stage_build(&stage,plan,root,true,&err) && stage.preserved==2 && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
+    File preserved=stage_fixture_read(root,package);
+    CHECK(config_open(&uci,&err) && config_import(&uci,"firewall",&preserved,&err));
+    id=string_value(member(first,"id"));
+    CHECK(str_eq(config_get(&uci,"firewall",id,"marker",NULL),"foreign"));
+    CHECK(str_eq(config_get(&uci,"firewall",id,"flow_offloading",NULL),"0"));
+    CHECK(!config_get(&uci,"firewall","lansyra_guard",NULL,NULL));
+    config_close(&uci); file_free(&preserved); json_object_put(plan);
+}
 static void staging(void) {
     char root[]="/tmp/lansyra-guard-files-XXXXXX"; CHECK(mkdtemp(root));
     stage_directory(root,"/etc",true); stage_directory(root,"/etc/config",true);
@@ -369,6 +402,8 @@ static void staging(void) {
     J *persisted=NULL; CHECK(guard_state_load(journal,&persisted,&err) && field_eq(persisted,"phase","applying"));
     CHECK(guard_stage_build(&stage,persisted,root,true,&err) && !stage.preserved && guard_stage_commit(&stage,&err)); guard_stage_free(&stage);
     stage_firewall(root,"1","1",false); stage_fixture_expect(root,GUARD_LOCAL_FILE,"old"); stage_fixture_expect(root,GUARD_RULE_FILE,NULL);
+    stage_fixture_expect(root,"/etc/config/firewall",firewall);
+    stage_directory(root,GUARD_ROOT,true); stage_anonymous(root,q); stage_directory(root,GUARD_ROOT,false);
 
     json_object_put(persisted); json_object_put(q);
     CHECK(file_remove(checkpoint.data,false,&err) && !rmdir(journal)); text_free(&checkpoint);

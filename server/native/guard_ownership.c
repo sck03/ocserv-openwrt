@@ -40,6 +40,13 @@ bool guard_merge_config(Config *config,J *state,const char *package,bool restore
         bool proved=key ? prior && json_object_equal(member(prior,key),before) : section_equal(prior,before);
         if(!proved) { json_object_put(prior); ok=fail(error,"guard_state_invalid"); break; }
         J *row=config_section(config,package,id);
+        if(restore && config_anonymous(&original,package,id)) {
+            /* cfgXXXX is derived from the section's position and contents;
+             * it cannot identify ownership in an independently edited file.
+             * The file stage handles the exact applied snapshot separately. */
+            if(!config_anonymous(config,package,id) || !section_equal(row,prior)) (*preserved)++;
+            json_object_put(row); json_object_put(prior); continue;
+        }
         bool same_before,same_after;
         if(key) {
             bool same_section=field_eq(row,".type",string_value(member(prior,".type")));

@@ -78,6 +78,10 @@ J *config_section(Config *config,const char *package,const char *section) {
     struct uci_ptr ptr; Error error={0};
     return lookup(config,package,section,NULL,&ptr,&error) && ptr.s ? section_json(ptr.s) : NULL;
 }
+bool config_anonymous(Config *config,const char *package,const char *section) {
+    struct uci_ptr ptr; Error error={0};
+    return lookup(config,package,section,NULL,&ptr,&error) && ptr.s && ptr.s->anonymous;
+}
 const char *config_get(Config *config,const char *package,const char *section,const char *key,const char *fallback) {
     struct uci_ptr ptr; Error error={0};
     if(!lookup(config,package,section,key,&ptr,&error)) return fallback;

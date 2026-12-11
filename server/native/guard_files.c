@@ -18,16 +18,29 @@ static GuardFileChange *add(GuardStage *stage,const char *prefix,const char *nam
     if(!file_read(entry->path,FILE_LIMIT,&entry->before,error)) return NULL;
     return entry;
 }
-static bool matches_record(const File *current,J *record) {
+static File record_file(J *record) {
     const char *text=string_value(record);
-    if(!text) return !current->exists;
-    size_t length=(size_t)json_object_get_string_len(record);
-    return current->exists && current->length==length && (!length || !memcmp(text,current->data,length));
+    return (File){.data=(char *)text,.length=text ? (size_t)json_object_get_string_len(record) : 0,.exists=text!=NULL};
 }
 static size_t package_operations(J *state,const char *name) {
     J *ops=member(state,"ops"); size_t count=0;
     for(size_t i=0;i<json_object_array_length(ops);i++) if(field_eq(json_object_array_get_idx(ops,i),"package",name)) count++;
     return count;
+}
+static bool merge(J *state,const char *package,const File *source,bool restore,File *merged,size_t *preserved,Error *error) {
+    Config uci={0}; size_t changed=0;
+    bool ok=config_open(&uci,error) && config_import(&uci,package,source,error) &&
+        guard_merge_config(&uci,state,package,restore,&changed,preserved,error) &&
+        (!changed || config_export(&uci,package,merged,error));
+    config_close(&uci); return ok;
+}
+static bool restore_exact(J *state,const char *package,const File *original,GuardFileChange *entry,Error *error) {
+    File applied={0}; size_t ignored=0;
+    bool ok=merge(state,package,original,false,&applied,&ignored,error);
+    if(ok && applied.exists && file_equal(&entry->before,&applied)) {
+        entry->after=*original; entry->after.data=copy_string(original->data); entry->changed=true;
+    }
+    file_free(&applied); return ok;
 }
 static bool stage_config(GuardStage *stage,J *state,const char *prefix,const char *package,bool restore,Error *error) {
     size_t touched=package_operations(state,package);
@@ -35,20 +48,21 @@ static bool stage_config(GuardStage *stage,J *state,const char *prefix,const cha
     Text name={0}; text_format(&name,"/etc/config/%s",package);
     GuardFileChange *entry=add(stage,prefix,name.data,error); text_free(&name);
     if(!entry) return false;
-    if(!restore && !matches_record(&entry->before,member(member(state,"before"),package))) return fail(error,"stale_revision");
+    File original=record_file(member(member(state,"before"),package)); bool pristine=file_equal(&entry->before,&original);
+    if(!restore && !pristine) return fail(error,"stale_revision");
     if(!touched) return true;
+    if(!original.exists || original.length>FILE_LIMIT) return fail(error,"guard_state_invalid");
     if(!entry->before.exists) {
-        if(!restore) return fail(error,"guard_state_invalid");
         stage->preserved+=touched; return true;
     }
-    Config uci={0}; size_t changed=0,preserved=0;
-    bool ok=config_open(&uci,error) && config_import(&uci,package,&entry->before,error) &&
-        guard_merge_config(&uci,state,package,restore,&changed,&preserved,error);
-    if(ok && changed) {
-        ok=config_export(&uci,package,&entry->after,error);
-        entry->changed=ok && !file_equal(&entry->before,&entry->after);
+    if(restore) {
+        if(pristine) return true;
+        if(!restore_exact(state,package,&original,entry,error)) return false;
+        if(entry->changed) return true;
     }
-    stage->preserved+=preserved; config_close(&uci); return ok;
+    size_t preserved=0; bool ok=merge(state,package,&entry->before,restore,&entry->after,&preserved,error);
+    entry->changed=ok && entry->after.exists && !file_equal(&entry->before,&entry->after);
+    stage->preserved+=preserved; return ok;
 }
 static bool stage_file(GuardStage *stage,J *row,const char *prefix,bool restore,Error *error) {
     GuardFileChange *entry=add(stage,prefix,string_value(member(row,"path")),error); if(!entry) return false;

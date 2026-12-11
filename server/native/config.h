@@ -11,6 +11,7 @@ bool config_load(Config *,const char *,Error *);
 bool config_export(Config *,const char *,File *,Error *);
 J *config_sections(Config *,const char *,const char *);
 J *config_section(Config *,const char *,const char *);
+bool config_anonymous(Config *,const char *,const char *);
 const char *config_get(Config *,const char *,const char *,const char *,const char *);
 bool config_set(Config *,const char *,const char *,const char *,J *,Error *);
 bool config_string(Config *,const char *,const char *,const char *,const char *,Error *);
