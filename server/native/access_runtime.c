@@ -59,12 +59,15 @@ bool access_topology(J *s,char device[16],char address[16],Error *error) {
     J *lan=bus_call("network.interface.lan","status",NULL,4000,error); if(!lan) return false;
     Error ignored={0}; J *wan=bus_call("network.interface.wan","status",NULL,3000,&ignored);
     bool ok=access_topology_read(s,lan,wan,device,address,error); json_object_put(lan); json_object_put(wan);
+    return ok && access_offload_supported(error);
+}
+bool access_offload_supported(Error *error) {
     const char *modules[]={"shortcut_fe","shortcut_fe_ipv6","fast_classifier","sfe"};
-    for(size_t i=0;ok && i<4;i++) {
+    for(size_t i=0;i<sizeof(modules)/sizeof(modules[0]);i++) {
         char path[80]; snprintf(path,sizeof(path),"/sys/module/%s",modules[i]); struct stat st;
-        if(!lstat(path,&st) || errno!=ENOENT) ok=fail(error,"guard_extra_offload");
+        if(!lstat(path,&st) || errno!=ENOENT) return fail(error,"guard_extra_offload");
     }
-    return ok;
+    return true;
 }
 static bool batch(AccessRuntime *r,const char *text,Error *error) {
     char *path=location(r,"change.nft");

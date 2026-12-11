@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "read_model.h"
+#include "guard_preflight.h"
 #include "guard_state.h"
 #include "network_config.h"
 #include "profile.h"
@@ -76,12 +77,28 @@ J *project_configuration(Snapshot *s,const BackendPermissions *permissions,const
     json_object_object_add(out,"client_profile",profile); json_object_object_add(out,"client_targets",client_targets()); return out;
 }
 
+static J *guard_status_query(const char *peer) {
+    J *out=guard_saved_status(GUARD_ROOT,peer,monotonic_ms()/1000,true);
+    if(!field_eq(out,"phase","disabled")) return out;
+    if(!peer) { put_bool(out,"available",false); return out; }
+    Snapshot snapshot={0}; GuardInfo info={0}; Error error={0};
+    bool possible=snapshot_open(&snapshot,&error) && guard_preflight(&snapshot,peer,&info,&error) && snapshot_current(&snapshot,&error);
+    if(possible) {
+        put_string(out,"proxy",info.proxy->name); put_string(out,"proxy_label",info.proxy->label);
+        put_string(out,"lan",info.lan); put_string(out,"admin",info.admin); put_string(out,"pool",info.pool.cidr);
+        if(!service_running()) possible=fail(&error,"guard_requires_ocserv");
+    }
+    snapshot_close(&snapshot);
+    put_bool(out,"available",possible);
+    if(!possible) put_string(out,"reason",error.code ? error.code : "guard_unavailable");
+    return out;
+}
 J *backend_query(const char *method,J *request,const BackendPermissions *permissions,const char *peer,Error *error) {
     bool data=str_eq(method,"data"),summary=str_eq(method,"status"),online=str_eq(method,"online"),
         client=str_eq(method,"client-status"),export=str_eq(method,"download"),proxy=str_eq(method,"proxy-status"),guard=str_eq(method,"guard-status");
     if(!data && !summary && !online && !client && !export && !proxy && !guard) { fail(error,"bad_request"); return NULL; }
     const char *guard_peer=permissions && permissions->write && permissions->settings && permissions->guard ? peer : NULL;
-    if(guard) return guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,true);
+    if(guard) return guard_status_query(guard_peer);
     if(online || summary) {
         bool running=service_running(); J *out=online_status(running,false,error);
         if(out) {
@@ -117,7 +134,7 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
             J *configuration=project_configuration(&snapshot,permissions,&observed);
             json_object_object_foreach(configuration,key,value) json_object_object_add(out,key,json_object_get(value));
             json_object_put(configuration);
-            json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,true));
+            json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,false));
         }
     }
     snapshot_close(&snapshot); return out;

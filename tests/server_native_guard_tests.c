@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "guard_ownership.h"
+#include "guard_preflight.h"
 #include "guard_state.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -131,6 +132,41 @@ static void ownership(void) {
     value=next; CHECK(guard_file_change(&value,json_object_array_get_idx(files,1),true,&next)==GUARD_REPLACE && !next.exists);
     json_object_put(state);
 }
+static void eligibility(void) {
+    Error err={0}; GuardInfo info={0}; J *settings=settings_defaults();
+    put_string(settings,"ipaddr","198.51.100.0"); put_string(settings,"netmask","255.255.255.0");
+    J *interfaces=json("{\"interface\":[{\"interface\":\"lan\",\"up\":true,\"l3_device\":\"br-lan\","
+        "\"ipv4-address\":[{\"address\":\"192.0.2.1\",\"mask\":24}]}]}");
+    J *http=json("[{\"listen_http\":[\"0.0.0.0:81\",\"0.0.0.0:80\"],\"listen_https\":\"[::]:8443\"}]"),*ssh=json("[{\"Port\":\"2222\"}]");
+    CHECK(guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err));
+    CHECK(str_eq(info.device,"br-lan") && str_eq(info.lan_network,"192.0.2.0") && str_eq(info.admin,ADMIN) && str_eq(info.dns,"198.51.100.1"));
+    CHECK(info.tcp==10443 && info.udp==10443 && info.management_count==6 && info.management[2]==81 && info.management[4]==2222 && info.management[5]==8443);
+    put_string(settings,"admin",ADMIN); /* Browser fields cannot stand in for the transport peer. */
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,NULL,&info,&err) && str_eq(err.code,"guard_admin_not_lan")); err.code=NULL;
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,"192.0.2.1",&info,&err) && str_eq(err.code,"guard_admin_not_lan")); err.code=NULL;
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,"192.0.2.255",&info,&err) && str_eq(err.code,"guard_admin_not_lan")); err.code=NULL;
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,"203.0.113.10",&info,&err) && str_eq(err.code,"guard_admin_not_lan")); err.code=NULL;
+    CHECK(!guard_parameters(settings,NULL,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_requires_lan")); err.code=NULL;
+    J *rows=member(interfaces,"interface"),*lan=json_object_array_get_idx(rows,0),*wan=json("{\"interface\":\"wan\",\"up\":true}");
+    json_object_array_add(rows,wan);
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_side_router_only")); err.code=NULL;
+    put_string(wan,"up","0");
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_side_router_only")); err.code=NULL;
+    put_bool(wan,"up",false);
+    put_string(lan,"l3_device","br-\"bad");
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_requires_lan")); err.code=NULL;
+    put_string(lan,"l3_device","br-lan"); put_string(settings,"port","8443");
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_port_conflict")); err.code=NULL;
+    put_string(settings,"port","10443"); put_string(settings,"udp_port","65536");
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"invalid_port")); err.code=NULL;
+    put_string(settings,"udp_port","4443"); put_string(settings,"udp","0");
+    CHECK(guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && !info.udp_enabled && info.udp==4443);
+    put_string(settings,"ipaddr","192.0.2.0");
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_pool_overlap")); err.code=NULL;
+    put_string(settings,"ipaddr","198.51.100.0"); put_string(settings,"account_policy","1"); put_string(settings,"proxy_mode","gateway");
+    CHECK(!guard_parameters(settings,interfaces,http,ssh,ADMIN,&info,&err) && str_eq(err.code,"guard_requires_adapter"));
+    json_object_put(settings); json_object_put(interfaces); json_object_put(http); json_object_put(ssh);
+}
 int main(void) {
-    schema(); transitions(); status(); ownership(); printf("%u native guard journal and ownership checks\n",checks); return 0;
+    schema(); transitions(); status(); ownership(); eligibility(); printf("%u native guard checks\n",checks); return 0;
 }

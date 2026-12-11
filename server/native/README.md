@@ -25,7 +25,8 @@
 - certificate.c、profile.c、distribution.c：直接使用 GnuTLS 校验证书私钥匹配、SPKI pin、CA 链、TLS 服务端用途和主机名；导出 CA 前拒绝非证书数据，导出前复核证书快照。保持 `.vpn` 版本 1、原平台选项和文件名。无 Lua 或子进程依赖的证书校验，不影响客户端程序。
 - management.c：管理动作共用租约、恢复日志、修订校验和 UCI 暂存冲突检查。动作仍是内部接口，未接认证 RPC；Guard 状态存在时拒绝原生设置变更。服务操作保留停止/重启确认，只有在开始执行前未取得租约的 `busy` 允许后台重试。
 - read_model.c：独立投影保存设置与账号、在线概要/明细、证书能力、代理诊断和已保存的 Guard 状态；只把 UI 所需字段放入响应，不返回密码哈希，缺少经认证的权限上下文时默认为只读。APK 版本从本地元数据有界流读。这些接口未替换生产 Lua。
-- guard_state.c、guard_ownership.c：验证并只读投影旧 Guard v5 状态；损坏日志报告需要恢复，不覆盖原件。确认要求有效期限、原管理员 IPv4 和一次性令牌；读接口只有在已验证相应权限且可信 HTTP 对端与原管理员一致时才返回令牌。恢复比较原始快照、已应用值和当前值，保留其他编辑器的更改。状态转换及 UCI 合并目前仅在内存执行；尚未接入实时资格探测、持久化工作进程、网络规则应用和服务恢复。
+- guard_state.c、guard_ownership.c：验证并只读投影旧 Guard v5 状态；损坏日志报告需要恢复，不覆盖原件。确认要求有效期限、原管理员 IPv4 和一次性令牌；读接口只有在已验证相应权限且可信 HTTP 对端与原管理员一致时才返回令牌。恢复比较原始快照、已应用值和当前值，保留其他编辑器的更改。状态转换和 UCI 合并目前仅在内存执行；尚未接入持久化工作进程、网络规则应用和服务恢复。
+- guard_preflight.c：按需读取 Guard 可用性。一次 netifd 快照验证 LAN/WAN，区分 WAN 不存在与查询失败；检查管理端地址、代理模式、端口冲突、硬件加速旁路及 VPN 地址池。浏览器请求字段不能补填管理端地址。该模块只读，仍未接生产管理入口。
 
 Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c/GnuTLS/libcrypt 开发包、OpenSSL 命令行和 Python lupa，运行 `sh scripts/test-native-server.sh`。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试（含账号动作故障回滚）及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 
@@ -44,4 +45,4 @@ python3 scripts/package-server.py /path/to/sdk --native-check
 
 输出在 `dist/native-check/<architecture>/`，含 APK、ELF 依赖核查、源码和 SHA256。打包脚本用 SDK 自带的宿主 `apk extract` 审计最终 APK，`BUILDINFO.json` 的 `binary_bytes` 和 `binary_sha256` 来自解包后的 ELF，而不是裁剪前的暂存目录。先核对校验和、固件架构和共享库 ABI。仅在测试设备上提取该 APK 的 `usr/libexec/lansyra-native-check` 到 `/tmp` 并运行 `--version` 和 `--check`；后者需 root 仅读出当前配置修订、ocserv 版本和证书能力，不写入 UCI、不输出密码/密钥、不注册 RPC、不重启任何服务。此 APK **不进入**生产 `install.sh`，不是升级包。
 
-最终入口仍需静态管理界面、受 rpcd 会话与 ACL 保护的 JSON-RPC，以及独立工作进程，避免长操作阻塞全局 rpcd 事件循环。Guard 恢复与管理员地址可信来源、完整读接口、生产安装/卸载切换和实机端到端验收完成前保留旧实现，不删除仍在使用的 Lua、UCI 或恢复资料。
+最终入口仍需静态管理界面、受 rpcd 会话与 ACL 保护的 JSON-RPC，以及独立工作进程，避免长操作阻塞全局 rpcd 事件循环。Guard 地址只能由经过认证的 HTTP 边界从连接对端取得，并通过只有本机受信任进程能调用的接口传递；普通 JSON-RPC 请求参数和转发头不可提供或覆盖该值。若连接对端不可验证，应禁用相应操作。Guard 恢复、生产安装/卸载切换和实机端到端验收完成前保留旧实现，不删除仍在使用的 Lua、UCI 或恢复资料。

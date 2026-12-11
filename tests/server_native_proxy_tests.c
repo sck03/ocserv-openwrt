@@ -10,12 +10,13 @@ static unsigned checks;
 #define CHECK(x) do { checks++; if(!(x)) { fprintf(stderr,"check failed %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
 
 typedef struct {
-    bool managed,external,no_ingress,no_tproxy,invalid_route,unknown_rule;
+    bool managed,managed_installed,external,no_ingress,no_tproxy,invalid_route,unknown_rule;
     unsigned services,commands;
 } Fixture;
 
 static bool installed(const char *name,void *context) {
-    return ((Fixture *)context)->external && str_eq(name,"passwall");
+    Fixture *f=context;
+    return (f->external && str_eq(name,"passwall")) || (f->managed_installed && str_eq(name,"nikki"));
 }
 static J *service_list(const char *name,void *context) {
     Fixture *f=context; f->services++;
@@ -101,6 +102,12 @@ int main(void) {
     result=proxy_diagnostics(&config,settings,&probe,&error); tun=member(result,"tun");
     CHECK(tun && !member(tun,"device") && !member(tun,"rule")); json_object_put(result);
 
+    CHECK(!proxy_detect_live(&config,&probe,&error) && str_eq(error.code,"guard_requires_proxy")); error.code=NULL;
+    f.managed_installed=true;
+    CHECK(proxy_detect_live(&config,&probe,&error)==proxy_provider("nikki"));
+    CHECK(config_string(&config,"nikki","config","core_only","1",&error));
+    CHECK(!proxy_detect_live(&config,&probe,&error) && str_eq(error.code,"guard_proxy_mode")); error.code=NULL;
+
     f.managed=false; f.commands=0;
     result=proxy_diagnostics(&config,settings,&probe,&error);
     CHECK(result && !flag(result,"running") && flag(result,"supported") && f.commands==0); json_object_put(result);
@@ -111,6 +118,7 @@ int main(void) {
     result=proxy_diagnostics(&config,settings,&probe,&error);
     CHECK(result && field_eq(result,"proxy","passwall") && flag(result,"running") && !flag(result,"supported") && f.commands==0);
     json_object_put(result);
+    CHECK(!proxy_detect_live(&config,&probe,&error) && str_eq(error.code,"guard_proxy_unsupported")); error.code=NULL;
     f.external=false;
     result=proxy_diagnostics(&config,settings,&probe,&error);
     CHECK(!result && str_eq(error.code,"guard_requires_proxy")); error.code=NULL;

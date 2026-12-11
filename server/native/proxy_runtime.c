@@ -185,6 +185,21 @@ const ProxyProvider *proxy_select_live(Config *config,const ProxyProbe *probe,Er
     }
     return selected;
 }
+const ProxyProvider *proxy_detect_live(Config *config,const ProxyProbe *probe,Error *error) {
+    if(!probe) probe=&default_probe;
+    const ProxyProvider *selected=proxy_select_live(config,probe,error);
+    const char *name=selected ? selected->name : NULL;
+    if(selected && !selected->enabled_option) { fail(error,"guard_proxy_unsupported"); return NULL; }
+    if(!selected || !probe->installed(name,probe->context) || !provider_running(selected,probe)) { fail(error,"guard_requires_proxy"); return NULL; }
+    if(selected->ingress) {
+        const char *tcp=config_get(config,name,"proxy","tcp_mode",NULL),*udp=config_get(config,name,"proxy","udp_mode",NULL);
+        if(str_eq(config_get(config,name,"config","core_only",NULL),"1") ||
+            !(str_eq(tcp,"redirect") || str_eq(tcp,"tproxy") || str_eq(tcp,"tun")) || !(str_eq(udp,"tproxy") || str_eq(udp,"tun"))) {
+            fail(error,"guard_proxy_mode"); return NULL;
+        }
+    }
+    return selected;
+}
 static bool ingress_ready(const ProxyProvider *provider,const ProxyProbe *probe) {
     if(!provider->ingress) return true;
     const char *args[]={"/usr/sbin/nft","list","set","inet",provider->table,provider->ingress,NULL}; Text output={0};

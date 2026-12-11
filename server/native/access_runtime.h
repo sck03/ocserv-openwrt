@@ -19,4 +19,5 @@ bool access_revoke(const char *,Error *);
 bool access_event(Error *);
 bool access_stop(Error *);
 bool access_topology(J *,char[16],char[16],Error *);
+bool access_offload_supported(Error *);
 #endif
