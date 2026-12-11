@@ -121,9 +121,15 @@ static char *section_id(Config *config,const char *name) {
 static void check_effect(J *response,const char *expected) {
     CHECK(response && field_eq(response,"effect",expected)); json_object_put(response);
 }
-static void check_passwd(Fixture *f,bool has_bob) {
+static void check_passwd(Fixture *f,const char *username,bool expected) {
     File file={0}; Error error={0}; CHECK(file_read(f->passwd,FILE_LIMIT,&file,&error) && file.exists);
-    CHECK((strstr(file.data,"bob:*:")!=NULL)==has_bob); CHECK(strstr(file.data,"StrongPassword42")==NULL);
+    bool found=false; size_t name_length=strlen(username);
+    for(size_t offset=0;offset<file.length;) {
+        size_t end=offset; while(end<file.length && file.data[end]!=10) end++;
+        if(end-offset>name_length && !memcmp(file.data+offset,username,name_length) && file.data[offset+name_length]==':') found=true;
+        offset=end<file.length ? end+1 : end;
+    }
+    CHECK(found==expected); CHECK(strstr(file.data,"StrongPassword42")==NULL);
     file_free(&file);
 }
 static void local_actions(Fixture *f) {
@@ -137,14 +143,14 @@ static void local_actions(Fixture *f) {
     CHECK(verified && !strcmp(verified,hash)); memset(&crypt_state,0,sizeof(crypt_state)); free(bob_section);
     CHECK(!strcmp(config_get(&snapshot.uci,"ocserv","broken","password",""),"invalid"));
     CHECK(!strcmp(config_get(&snapshot.uci,"ocserv","broken","legacy",""),"keep-me"));
-    check_passwd(f,true);
+    check_passwd(f,"bob",true);
     char *bob=section_id(&snapshot.uci,"bob"); CHECK(bob && *bob); snapshot_close(&snapshot);
 
     open_snapshot(&snapshot,f); request=delete_request(bob);
     check_effect(account_action_at(&snapshot,request,&rt,&error),"saved"); CHECK(!error.code); json_object_put(request); free(bob);
     char *missing=section_id(&snapshot.uci,"bob"); CHECK(!missing); free(missing);
     CHECK(!strcmp(config_get(&snapshot.uci,"ocserv","broken","password",""),"invalid"));
-    check_passwd(f,false); snapshot_close(&snapshot);
+    check_passwd(f,"bob",false); snapshot_close(&snapshot);
 }
 static void account_policy_actions(Fixture *f) {
     Snapshot snapshot={0}; open_snapshot(&snapshot,f); AccountRuntime rt=runtime(f); Error error={0};
@@ -196,7 +202,7 @@ static void live_actions(Fixture *f) {
     response=account_action_at(&snapshot,request,&rt,&error);
     CHECK(!response && str_eq(error.code,"terminate_failed") && f->absent_calls==1);
     CHECK(f->recovery_commands==commands+1 && f->recovery_waits==1);
-    json_object_put(request); error.code=NULL; check_passwd(f,true); snapshot_close(&snapshot);
+    json_object_put(request); error.code=NULL; check_passwd(f,"alice",true); snapshot_close(&snapshot);
     open_snapshot(&snapshot,f); alice=section_id(&snapshot.uci,"alice"); CHECK(alice);
     CHECK(!strcmp(config_get(&snapshot.uci,"ocserv",alice,"group",""),"staff")); free(alice); snapshot_close(&snapshot);
 }
