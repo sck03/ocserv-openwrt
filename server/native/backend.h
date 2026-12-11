@@ -15,6 +15,7 @@ typedef struct {
     char revision[25];
     Journal journal;
 } Snapshot;
+typedef struct { bool write,settings,guard; } BackendPermissions;
 bool snapshot_open(Snapshot *,Error *);
 bool snapshot_current(const Snapshot *,Error *);
 void snapshot_close(Snapshot *);
@@ -39,7 +40,7 @@ bool access_revoke(const char *,Error *);
 bool access_event(Error *);
 bool access_topology(J *,char[16],char[16],Error *);
 J *backend_action(J *,const char *,Error *);
-J *backend_query(const char *,J *,J *,const char *,Error *);
+J *backend_query(const char *,J *,const BackendPermissions *,Error *);
 J *settings_action(Snapshot *,J *,Error *);
 J *account_action(Snapshot *,J *,Error *);
 J *guard_action(J *,const char *,Error *);

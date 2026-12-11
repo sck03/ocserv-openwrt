@@ -6,6 +6,7 @@
 #include "proxy_runtime.h"
 #include "transaction.h"
 #include "online.h"
+#include "read_model.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,8 +230,42 @@ static void check_absent(const char *prefix) {
     const char *suffix[]={".conf",".passwd"};
     for(size_t i=0;i<2;i++) { Text path={0}; File file={0}; Error error={0}; text_format(&path,"%s%s",prefix,suffix[i]); CHECK(file_read(path.data,FILE_LIMIT,&file,&error) && !file.exists); file_free(&file); text_free(&path); }
 }
+static void read_model_tests(const char *root) {
+    Text path={0}; text_format(&path,"%s/apk-fixture",root); Error error={0}; char version[65];
+    const char installed[]="P:other-package\nV:2.0\n\nP:luci-app-ocserv-easy\nT:large description\nV:0.17.0-r1\n\nP:another\nV:3.0\n";
+    CHECK(file_write(path.data,installed,sizeof(installed)-1,FILE_LIMIT,&error));
+    CHECK(read_package_version(path.data,version) && !strcmp(version,"0.17.0-r1"));
+    const char *invalid[]={"P:luci-app-ocserv-easy\n\nV:0.17.0-r1\n","P:luci-app-ocserv-easy\nV:0.17.0-r1", "P:luci-app-ocserv-easy\nV:do not print\n"};
+    for(size_t i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
+        CHECK(file_write(path.data,invalid[i],strlen(invalid[i]),FILE_LIMIT,&error) && !read_package_version(path.data,version));
+    }
+    CHECK(!unlink(path.data)); text_free(&path);
+    CHECK(str_eq(mptcp_policy("\t 1\n",4),"enabled") && str_eq(mptcp_policy("0\n",2),"disabled"));
+    CHECK(str_eq(mptcp_policy("1\000\n",3),"unavailable") && str_eq(mptcp_policy(NULL,0),"unavailable"));
+
+    Snapshot snapshot={.firewall={.exists=true}}; CHECK(config_open(&snapshot.uci,&error));
+    File oc={.data="config ocserv 'config'\n  option auth 'plain'\n",.exists=true}; oc.length=strlen(oc.data);
+    File fw={.data="config defaults 'managed'\n",.exists=true}; fw.length=strlen(fw.data);
+    CHECK(config_import(&snapshot.uci,"ocserv",&oc,&error) && config_import(&snapshot.uci,"firewall",&fw,&error));
+    snapshot.config=config_section(&snapshot.uci,"ocserv","config");
+    snapshot.users=json("[{\"id\":\"user1\",\"name\":\"alice\",\"group\":\"*\",\"password\":\"do-not-expose-this\",\"access\":\"direct\"}]");
+    snapshot.dns=json("[{\"ip\":\"1.1.1.1\"}]"); snapshot.routes=json("[]"); strcpy(snapshot.revision,"expected-version");
+    ReadCapabilities runtime={.version="1.6.1",.ui_version="0.17.0-r1",.mptcp="enabled",.autostart=true};
+    J *out=project_configuration(&snapshot,NULL,&runtime); J *permissions=member(out,"permissions");
+    CHECK(!flag(permissions,"write") && !flag(permissions,"settings") && !flag(permissions,"guard"));
+    CHECK(flag(out,"supported") && flag(out,"settings_supported") && flag(out,"autostart") && flag(out,"firewall_sync"));
+    CHECK(field_eq(out,"revision","expected-version") && field_eq(out,"ui_version","0.17.0-r1"));
+    CHECK(array_limit(member(out,"client_targets"),5) && json_object_array_length(member(out,"client_targets"))==5);
+    CHECK(!strstr(json_object_to_json_string(out),"do-not-expose-this"));
+    json_object_put(out);
+    BackendPermissions rights={.write=true,.guard=true};
+    out=project_configuration(&snapshot,&rights,&runtime); permissions=member(out,"permissions");
+    CHECK(flag(permissions,"write") && !flag(permissions,"settings") && !flag(permissions,"guard"));
+    json_object_put(out); snapshot_close(&snapshot);
+    CHECK(!backend_query("unknown",NULL,NULL,&error) && str_eq(error.code,"bad_request"));
+}
 int main(void) {
-    settings_action_tests(); char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests(); transaction_tests(root); online_tests(root);
+    settings_action_tests(); char root[]="/tmp/lansyra-runtime-XXXXXX"; CHECK(mkdtemp(root)); service_tests(root); proxy_tests(); transaction_tests(root); online_tests(root); read_model_tests(root);
     Text prefix={0}; text_format(&prefix,"%s/preflight",root);
     Fixture fixture={.prefix=prefix.data}; RuntimeRunner runner={.execute=execute,.context=&fixture};
     const char *config="auth = \"plain[passwd=/var/etc/ocpasswd]\"\n"; Error error={0};

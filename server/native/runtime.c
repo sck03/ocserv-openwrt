@@ -71,16 +71,6 @@ static bool var_etc_ready(Error *error) {
     }
     return S_ISDIR(st.st_mode) ? true : fail(error,"write_failed");
 }
-static bool snapshot_current(Snapshot *s,Error *error) {
-    const char *paths[]={"/etc/config/ocserv","/etc/ocserv/ocserv.conf.template","/etc/ocserv/ocserv.conf.local"};
-    const File *expected[]={&s->source,&s->template,&s->extra};
-    for(size_t i=0;i<3;i++) {
-        File current={0}; bool ok=file_read(paths[i],FILE_LIMIT,&current,error);
-        if(ok && !file_equal(&current,expected[i])) ok=fail(error,"stale_revision");
-        file_free(&current); if(!ok) return false;
-    }
-    return true;
-}
 static bool restore_file(const char *path,const File *before,const File *after,Error *error) {
     File current={0}; bool ok=file_read(path,FILE_LIMIT,&current,error);
     if(!ok) { file_free(&current); return false; }
