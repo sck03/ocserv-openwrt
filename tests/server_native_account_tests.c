@@ -171,26 +171,34 @@ static void account_policy_actions(Fixture *f) {
 }
 static void live_actions(Fixture *f) {
     f->running=true; AccountRuntime rt=runtime(f); Snapshot snapshot={0}; open_snapshot(&snapshot,f); Error error={0};
-    J *request=save_request("alice","alice","","staff"); f->supported=false;
+    char *alice=section_id(&snapshot.uci,"alice");
+    if(!alice) {
+        J *create=save_request(NULL,"alice","StrongPassword42","*");
+        check_effect(account_action_at(&snapshot,create,&rt,&error),"updated_live"); CHECK(!error.code); json_object_put(create); snapshot_close(&snapshot);
+        open_snapshot(&snapshot,f); alice=section_id(&snapshot.uci,"alice");
+    }
+    CHECK(alice && *alice);
+    J *request=save_request(alice,"alice","","staff"); f->supported=false;
     J *response=account_action_at(&snapshot,request,&rt,&error);
     CHECK(!response && str_eq(error.code,"upgrade_required") && f->capability_calls==1 && f->terminate_calls==0);
     json_object_put(request); error.code=NULL;
-    request=save_request("alice","alice","","staff"); f->supported=true; f->terminate_status=0;
+    request=save_request(alice,"alice","","staff"); f->supported=true; f->terminate_status=0;
     check_effect(account_action_at(&snapshot,request,&rt,&error),"terminated"); CHECK(!error.code && f->terminate_calls==1 && f->invalidate_calls==1);
-    json_object_put(request); CHECK(!strcmp(config_get(&snapshot.uci,"ocserv","alice","group",""),"staff")); snapshot_close(&snapshot);
+    json_object_put(request); CHECK(!strcmp(config_get(&snapshot.uci,"ocserv",alice,"group",""),"staff")); free(alice); snapshot_close(&snapshot);
 
     open_snapshot(&snapshot,f); request=save_request(NULL,"charlie","StrongPassword42","*");
     check_effect(account_action_at(&snapshot,request,&rt,&error),"updated_live"); CHECK(!error.code && f->terminate_calls==1);
     json_object_put(request); snapshot_close(&snapshot);
 
-    open_snapshot(&snapshot,f); request=save_request("alice","alice","","staff2");
+    open_snapshot(&snapshot,f); alice=section_id(&snapshot.uci,"alice"); CHECK(alice);
+    request=save_request(alice,"alice","","staff2"); free(alice);
     f->terminate_status=1; f->absent=false; unsigned commands=f->recovery_commands;
     response=account_action_at(&snapshot,request,&rt,&error);
     CHECK(!response && str_eq(error.code,"terminate_failed") && f->absent_calls==1);
     CHECK(f->recovery_commands==commands+1 && f->recovery_waits==1);
     json_object_put(request); error.code=NULL; check_passwd(f,true); snapshot_close(&snapshot);
-    open_snapshot(&snapshot,f);
-    CHECK(!strcmp(config_get(&snapshot.uci,"ocserv","alice","group",""),"staff")); snapshot_close(&snapshot);
+    open_snapshot(&snapshot,f); alice=section_id(&snapshot.uci,"alice"); CHECK(alice);
+    CHECK(!strcmp(config_get(&snapshot.uci,"ocserv",alice,"group",""),"staff")); free(alice); snapshot_close(&snapshot);
 }
 static void preflight_failures(Fixture *f) {
     f->running=false; Snapshot snapshot={0}; open_snapshot(&snapshot,f); AccountRuntime rt=runtime(f); Error error={0};
