@@ -13,5 +13,14 @@ typedef struct {
     void *context;
 } TransactionHooks;
 bool transaction_begin_at(Snapshot *,bool,bool,const char *,const char *,Error *);
+bool transaction_begin_checked_at(Snapshot *,bool,bool,const char *,const char *,Error *);
+bool transaction_begin_checked(Snapshot *,bool,bool,Error *);
+bool transaction_abort_with_hooks(Snapshot *,const TransactionHooks *,Error *);
+bool transaction_abort(Snapshot *,Error *);
+bool transaction_finish_with_hooks(Snapshot *,const TransactionHooks *,Error *);
+bool transaction_finish(Snapshot *,Error *);
+bool transaction_commit_config(Snapshot *,const char *,const File *,Error *);
+bool transaction_mark_service_at(Snapshot *,void (*)(void *),void *,Error *);
+bool transaction_mark_service(Snapshot *,Error *);
 bool transaction_recover_journal(Journal *,bool,const TransactionHooks *,Error *);
 #endif

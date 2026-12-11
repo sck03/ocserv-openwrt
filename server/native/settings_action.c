@@ -101,36 +101,6 @@ void settings_impact_token(Snapshot *snapshot,bool running,bool changed,bool fir
 }
 static bool effect_is(J *request,const char *name) { return field_eq(request,"action",name); }
 static J *effect(const char *name) { J *out=json_object_new_object(); put_string(out,"effect",name); return out; }
-static bool begin_transaction(Snapshot *snapshot,bool running,bool firewall,Error *error) {
-    bool ok=transaction_begin(snapshot,running,firewall,error);
-    if(!ok&&snapshot->journal.state) {
-        const char *cause=error->code; Error rollback={0};
-        if(!transaction_recover_journal(&snapshot->journal,false,NULL,&rollback)) error->code="rollback_failed";
-        else error->code=cause;
-    }
-    return ok;
-}
-static bool rollback_transaction(Snapshot *snapshot,Error *error) {
-    const char *cause=error->code ? error->code : "write_failed"; Error rollback={0};
-    if(!transaction_recover_journal(&snapshot->journal,false,NULL,&rollback)) error->code="rollback_failed";
-    else error->code=cause;
-    return false;
-}
-static bool finish_transaction(Snapshot *snapshot,Error *error) {
-    if(journal_finish(&snapshot->journal,error)) return true;
-    return rollback_transaction(snapshot,error);
-}
-static bool commit_config(Snapshot *snapshot,const char *package,const File *before,Error *error) {
-    File after={0}; bool ok=config_export(&snapshot->uci,package,&after,error);
-    if(ok) ok=transaction_commit_from(snapshot,package,before,&after,error);
-    file_free(&after); return ok;
-}
-static bool mark_service(Snapshot *snapshot,Error *error) {
-    bool first=!flag(snapshot->journal.state,"service");
-    if(!journal_mark(&snapshot->journal,"service",NULL,error)) return false;
-    if(first) online_invalidate();
-    return true;
-}
 static bool service_command_as(const char *service,unsigned timeout,const char *action,const char *code,Error *error) {
     Error step={0};
     return service_command(service,timeout,action,&step) || fail(error,code);
@@ -170,7 +140,7 @@ static bool write_settings(Config *config,J *values,Error *error) {
     return true;
 }
 static bool restart_service(Snapshot *snapshot,Error *error) {
-    if(!mark_service(snapshot,error)) return false;
+    if(!transaction_mark_service(snapshot,error)) return false;
     if(!service_command_as("ocserv",15,"restart","restart_failed",error)) return false;
     if(!service_wait(true,"restart_failed",error)) return false;
     return true;
@@ -179,7 +149,7 @@ static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *i
     const File proxies[3],const char *proxy_name,bool proxy_changed,bool proxy_enabled,bool running,Error *error) {
     bool account_changed=flag(impact,"account_rules"),reload=flag(impact,"firewall_reload");
     if(account_changed&&running) {
-        if(!mark_service(snapshot,error)) return false;
+        if(!transaction_mark_service(snapshot,error)) return false;
         if(!service_command("ocserv",15,"stop",error)) return fail(error,"service_failed");
         if(!service_wait(false,"service_failed",error)) return false;
     }
@@ -188,11 +158,11 @@ static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *i
         if(!snapshot->firewall.exists) return fail(error,"firewall_unavailable");
         if(!firewall_apply(&snapshot->uci,values,error)) return false;
     }
-    if(!commit_config(snapshot,"ocserv",&snapshot->source,error)) return false;
+    if(!transaction_commit_config(snapshot,"ocserv",&snapshot->source,error)) return false;
     if(proxy_changed&&proxy_name) {
         if(!journal_mark(&snapshot->journal,"proxy",proxy_name,error)||!proxy_apply(&snapshot->uci,proxy_plan_value,error)) return false;
         size_t index=!strcmp(proxy_name,proxy_names[0]) ? 0 : !strcmp(proxy_name,proxy_names[1]) ? 1 : 2;
-        if(!commit_config(snapshot,proxy_name,&proxies[index],error)) return false;
+        if(!transaction_commit_config(snapshot,proxy_name,&proxies[index],error)) return false;
         J *file=member(proxy_plan_value,"file"); const char *before=string_value(member(file,"before")),*after=string_value(member(file,"after"));
         if(before&&after) {
             const char *suffix=!strcmp(proxy_name,"nikki") ? "nikki_template" : "momo_template";
@@ -205,7 +175,7 @@ static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *i
         if(!journal_mark(&snapshot->journal,"access",NULL,error)||!access_prepare(error)) return false;
     }
     if(reload) {
-        if(!commit_config(snapshot,"firewall",&snapshot->firewall,error)||!reload_firewall(snapshot,error)) return false;
+        if(!transaction_commit_config(snapshot,"firewall",&snapshot->firewall,error)||!reload_firewall(snapshot,error)) return false;
     }
     if(proxy_changed&&proxy_name) {
         if(!service_command_as(proxy_name,90,"restart","guard_proxy_failed",error)) return false;
@@ -271,21 +241,21 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     }
     if(json_object_equal(previous,proposed)&&firewall_aligned&&!proxy_changed) {
         if(str_eq(string_member(values,"easy_public_url",""),string_member(previous,"easy_public_url",""))) { response=effect("unchanged"); goto done; }
-        if(!begin_transaction(snapshot,running,false,error)) goto done;
+        if(!transaction_begin_checked(snapshot,running,false,error)) goto done;
         if(!config_set(&snapshot->uci,"ocserv","config","easy_public_url",member(values,"easy_public_url"),error)||
-           !commit_config(snapshot,"ocserv",&snapshot->source,error)) { rollback_transaction(snapshot,error); goto done; }
-        if(!finish_transaction(snapshot,error)) goto done;
+           !transaction_commit_config(snapshot,"ocserv",&snapshot->source,error)) { transaction_abort(snapshot,error); goto done; }
+        if(!transaction_finish(snapshot,error)) goto done;
         response=effect("address_saved"); goto done;
     }
     if(json_object_equal(previous,proposed)&&!proxy_changed) {
         if(!snapshot->firewall.exists) { fail(error,"firewall_unavailable"); goto done; }
-        if(!begin_transaction(snapshot,running,true,error)) goto done;
+        if(!transaction_begin_checked(snapshot,running,true,error)) goto done;
         bool ok=true;
         if(!str_eq(string_member(values,"easy_public_url",""),string_member(previous,"easy_public_url","")))
-            ok=config_set(&snapshot->uci,"ocserv","config","easy_public_url",member(values,"easy_public_url"),error)&&commit_config(snapshot,"ocserv",&snapshot->source,error);
-        if(ok) ok=firewall_apply(&snapshot->uci,previous,error)&&commit_config(snapshot,"firewall",&snapshot->firewall,error)&&reload_firewall(snapshot,error);
-        if(!ok) { rollback_transaction(snapshot,error); goto done; }
-        if(!finish_transaction(snapshot,error)) goto done;
+            ok=config_set(&snapshot->uci,"ocserv","config","easy_public_url",member(values,"easy_public_url"),error)&&transaction_commit_config(snapshot,"ocserv",&snapshot->source,error);
+        if(ok) ok=firewall_apply(&snapshot->uci,previous,error)&&transaction_commit_config(snapshot,"firewall",&snapshot->firewall,error)&&reload_firewall(snapshot,error);
+        if(!ok) { transaction_abort(snapshot,error); goto done; }
+        if(!transaction_finish(snapshot,error)) goto done;
         response=effect("firewall_repaired"); goto done;
     }
     if(!config_load(&snapshot->uci,"dhcp",error)) goto done;
@@ -297,8 +267,7 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     json_object_put(candidate_config); json_object_put(dnsmasq);
     if(!candidate) goto done;
     if(!standard_auth(candidate)) { free(candidate); fail(error,"custom_auth_file"); goto done; }
-    if(running&&!json_object_is_type(member(request,"allow_restart"),json_type_boolean)) { fail(error,"restart_confirmation_required"); goto done; }
-    if(running&&!json_object_get_boolean(member(request,"allow_restart"))) { fail(error,"restart_confirmation_required"); goto done; }
+    if(!settings_confirm_restart(request,running,&candidate,error)) goto done;
     char *passwd=password_file(snapshot->users,error);
     if(!passwd) { free(candidate); goto done; }
     bool ready=service_certificates(error);
@@ -306,11 +275,11 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     if(ready) ready=runtime_check(candidate,passwd,error);
     free(candidate); free(passwd); if(!ready) goto done;
     if(!snapshot->firewall.exists) { fail(error,"firewall_unavailable"); goto done; }
-    if(!begin_transaction(snapshot,running,flag(impact,"firewall_reload"),error)) goto done;
+    if(!transaction_begin_checked(snapshot,running,flag(impact,"firewall_reload"),error)) goto done;
     if(!apply_transaction(snapshot,values,dns,routes,impact,proxy_plan_value,proxies,proxy_name,proxy_changed,proxy_enabled,running,error)) {
-        rollback_transaction(snapshot,error); goto done;
+        transaction_abort(snapshot,error); goto done;
     }
-    if(!finish_transaction(snapshot,error)) goto done;
+    if(!transaction_finish(snapshot,error)) goto done;
     response=effect(running ? "restarted" : "saved"); json_object_object_add(response,"impact",clone(impact));
 done:
     if(error->code) { json_object_put(response); response=NULL; }

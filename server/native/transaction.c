@@ -44,6 +44,18 @@ bool transaction_begin_at(Snapshot *snapshot,bool was_running,bool include_firew
 bool transaction_begin(Snapshot *snapshot,bool was_running,bool include_firewall,Error *error) {
     return transaction_begin_at(snapshot,was_running,include_firewall,"/etc/ocserv/easy-backup","/var/etc/ocpasswd",error);
 }
+bool transaction_begin_checked_at(Snapshot *snapshot,bool was_running,bool firewall,const char *backup_root,const char *passwd_path,Error *error) {
+    bool ok=transaction_begin_at(snapshot,was_running,firewall,backup_root,passwd_path,error);
+    if(!ok&&snapshot->journal.state) {
+        const char *cause=error->code; Error rollback={0};
+        if(!transaction_recover_journal(&snapshot->journal,false,NULL,&rollback)) error->code="rollback_failed";
+        else error->code=cause;
+    }
+    return ok;
+}
+bool transaction_begin_checked(Snapshot *snapshot,bool was_running,bool firewall,Error *error) {
+    return transaction_begin_checked_at(snapshot,was_running,firewall,"/etc/ocserv/easy-backup","/var/etc/ocpasswd",error);
+}
 static bool snapshot_file(Snapshot *snapshot,const char *name,File **file) {
     if(!strcmp(name,"ocserv")) { *file=&snapshot->source; return true; }
     if(!strcmp(name,"firewall")) { *file=&snapshot->firewall; return true; }
@@ -76,6 +88,20 @@ bool transaction_commit(Snapshot *snapshot,const char *name,const File *after,Er
     bool ok=transaction_commit_from(snapshot,name,before,after,error);
     file_free(&loaded);
     return ok;
+}
+bool transaction_commit_config(Snapshot *snapshot,const char *package,const File *before,Error *error) {
+    File after={0}; bool ok=config_export(&snapshot->uci,package,&after,error);
+    if(ok) ok=transaction_commit_from(snapshot,package,before,&after,error);
+    file_free(&after); return ok;
+}
+bool transaction_mark_service_at(Snapshot *snapshot,void (*invalidate)(void *),void *context,Error *error) {
+    bool first=!flag(snapshot->journal.state,"service");
+    if(!journal_mark(&snapshot->journal,"service",NULL,error)) return false;
+    if(first) { if(invalidate) invalidate(context); else online_invalidate(); }
+    return true;
+}
+bool transaction_mark_service(Snapshot *snapshot,Error *error) {
+    return transaction_mark_service_at(snapshot,NULL,NULL,error);
 }
 static bool rollback_failed(Error *error) { if(error) error->code="rollback_failed"; return false; }
 static bool command_step(const TransactionHooks *hooks,const char *service,unsigned timeout,const char *action,Error *error) {
@@ -133,6 +159,22 @@ bool transaction_recover_journal(Journal *journal,bool boot,const TransactionHoo
         }
     }
     return journal_finish(journal,error) || rollback_failed(error);
+}
+bool transaction_abort_with_hooks(Snapshot *snapshot,const TransactionHooks *hooks,Error *error) {
+    const char *cause=error->code ? error->code : "write_failed"; Error rollback={0};
+    if(!transaction_recover_journal(&snapshot->journal,false,hooks,&rollback)) error->code="rollback_failed";
+    else error->code=cause;
+    return false;
+}
+bool transaction_abort(Snapshot *snapshot,Error *error) {
+    return transaction_abort_with_hooks(snapshot,NULL,error);
+}
+bool transaction_finish_with_hooks(Snapshot *snapshot,const TransactionHooks *hooks,Error *error) {
+    if(journal_finish(&snapshot->journal,error)) return true;
+    return transaction_abort_with_hooks(snapshot,hooks,error);
+}
+bool transaction_finish(Snapshot *snapshot,Error *error) {
+    return transaction_finish_with_hooks(snapshot,NULL,error);
 }
 bool transaction_recover(bool boot,Error *error) {
     Journal journal={.root="/etc/ocserv/easy-transaction",.resolve=transaction_path};

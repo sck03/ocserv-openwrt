@@ -16,7 +16,19 @@ static J *plan(J *before,J *after,bool running,bool proxy,bool firewall,J *flow,
     CHECK(json_object_equal(member(impact,"offloading_preserved"),member(flow,"preserved")));
     return impact;
 }
+static void restart_confirmation(void) {
+    Error error={0}; char *candidate=copy_string("candidate"); J *request=object("{}");
+    CHECK(settings_confirm_restart(request,false,&candidate,&error) && candidate && !error.code); free(candidate);
+    candidate=copy_string("missing-confirmation");
+    CHECK(!settings_confirm_restart(request,true,&candidate,&error) && !candidate && str_eq(error.code,"restart_confirmation_required")); error.code=NULL;
+    candidate=copy_string("denied"); J *denied=object("{\"allow_restart\":false}");
+    CHECK(!settings_confirm_restart(denied,true,&candidate,&error) && !candidate && str_eq(error.code,"restart_confirmation_required")); error.code=NULL;
+    candidate=copy_string("confirmed"); J *allowed=object("{\"allow_restart\":true}");
+    CHECK(settings_confirm_restart(allowed,true,&candidate,&error) && candidate && !strcmp(candidate,"confirmed") && !error.code); free(candidate);
+    json_object_put(request); json_object_put(denied); json_object_put(allowed);
+}
 int main(void) {
+    restart_confirmation();
     J *flow=object("{\"impact\":\"disable\",\"preserved\":2}");
     J *before=object("{\"account_policy\":\"0\",\"port\":\"10443\",\"dns\":[],\"routes\":[]}");
     J *same=clone(before); J *impact=plan(before,same,true,false,true,flow,false,false,false,false,false); json_object_put(impact);

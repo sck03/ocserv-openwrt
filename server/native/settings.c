@@ -157,6 +157,13 @@ static J *routes_validate(J *input,bool enabled,Error *error) {
     }
     if(error->code) { json_object_put(out);return NULL; }return out;
 }
+bool settings_confirm_restart(J *request,bool running,char **candidate,Error *error) {
+    if(!candidate) return fail(error,"bad_request");
+    J *confirmation=member(request,"allow_restart");
+    if(!running || (json_object_is_type(confirmation,json_type_boolean) && json_object_get_boolean(confirmation))) return true;
+    free(*candidate); *candidate=NULL;
+    return fail(error,"restart_confirmation_required");
+}
 J *settings_validate(J *input,Error *error) {
     if(!json_object_is_type(input,json_type_object)) { fail(error,"bad_request");return NULL; }
     J *out=settings_defaults(),*dns=NULL,*routes=NULL,*capacity=NULL,*bandwidth=NULL;

@@ -72,6 +72,25 @@ static int compare_rows(const void *a,const void *b) {
     long first=strtol(string_member(left,"id","0"),NULL,10),second=strtol(string_member(right,"id","0"),NULL,10);
     return first>second ? 1 : first<second ? -1 : 0;
 }
+bool occtl_supports_terminate(void) {
+    const char *help_args[]={"/usr/bin/occtl","--help",NULL};
+    const char *command_args[]={"/usr/bin/occtl","help",NULL};
+    CommandOptions options={.timeout_ms=1000,.limit=COMMAND_LIMIT}; Text help={0},commands={0};
+    (void)command_run(help_args,&options,&help);
+    bool supported=help.data && strstr(help.data,"terminate user");
+    if(!supported) {
+        (void)command_run(command_args,&options,&commands);
+        if(commands.data) text_add(&help,commands.data);
+        supported=help.data && strstr(help.data,"terminate user");
+    }
+    text_free(&help); text_free(&commands); return supported;
+}
+int occtl_terminate_user(const char *name) {
+    if(!username_valid(name)) return 127;
+    const char *args[]={"/usr/bin/occtl","terminate","user",name,NULL};
+    CommandOptions options={.timeout_ms=5000,.limit=COMMAND_LIMIT}; Text output={0};
+    int status=command_run(args,&options,&output); text_free(&output); return status;
+}
 J *occtl_online(void) {
     Online online={json_object_new_array(),json_object_new_object()};
     RowStream stream={.limit=4096,.consume=normalize,.context=&online};

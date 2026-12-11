@@ -59,6 +59,7 @@ J *firewall_sections(J *settings,Error *error);
 J *settings_defaults(void);
 J *settings_read(J *config, J *dns, J *routes);
 J *settings_validate(J *input, Error *error);
+bool settings_confirm_restart(J *,bool,char **,Error *);
 J *settings_impact(J *,J *,bool,bool,bool,J *,bool *,Error *);
 J *dns_validate(const char *url, const char *ipv6_pool, J *addresses, Error *error);
 J *capacity_describe(J *settings, Error *error);

@@ -20,9 +20,9 @@ on:
         type: string
         default: "auto"
       publish_release:
-        description: 全部检查通过后发布到 Releases（仅 main）
+        description: 迁移与实机验收完成后发布到 Releases（仅 main 且需仓库门禁）
         type: boolean
-        default: true
+        default: false
       validate_only:
         description: 仅运行回归检查，跳过六架构编译和发布
         type: boolean
@@ -85,6 +85,7 @@ jobs:
           python tests/build_config_tests.py
           python tests/release_tests.py
           python tests/release_metadata_tests.py
+          python tests/native_release_gate_tests.py
           python tests/server_package_tests.py
           python tests/server_integration.py
           python tests/ocserv_admission_tests.py
@@ -230,7 +231,7 @@ jobs:
   release:
     name: 发布服务端到 Releases
     needs: [validate, server]
-    if: ${{ inputs.publish_release && !inputs.validate_only && github.ref == 'refs/heads/main' }}
+    if: ${{ inputs.publish_release && !inputs.validate_only && github.ref == 'refs/heads/main' && vars.SERVER_NATIVE_MIGRATION_ACCEPTED == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:
