@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "policy.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static unsigned checks;
+#define CHECK(x) do { checks++; if(!(x)) { fprintf(stderr,"check failed %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
+static J *object(const char *text) { Error error={0}; J *value=parse_json(text,strlen(text),false,&error); CHECK(value && !error.code); return value; }
+static J *plan(J *before,J *after,bool running,bool proxy,bool firewall,J *flow,bool expected_change,bool expected_rules,bool expected_restart,bool expected_firewall,bool expected_next) {
+    Error error={0}; bool changed=false; J *impact=settings_impact(before,after,running,proxy,firewall,flow,&changed,&error);
+    CHECK(impact && !error.code && changed==expected_change);
+    CHECK(flag(impact,"account_rules")==expected_rules && flag(impact,"vpn_restart")==expected_restart);
+    CHECK(flag(impact,"firewall_reload")==expected_firewall && flag(impact,"next_start")==expected_next);
+    CHECK(json_object_equal(member(impact,"flow_offloading"),member(flow,"impact")));
+    CHECK(json_object_equal(member(impact,"offloading_preserved"),member(flow,"preserved")));
+    return impact;
+}
+int main(void) {
+    J *flow=object("{\"impact\":\"disable\",\"preserved\":2}");
+    J *before=object("{\"account_policy\":\"0\",\"port\":\"10443\",\"dns\":[],\"routes\":[]}");
+    J *same=clone(before); J *impact=plan(before,same,true,false,true,flow,false,false,false,false,false); json_object_put(impact);
+    put_string(same,"port","10444"); impact=plan(before,same,true,false,true,flow,true,false,true,false,false); json_object_put(impact);
+    impact=plan(before,same,false,false,true,flow,true,false,false,false,true); json_object_put(impact);
+    impact=plan(before,before,true,true,true,flow,true,false,true,false,false); json_object_put(impact);
+    J *active=clone(before); put_string(active,"account_policy","1");
+    impact=plan(active,active,true,true,false,flow,true,true,true,true,false); json_object_put(impact);
+    J *pool=clone(active); put_string(pool,"home_network","192.0.2.0/24");
+    impact=plan(active,pool,false,false,true,flow,true,true,false,false,true); json_object_put(impact);
+    J *minimal=object("{}"); impact=plan(before,before,false,false,true,minimal,false,false,false,false,false);
+    CHECK(!member(impact,"flow_offloading") && !member(impact,"offloading_preserved"));
+    json_object_put(impact); json_object_put(minimal); json_object_put(pool); json_object_put(active); json_object_put(same); json_object_put(before); json_object_put(flow);
+    printf("native settings impact: %u checks passed\n",checks); return 0;
+}

@@ -18,6 +18,7 @@
 - proxy_runtime.c：只读核验 procd 实例、受管入口 set、DNS 重定向目标及 TCP/UDP 实际监听；读取 proc 网络表时按行扫描，每张表最多 4 MiB，不缓存完整大文件。
 - transaction.c：以持久 journal 记录原子文件替换，先完整检查所有恢复目标，再按服务、访问授权、防火墙和代理依赖顺序恢复；任一步失败都保留恢复记录。
 - online.c：在线会话按 TTL 缓存，使用持久 generation 令牌跨进程失效、独立锁合并并发刷新；缓存 IO 失败退回实时查询，内容版本只在展示数据变化时更新。
+- settings_impact.c：纯设置变更分类，统一判断服务重启、防火墙重载、账户授权重建和下次启动影响，避免计划与应用使用不同的重启决策。
 
 Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 
