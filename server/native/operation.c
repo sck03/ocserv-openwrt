@@ -53,7 +53,7 @@ static J *settings_capture(J *settings) {
             for(size_t i=0;i<json_object_array_length(value);i++)
                 if(!plain_text(string_value(json_object_array_get_idx(value,i)),100)) goto invalid;
         } else if((!member(allowed,key) && strcmp(key,"route_mode")) || !plain_text(string_value(value),512)) goto invalid;
-        json_object_object_add(out,key,clone(value));
+        json_object_object_add(out,key,json_clone(value));
     }
     json_object_put(allowed); return out;
 invalid:

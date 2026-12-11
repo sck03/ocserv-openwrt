@@ -16,6 +16,7 @@ typedef struct {
     Journal journal;
 } Snapshot;
 bool snapshot_open(Snapshot *,Error *);
+bool snapshot_current(const Snapshot *,Error *);
 void snapshot_close(Snapshot *);
 char *snapshot_render(Snapshot *,Error *);
 char *transaction_path(const char *,void *);

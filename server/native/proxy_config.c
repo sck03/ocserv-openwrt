@@ -55,11 +55,11 @@ char *proxy_template(const char *before,bool remove,Error *error) {
 static J *list_without(J *value,const char *remove) {
     J *out=json_object_new_array();
     if(string_value(value)) {
-        if(*string_value(value) && !str_eq(string_value(value),remove)) json_object_array_add(out,clone(value));
+        if(*string_value(value) && !str_eq(string_value(value),remove)) json_object_array_add(out,json_clone(value));
     } else if(json_object_is_type(value,json_type_array)) {
         for(size_t i=0;i<json_object_array_length(value);i++) {
             J *item=json_object_array_get_idx(value,i);
-            if(!str_eq(string_value(item),remove)) json_object_array_add(out,clone(item));
+            if(!str_eq(string_value(item),remove)) json_object_array_add(out,json_clone(item));
         }
     }
     return out;

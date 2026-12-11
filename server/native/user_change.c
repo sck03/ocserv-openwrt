@@ -7,7 +7,7 @@ J *users_change(J *users,J *request,PasswordHasher hasher,Error *error) {
     if(!array_limit(users,4096) || !json_object_is_type(request,json_type_object)) { fail(error,"bad_request"); return NULL; }
     bool remove=field_eq(request,"action","delete_user");
     if(!remove && !field_eq(request,"action","save_user")) { fail(error,"bad_action"); return NULL; }
-    J *copy=clone(users), *target=NULL; size_t index=0; char *revoke=NULL, *encoded=NULL;
+    J *copy=json_clone(users), *target=NULL; size_t index=0; char *revoke=NULL, *encoded=NULL;
     const char *id=string_member(request,"id","");
     for(size_t i=0;i<json_object_array_length(copy);i++) {
         J *user=json_object_array_get_idx(copy,i);

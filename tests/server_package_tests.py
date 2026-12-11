@@ -103,6 +103,63 @@ class ServerPackageTests(unittest.TestCase):
             package.main()
         return next((self.root / "dist").glob("*.zip"))
 
+    def native_candidate(self):
+        name = "lansyra-native-check"
+        self.write(f"bin/packages/aarch64/fixture/{name}-0.18.0-r1.apk", b"synthetic native APK")
+        path = Path(f"build_dir/target-fixture/{name}-0.18.0/.pkgdir/{name}/usr/libexec/{name}")
+        self.write(path, self.binary.read_bytes())
+        (self.root / "LICENSE").write_text("fixture license\n", encoding="ascii")
+        binary = self.sdk / path
+        binary.chmod(0o755)
+        return binary
+
+    def native_bundle(self, binary, *libraries):
+        original_stat = Path.stat
+
+        def sdk_stat(path, *args, **kwargs):
+            result = original_stat(path, *args, **kwargs)
+            if os.name == "nt" and path == binary:
+                values = list(result)
+                values[0] |= 0o111
+                return os.stat_result(values)
+            return result
+
+        dynamic = "\n".join(f"(NEEDED) Shared library: [lib{library}.so.1]" for library in libraries)
+        with patch.object(package, "ROOT", self.root), patch.object(sys, "argv", ["package-server", str(self.sdk), "--native-check"]), \
+                patch.object(package.subprocess, "check_output", return_value=dynamic), patch.object(Path, "stat", sdk_stat):
+            package.main()
+        return self.root / "dist/native-check/aarch64_generic"
+
+    def test_native_check_is_an_independent_read_only_artifact(self):
+        binary = self.native_candidate()
+        output = self.native_bundle(binary, "uci", "json-c", "gnutls")
+        self.assertFalse(list((self.root / "dist").glob("*.zip")))
+        info = json.loads((output / "BUILDINFO.json").read_text(encoding="utf-8"))
+        self.assertEqual(info["mode"], "read-only-native-check")
+        self.assertEqual(info["binary_bytes"], binary.stat().st_size)
+        for line in (output / "SHA256SUMS").read_text().splitlines():
+            digest, name = line.split("  ", 1)
+            self.assertEqual(digest, package.sha256(output / name))
+        with tarfile.open(output / "native-check-source.tar.gz") as sources:
+            self.assertIn("server/native/check_main.c", sources.getnames())
+            self.assertIn("server/openwrt/lansyra-native-check/Makefile", sources.getnames())
+            self.assertIn("LICENSE", sources.getnames())
+            self.assertNotIn("server/tools/install.sh", sources.getnames())
+
+    def test_native_check_rejects_extra_files_wrong_abi_and_lua(self):
+        binary = self.native_candidate()
+        with self.assertRaisesRegex(RuntimeError, "must not load a Lua"):
+            self.native_bundle(binary, "uci", "json-c", "gnutls", "lua")
+        header = bytearray(binary.read_bytes())
+        header[4] = 1
+        binary.write_bytes(header)
+        with self.assertRaisesRegex(RuntimeError, "ELF does not match"):
+            self.native_bundle(binary, "uci", "json-c", "gnutls")
+        binary.write_bytes(self.binary.read_bytes())
+        (binary.parents[2] / "etc").mkdir()
+        with self.assertRaisesRegex(RuntimeError, "only its executable"):
+            self.native_bundle(binary, "uci", "json-c", "gnutls")
+
     def test_package_includes_revisions_metadata_and_verified_file_list(self):
         archive = self.bundle()
         self.assertIn("ocserv-1.6.0-r3-openwrt-", archive.name)

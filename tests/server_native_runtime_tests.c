@@ -56,11 +56,12 @@ static int execute(const char *const args[],unsigned timeout,Text *output,void *
     CHECK(strstr(config.data,f->prefix) && !strstr(config.data,"/var/etc/ocpasswd")); CHECK(!strcmp(passwd.data,"alice:*\n"));
     file_free(&config); file_free(&passwd); return f->result;
 }
-typedef struct { const char *expected; int result,calls; unsigned timeout; } ServiceFixture;
+typedef struct { const char *expected,*action; int result,calls,invalidated; unsigned timeout; } ServiceFixture;
 static int service_execute(const char *const args[],unsigned timeout,Text *output,void *context) {
     (void)output; ServiceFixture *f=context; f->calls++; f->timeout=timeout;
-    CHECK(!strcmp(args[0],f->expected) && !strcmp(args[1],"restart") && !args[2]); return f->result;
+    CHECK(!strcmp(args[0],f->expected) && !strcmp(args[1],f->action) && !args[2]); return f->result;
 }
+static void service_invalidate(void *context) { ((ServiceFixture *)context)->invalidated++; }
 static void service_tests(const char *root) {
     Text proc={0},pid={0},executable={0},init={0},expected={0},link={0};
     text_format(&proc,"%s/proc",root); text_format(&pid,"%s/ocserv.pid",root); text_format(&executable,"%s/proc/42",root);
@@ -73,11 +74,29 @@ static void service_tests(const char *root) {
     CHECK(!service_wait_at(&runtime,false,2,0,"service_failed",&error) && str_eq(error.code,"service_failed")); error.code=NULL;
     CHECK(!unlink(link.data) && !symlink("/usr/sbin/ocserv (deleted)",link.data) && service_running_at(&runtime));
     CHECK(file_write(pid.data,"not-a-pid\n",10,64,&error) && !service_running_at(&runtime));
-    ServiceFixture fixture={.expected=expected.data}; runtime.execute=service_execute; runtime.context=&fixture;
+    ServiceFixture fixture={.expected=expected.data,.action="restart"}; runtime.execute=service_execute; runtime.context=&fixture;
     CHECK(service_command_at(&runtime,"ocserv",2,"restart",&error) && fixture.calls==1 && fixture.timeout==2000);
     CHECK(!service_command_at(&runtime,"../../attacker",2,"restart",&error) && str_eq(error.code,"bad_request") && fixture.calls==1); error.code=NULL;
     CHECK(!service_command_at(&runtime,"ocserv",2,"restart;id",&error) && str_eq(error.code,"bad_request") && fixture.calls==1); error.code=NULL;
     fixture.result=1; CHECK(!service_command_at(&runtime,"ocserv",2,"restart",&error) && str_eq(error.code,"service_failed") && fixture.calls==2); error.code=NULL;
+
+    char version[64];
+    CHECK(service_version_parse("OpenConnect VPN Server 1.6.1\nFeatures: ...",version) && !strcmp(version,"1.6.1"));
+    CHECK(!service_version_parse("OpenConnect VPN ServerUnknown",version));
+    CHECK(!service_version_parse("OpenConnect VPN Server \t",version));
+    CHECK(service_version_supported("1.6.1") && service_version_supported("1.6.1-r5") && service_version_supported("2.0.0"));
+    CHECK(!service_version_supported("1.6.0") && !service_version_supported("1.6") && !service_version_supported("unknown"));
+    CHECK(file_write(pid.data,"42\n",3,64,&error) && service_running_at(&runtime));
+    J *request=json("{\"command\":\"restart\",\"allow_restart\":\"true\"}");
+    CHECK(!service_action_at(&runtime,request,service_invalidate,&error) && str_eq(error.code,"restart_confirmation_required") && fixture.calls==2);
+    error.code=NULL; put_bool(request,"allow_restart",true); fixture.action="initcerts";
+    CHECK(!service_action_at(&runtime,request,service_invalidate,&error) && str_eq(error.code,"certificate_init_failed") && fixture.calls==3 && fixture.timeout==90000 && !fixture.invalidated);
+    error.code=NULL; put_string(request,"command","enable"); fixture.result=0; fixture.action="enable";
+    J *effect=service_action_at(&runtime,request,service_invalidate,&error);
+    CHECK(field_eq(effect,"effect","service_changed") && fixture.calls==4 && fixture.timeout==15000 && !fixture.invalidated);
+    json_object_put(effect); json_object_put(request);
+    request=json("{\"action\":\"unknown\"}");
+    CHECK(!backend_action(request,NULL,&error) && str_eq(error.code,"bad_action")); error.code=NULL; json_object_put(request);
     CHECK(!unlink(link.data) && !unlink(pid.data) && !rmdir(executable.data) && !rmdir(init.data) && !rmdir(proc.data));
     text_free(&proc); text_free(&pid); text_free(&executable); text_free(&init); text_free(&expected); text_free(&link);
 }

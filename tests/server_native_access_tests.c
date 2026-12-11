@@ -14,7 +14,7 @@ static unsigned checks;
 #define CHECK(x) do { checks++; if(!(x)) { fprintf(stderr,"check failed %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
 typedef struct { J *settings,*users; const char *root; unsigned calls; int failure; bool table_present; Text last; } Fixture;
 static bool load(J **settings,J **users,J **dns,void *context,Error *error) {
-    (void)error; Fixture *f=context; *settings=clone(f->settings); *users=clone(f->users); *dns=json_object_new_array(); return true;
+    (void)error; Fixture *f=context; *settings=json_clone(f->settings); *users=json_clone(f->users); *dns=json_object_new_array(); return true;
 }
 static unsigned index_for(const char *device,void *context) { (void)context; return !strcmp(device,"vpns0") ? 9 : 0; }
 static int execute(const char *const args[],unsigned timeout,Text *output,void *context) {

@@ -15,9 +15,64 @@ from release_metadata import build_metadata
 from validate_sdk import validate_sdk
 
 
+def audit_elf(path, target):
+    with path.open("rb") as executable:
+        header = executable.read(64)
+    endian = "<" if target["elf_data"] == 1 else ">"
+    if (len(header) != 64 or header[:4] != b"\x7fELF" or
+            header[4] != target["elf_class"] or header[5] != target["elf_data"] or
+            struct.unpack_from(endian + "H", header, 18)[0] != target["elf_machine"]):
+        raise RuntimeError(f"{path.name} ELF does not match {target['architecture']}")
+
+
+def package_native_check(sdk, entry, target):
+    name = "lansyra-native-check"
+    if "CONFIG_USE_APK=y" not in (sdk / ".config").read_text().splitlines():
+        raise RuntimeError("The OpenWrt 25.12 SDK must produce APK packages")
+    recipe_path = f"server/openwrt/{name}/Makefile"
+    recipe = (ROOT / recipe_path).read_text(encoding="utf-8")
+    version = re.search(r"(?m)^PKG_VERSION:=(\d+\.\d+\.\d+)$", recipe).group(1)
+    release = re.search(r"(?m)^PKG_RELEASE:=(\d+)$", recipe).group(1)
+    filename = f"{name}-{version}-r{release}.apk"
+    packages = list((sdk / "bin/packages").rglob(filename))
+    roots = list((sdk / "build_dir").glob(f"target-*/{name}-{version}/.pkgdir/{name}"))
+    relative = Path("usr/libexec") / name
+    if len(packages) != 1 or len(roots) != 1:
+        raise RuntimeError(f"Expected exactly one candidate package and staged tree: {filename}")
+    staged = {path.relative_to(roots[0]) for path in roots[0].rglob("*")}
+    binary = roots[0] / relative
+    if staged != {Path("usr"), relative.parent, relative} or not binary.is_file() or binary.is_symlink() or not binary.stat().st_mode & 0o111:
+        raise RuntimeError("The native check APK must contain only its executable")
+    audit_elf(binary, target)
+    dynamic = subprocess.check_output(["readelf", "-d", str(binary)], text=True)
+    if not all(re.search(rf"\(NEEDED\).*\[lib{lib}\.so(?:\.[^\]]+)?\]", dynamic) for lib in ("uci", "gnutls", "json-c")):
+        raise RuntimeError("Expected shared SDK libuci, json-c and GnuTLS dependencies")
+    if re.search(r"\(NEEDED\).*\[lib(lua|luajit)", dynamic):
+        raise RuntimeError("The candidate must not load a Lua interpreter")
+
+    out = ROOT / "dist/native-check" / target["architecture"]
+    out.mkdir(parents=True, exist_ok=True)
+    if any(out.iterdir()):
+        raise RuntimeError(f"Native check output must be an empty directory: {out}")
+    package = out / filename
+    shutil.copyfile(packages[0], package)
+    (out / "BUILDINFO.json").write_text(json.dumps({
+        "mode": "read-only-native-check", "sdk": entry, "architecture": target["architecture"],
+        "apk_architectures": target["apk_architectures"], "package": filename,
+        "binary_bytes": binary.stat().st_size, "commit": os.environ.get("GITHUB_SHA", "local"),
+    }, indent=2) + "\n", encoding="utf-8")
+    (out / "elf-dependencies.txt").write_text(dynamic, encoding="utf-8")
+    with tarfile.open(out / "native-check-source.tar.gz", "w:gz") as archive:
+        for path in source_files(ROOT, ("server/native",), (recipe_path, "server/tools/build-ocserv.sh", "LICENSE")):
+            archive.add(path, arcname=path.relative_to(ROOT).as_posix())
+    (out / "SHA256SUMS").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in sorted(out.iterdir())), encoding="ascii")
+    print(f"Staged read-only {filename} for {target['architecture']}; {binary.stat().st_size} bytes installed ELF.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sdk", type=Path)
+    parser.add_argument("--native-check", action="store_true", help="package the diagnostic only, never a production bundle")
     args = parser.parse_args()
     sdk = args.sdk.resolve()
     entry = json.loads((sdk / "sdk-info.json").read_text(encoding="utf-8"))
@@ -25,6 +80,9 @@ def main():
     architecture = target["architecture"]
     if not re.fullmatch(r"25\.12\.\d+", entry["version"]):
         raise RuntimeError("Only OpenWrt 25.12.x packages are supported")
+    if args.native_check:
+        package_native_check(sdk, entry, target)
+        return
     recipe = (ROOT / "server/openwrt/ocserv/Makefile").read_text(encoding="utf-8")
     ocserv_version = re.search(r"(?m)^PKG_VERSION:=(\d+\.\d+\.\d+)$", recipe).group(1)
     source_hash = re.search(r"(?m)^PKG_HASH:=([a-f0-9]{64})$", recipe).group(1)
@@ -57,13 +115,7 @@ def main():
         executables = list((sdk / "build_dir").glob(f"target-*/ocserv-{ocserv_version}/.pkgdir/ocserv/usr/sbin/ocserv"))
         if len(executables) != 1:
             raise RuntimeError("Cannot locate the staged ocserv ELF executable in the SDK package cache")
-        with executables[0].open("rb") as executable:
-            header = executable.read(64)
-        endian = "<" if target["elf_data"] == 1 else ">"
-        if (len(header) != 64 or header[:4] != b"\x7fELF" or
-                header[4] != target["elf_class"] or header[5] != target["elf_data"] or
-                struct.unpack_from(endian + "H", header, 18)[0] != target["elf_machine"]):
-            raise RuntimeError("ocserv ELF does not match " + architecture)
+        audit_elf(executables[0], target)
         server_root = executables[0].parents[2]
         if sha256(server_root / "etc/init.d/ocserv") != sha256(ROOT / "server/openwrt/ocserv/files/ocserv.init"):
             raise RuntimeError("The staged ocserv startup/certificate script is stale")

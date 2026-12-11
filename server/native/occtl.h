@@ -18,5 +18,6 @@ void rows_free(RowStream *);
 J *occtl_online(void);
 bool occtl_supports_terminate(void);
 int occtl_terminate_user(const char *name);
+bool occtl_disconnect(const char *id,Error *);
 bool occtl_absent(const char *name);
 #endif

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "service.h"
+#include <ctype.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,7 +36,7 @@ bool service_wait_at(ServiceRuntime *runtime,bool expected,unsigned attempts,uns
 static bool service_allowed(const char *service,const char *action) {
     if(!service || !action) return false;
     if(!strcmp(service,"ocserv")) return !strcmp(action,"start") || !strcmp(action,"stop") || !strcmp(action,"restart") ||
-        !strcmp(action,"reload") || !strcmp(action,"initcerts") || !strcmp(action,"enabled");
+        !strcmp(action,"reload") || !strcmp(action,"initcerts") || !strcmp(action,"enabled") || !strcmp(action,"enable") || !strcmp(action,"disable");
     if(!strcmp(service,"firewall")) return !strcmp(action,"check") || !strcmp(action,"reload");
     if(!strcmp(service,"dnsmasq")) return !strcmp(action,"restart");
     if(!strcmp(service,"openclash") || !strcmp(service,"nikki") || !strcmp(service,"momo")) return !strcmp(action,"restart");
@@ -57,4 +58,55 @@ bool service_wait(bool expected,const char *code,Error *error) { return service_
 bool service_command(const char *service,unsigned timeout,const char *action,Error *error) {
     return service_command_at(NULL,service,timeout,action,error);
 }
-bool service_certificates(Error *error) { return service_command("ocserv",90,"initcerts",error); }
+bool service_certificates(Error *error) {
+    Error cause={0}; return service_command("ocserv",90,"initcerts",&cause) || fail(error,"certificate_init_failed");
+}
+bool service_version_parse(const char *output,char version[64]) {
+    static const char heading[]="OpenConnect VPN Server";
+    const char *value=output ? strstr(output,heading) : NULL;
+    if(!value) return false;
+    value+=sizeof(heading)-1;
+    if(!isspace((unsigned char)*value)) return false;
+    while(isspace((unsigned char)*value)) value++;
+    size_t length=strcspn(value," \r\n\t\f\v");
+    if(!length || length>63) return false;
+    for(size_t i=0;i<length;i++) if((unsigned char)value[i]<33 || (unsigned char)value[i]>126) return false;
+    memcpy(version,value,length); version[length]=0; return true;
+}
+bool service_version_supported(const char *version) {
+    if(!version) return false;
+    unsigned values[3]={0}; const char *p=version;
+    for(unsigned i=0;i<3;i++) {
+        if(*p<'0' || *p>'9') return false;
+        while(*p>='0' && *p<='9') {
+            if(values[i]<100000u) values[i]=values[i]*10u+(unsigned)(*p-'0');
+            p++;
+        }
+        if(i<2 && *p++!='.') return false;
+    }
+    return values[0]>1 || (values[0]==1 && (values[1]>6 || (values[1]==6 && values[2]>=1)));
+}
+bool service_version(char version[64],Error *error) {
+    const char *args[]={"/usr/sbin/ocserv","--version",NULL};
+    CommandOptions options={.timeout_ms=2000,.limit=8192}; Text output={0};
+    bool ok=command_run(args,&options,&output)==0 && service_version_parse(output.data,version);
+    text_free(&output); return ok || fail(error,"version_unavailable");
+}
+J *service_action_at(ServiceRuntime *runtime,J *request,void (*invalidate)(void *),Error *error) {
+    const char *command=string_value(member(request,"command"));
+    bool start=str_eq(command,"start"),stop=str_eq(command,"stop"),restart=str_eq(command,"restart");
+    if(!start && !stop && !restart && !str_eq(command,"enable") && !str_eq(command,"disable")) {
+        fail(error,"bad_action"); return NULL;
+    }
+    if((stop || restart) && service_running_at(runtime) && !flag(request,"allow_restart")) {
+        fail(error,"restart_confirmation_required"); return NULL;
+    }
+    if(start || restart) {
+        Error step={0};
+        if(!service_command_at(runtime,"ocserv",90,"initcerts",&step)) { fail(error,"certificate_init_failed"); return NULL; }
+    }
+    if((start || stop || restart) && invalidate) invalidate(runtime ? runtime->context : NULL);
+    if(!service_command_at(runtime,"ocserv",15,command,error) || ((start || stop || restart) &&
+       !service_wait_at(runtime,!stop,30,100,"service_failed",error))) return NULL;
+    J *result=json_object_new_object(); put_string(result,"effect","service_changed"); return result;
+}

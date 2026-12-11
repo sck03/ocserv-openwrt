@@ -15,7 +15,7 @@ char *copy_string(const char *value);
 J *member(J *object, const char *key); /* Borrowed; missing is NULL. */
 const char *string_value(J *value); /* NULL for non-string or embedded NUL. */
 const char *string_member(J *object, const char *key, const char *fallback);
-J *clone(J *value); /* Owned result; returned J values are owned unless stated. */
+J *json_clone(J *value); /* Owned result; returned J values are owned unless stated. */
 J *parse_json(const char *text, size_t length, bool nullable, Error *error);
 bool array_limit(J *value, size_t max);
 bool plain_text(const char *value, size_t max);

@@ -40,13 +40,15 @@ J *settings_read(J *config,J *dns,J *routes) {
     J *out=settings_defaults(),*dns_values=json_object_new_array(),*route_values=json_object_new_array();
     for(size_t i=0;i<sizeof(fields)/sizeof(*fields);i++) {
         J *value=member(config,fields[i].name);
-        if(value) json_object_object_add(out,fields[i].name,clone(value));
+        if(value) json_object_object_add(out,fields[i].name,json_clone(value));
     }
-    for(size_t i=0;i<json_object_array_length(dns);i++) {
+    size_t dns_count=json_object_is_type(dns,json_type_array) ? json_object_array_length(dns) : 0;
+    size_t route_count=json_object_is_type(routes,json_type_array) ? json_object_array_length(routes) : 0;
+    for(size_t i=0;i<dns_count;i++) {
         const char *ip=get(json_object_array_get_idx(dns,i),"ip");
         if(*ip) json_object_array_add(dns_values,json_object_new_string(ip));
     }
-    for(size_t i=0;i<json_object_array_length(routes);i++) {
+    for(size_t i=0;i<route_count;i++) {
         J *row=json_object_array_get_idx(routes,i);const char *ip=get(row,"ip");
         if(*ip) { Text text={0};text_format(&text,"%s/%s",ip,get(row,"netmask"));json_object_array_add(route_values,json_object_new_string(text.data));text_free(&text); }
     }

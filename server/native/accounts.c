@@ -38,7 +38,7 @@ J *user_status(J *user) {
     const char *access=string_member(user,"access",member(user,"access") ? "invalid" : "direct");
     bool valid_name=username_valid(name),valid_group=group_valid(group),valid_password=password_hash_valid(hash);
     bool valid_access=!strcmp(access,"direct")||!strcmp(access,"proxy");
-    if(member(user,"id")) json_object_object_add(row,"id",clone(member(user,"id")));
+    if(member(user,"id")) json_object_object_add(row,"id",json_clone(member(user,"id")));
     put_string(row,"name",name);put_string(row,"group",group ? group : "");
     put_bool(row,"invalid_name",!valid_name);put_bool(row,"invalid_group",!valid_group);
     put_string(row,"access",valid_access ? access : "invalid");put_bool(row,"invalid_access",!valid_access);

@@ -27,6 +27,10 @@ on:
         description: 仅运行回归检查，跳过六架构编译和发布
         type: boolean
         default: false
+      native_check_only:
+        description: 仅编译六架构原生只读诊断包，不生成生产安装套装、不发布
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -112,6 +116,7 @@ jobs:
           sh -n server/openwrt/luci-app-ocserv-easy/root/usr/sbin/lansyra-uninstall
           bash -n scripts/publish-release.sh
       - name: Resolve official ocserv source checksum
+        if: ${{ !inputs.native_check_only }}
         id: source
         env:
           OCSERV_VERSION: ${{ inputs.ocserv_version }}
@@ -184,6 +189,7 @@ jobs:
           path: .tools/downloads
           key: openwrt-sdk-${{ needs.validate.outputs.sdk_version }}-${{ matrix.target }}-${{ hashFiles('scripts/sdk_config.py', 'server/openwrt/targets.json') }}
       - name: Select official ocserv source
+        if: ${{ !inputs.native_check_only }}
         env:
           OCSERV_VERSION: ${{ needs.validate.outputs.source_version }}
           OCSERV_SHA256: ${{ needs.validate.outputs.source_sha256 }}
@@ -200,12 +206,21 @@ jobs:
           SDK_VERSION: ${{ needs.validate.outputs.sdk_version }}
           SDK_TARGET: ${{ matrix.target }}
         run: python3 scripts/fetch-sdk.py --version "$SDK_VERSION" --target "$SDK_TARGET" --output "$RUNNER_TEMP/sdk-25.12"
-      - name: Build ocserv and Chinese LuCI packages
+      - name: Build selected OpenWrt packages
+        env:
+          NATIVE_CHECK_ONLY: ${{ inputs.native_check_only }}
         run: |
           mkdir -p test-results
-          bash server/tools/build-ocserv.sh "$RUNNER_TEMP/sdk-25.12" 2>&1 | tee test-results/build-server-25.12.log
-          python3 scripts/package-server.py "$RUNNER_TEMP/sdk-25.12"
+          sdk="$RUNNER_TEMP/sdk-25.12"
+          if [[ "$NATIVE_CHECK_ONLY" == 'true' ]]; then
+            bash server/tools/build-ocserv.sh "$sdk" --native-check-only 2>&1 | tee test-results/build-server-25.12.log
+            python3 scripts/package-server.py "$sdk" --native-check
+          else
+            bash server/tools/build-ocserv.sh "$sdk" 2>&1 | tee test-results/build-server-25.12.log
+            python3 scripts/package-server.py "$sdk"
+          fi
       - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !inputs.native_check_only }}
         with:
           name: openwrt-25.12-${{ matrix.architecture }}
           path: |
@@ -213,6 +228,13 @@ jobs:
             dist/SHA256SUMS-openwrt-*.txt
           if-no-files-found: error
           compression-level: 0
+          retention-days: 7
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ inputs.native_check_only }}
+        with:
+          name: native-check-${{ matrix.architecture }}
+          path: dist/native-check/${{ matrix.architecture }}/
+          if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -231,7 +253,7 @@ jobs:
   release:
     name: 发布服务端到 Releases
     needs: [validate, server]
-    if: ${{ inputs.publish_release && !inputs.validate_only && github.ref == 'refs/heads/main' && vars.SERVER_NATIVE_MIGRATION_ACCEPTED == 'true' }}
+    if: ${{ inputs.publish_release && !inputs.validate_only && !inputs.native_check_only && github.ref == 'refs/heads/main' && vars.SERVER_NATIVE_MIGRATION_ACCEPTED == 'true' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     env:

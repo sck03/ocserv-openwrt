@@ -10,7 +10,7 @@ J *firewall_sections(J *settings,Error *error) {
     put_string(member(sections,"ocserv_vpn_nat"),"src_ip",cidr);
     put_string(member(sections,"ocserv_vpn_entry"),"dest_port",string_member(settings,"port",""));
     if(field_eq(settings,"udp","1")) {
-        J *udp=clone(member(sections,"ocserv_vpn_entry"));
+        J *udp=json_clone(member(sections,"ocserv_vpn_entry"));
         put_string(udp,"name","Allow ocserv UDP from LAN"); put_string(udp,"proto","udp");
         const char *port=string_member(settings,"udp_port",""); put_string(udp,"dest_port",*port ? port : string_member(settings,"port",""));
         json_object_object_add(sections,"ocserv_vpn_entry_udp",udp);

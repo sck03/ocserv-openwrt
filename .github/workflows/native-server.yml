@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.14'
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config libjson-c-dev
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config libjson-c-dev libgnutls28-dev libcrypt-dev openssl
       - run: python -m pip install lupa==2.8
       - name: Native server contracts, configuration ownership and sanitizers
         shell: bash

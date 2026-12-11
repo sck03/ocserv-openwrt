@@ -34,7 +34,7 @@ static bool load(J **settings,J **users,J **dns,void *context,Error *error) {
         *users=config_sections(&config,"ocserv","ocservusers"); *dns=config_sections(&config,"ocserv","dns");
         routes=config_sections(&config,"ocserv","routes"); input=settings_read(source,*dns,routes);
         validated=settings_validate(input,error); ok=validated!=NULL;
-        if(ok) *settings=clone(member(validated,"settings"));
+        if(ok) *settings=json_clone(member(validated,"settings"));
     }
     json_object_put(source); json_object_put(routes); json_object_put(input); json_object_put(validated); config_close(&config); return ok;
 }

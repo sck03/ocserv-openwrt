@@ -25,7 +25,7 @@ J *settings_impact(J *previous,J *proposed,bool running,bool proxy_changed,bool 
     put_bool(impact,"proxy_restart",false);
     put_bool(impact,"next_start",!running && differs);
     J *flow=member(offloading,"impact"),*preserved=member(offloading,"preserved");
-    if(flow) json_object_object_add(impact,"flow_offloading",clone(flow));
-    if(preserved) json_object_object_add(impact,"offloading_preserved",clone(preserved));
+    if(flow) json_object_object_add(impact,"flow_offloading",json_clone(flow));
+    if(preserved) json_object_object_add(impact,"offloading_preserved",json_clone(preserved));
     return impact;
 }

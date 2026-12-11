@@ -157,7 +157,7 @@ static void session_fixture(const char *root,const char *name,const char *conten
 static void test_sessions(void) {
     Error error={0}; Text root={0}; text_format(&root,"%s/access",workspace); SessionStore store={0}; Revoke revoke={0};
     CHECK(sessions_open(&store,root.data,&error) && store.count==0);
-    J *first=json_tokener_parse("{\"id\":\"1\",\"name\":\"alice\",\"index\":\"9\",\"address\":\"10.77.0.2\",\"mode\":\"direct\"}"),*second=clone(first);
+    J *first=json_tokener_parse("{\"id\":\"1\",\"name\":\"alice\",\"index\":\"9\",\"address\":\"10.77.0.2\",\"mode\":\"direct\"}"),*second=json_clone(first);
     put_string(second,"id","2"); put_string(second,"name","bob");
     CHECK(sessions_add(&store,first,&error)); CHECK(sessions_add(&store,second,&error)); CHECK(store.count==2);
     CHECK(!sessions_add(&store,first,&error) && str_eq(error.code,"access_state_invalid")); error.code=NULL;
@@ -197,7 +197,7 @@ static int route_execute(const char *const args[],unsigned timeout,Text *output,
         CHECK(!strcmp(args[4],"route") && !strcmp(args[6],"table")); J *rows=json_object_new_array();
         for(size_t i=0;i<json_object_array_length(f->routes);i++) {
             J *row=json_object_array_get_idx(f->routes,i);
-            if(!strcmp(args[7],"all") || atoi(args[7])==json_object_get_int(member(row,"table"))) json_object_array_add(rows,clone(row));
+            if(!strcmp(args[7],"all") || atoi(args[7])==json_object_get_int(member(row,"table"))) json_object_array_add(rows,json_clone(row));
         }
         /* Exercise the real iproute2 missing-table fallback path. */
         if(strcmp(args[7],"all") && !json_object_array_length(rows)) { json_object_put(rows); text_add(output,"Dump terminated\n"); return 1; }

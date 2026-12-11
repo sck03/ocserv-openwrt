@@ -50,7 +50,7 @@ static J *normalize_online(J *value) {
     J *rows=member(value,"online");
     if(!array_limit(rows,4096)) return NULL;
     J *out=json_object_new_object(); put_bool(out,"online_error",flag(value,"online_error"));
-    json_object_object_add(out,"online",clone(rows)); return out;
+    json_object_object_add(out,"online",json_clone(rows)); return out;
 }
 static void fingerprint(J *value,char version[33]) {
     static const uint32_t seeds[4]={2166136261u,2246822519u,3266489917u,668265263u};
@@ -66,7 +66,7 @@ static bool version_valid(const char *version) {
     return true;
 }
 static J *online_result(J *value,const char *version) {
-    J *out=clone(value); put_string(out,"online_version",version);
+    J *out=json_clone(value); put_string(out,"online_version",version);
     put_int(out,"online_count",(int64_t)json_object_array_length(member(out,"online"))); return out;
 }
 static bool cache_read(OnlineCache *cache,const unsigned char generation[16],uint64_t now,unsigned ttl,J **value,char version[33],uint64_t *time) {
@@ -90,7 +90,7 @@ static bool cache_read(OnlineCache *cache,const unsigned char generation[16],uin
         valid=valid && generation_equal(decoded,generation);
     }
     if(valid) {
-        *value=clone(raw_value); *time=(uint64_t)stamp;
+        *value=json_clone(raw_value); *time=(uint64_t)stamp;
         const char *stored=string_value(member(entry,"version"));
         if(version_valid(stored)) memcpy(version,stored,33); else fingerprint(*value,version);
     }
@@ -99,7 +99,7 @@ static bool cache_read(OnlineCache *cache,const unsigned char generation[16],uin
 }
 static void cache_memory(OnlineCache *cache,J *value,const unsigned char generation[16],uint64_t time,const char *version) {
     if(strcmp(cache->root,"/var/run/ocserv-easy")) return;
-    json_object_put(state.value); state.value=clone(value); state.time=time;
+    json_object_put(state.value); state.value=json_clone(value); state.time=time;
     memcpy(state.generation,generation,16); memcpy(state.version,version,33); state.valid=true;
 }
 static void cache_clear_memory(OnlineCache *cache) {
@@ -129,7 +129,7 @@ J *online_cache_status(OnlineCache *cache,bool running,bool fresh,Error *error) 
     J *value=NULL; char version[33]; uint64_t stamp=0;
     if(cacheable && !fresh && !strcmp(cache->root,"/var/run/ocserv-easy") && state.valid &&
         generation_equal(generation,state.generation) && now>=state.time && now-state.time<(uint64_t)ttl*1000) {
-        value=clone(state.value); stamp=state.time; memcpy(version,state.version,33);
+        value=json_clone(state.value); stamp=state.time; memcpy(version,state.version,33);
     } else if(cacheable && !fresh && cache_read(cache,generation,now,ttl,&value,version,&stamp)) {
         cache_memory(cache,value,generation,stamp,version);
     }
@@ -160,7 +160,7 @@ J *online_cache_status(OnlineCache *cache,bool running,bool fresh,Error *error) 
         if(ensure_generation(cache,current) && generation_equal(generation,current)) {
             char *path=cache_path(cache,".json"); J *entry=json_object_new_object(); char hex[33]; generation_hex(generation,hex);
             put_int(entry,"time",(int64_t)stamp); put_string(entry,"generation",hex); put_string(entry,"version",version);
-            json_object_object_add(entry,"value",clone(value)); Error ignored={0};
+            json_object_object_add(entry,"value",json_clone(value)); Error ignored={0};
             if(file_json_write(path,entry,ONLINE_LIMIT,&ignored)) cache_memory(cache,value,generation,stamp,version);
             json_object_put(entry); free(path);
         }

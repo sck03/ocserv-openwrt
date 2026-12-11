@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run on Linux, inside an SDK supplied for the intended firmware. Does not touch a router.
 set -euo pipefail
-sdk=${1:?Usage: build-ocserv.sh /absolute/path/to/matching-openwrt-sdk}
+sdk=${1:?Usage: build-ocserv.sh /absolute/path/to/matching-openwrt-sdk [--native-check-only]}
+mode=${2:-}
+[[ $# -le 2 && ( -z "$mode" || "$mode" = --native-check-only ) ]] || { printf '%s\n' 'Unknown build mode.' >&2; exit 2; }
 [[ $(uname -s) == Linux ]] || { printf '%s\n' 'An OpenWrt SDK requires a Linux build host.' >&2; exit 1; }
 available_cpus=$(nproc)
 build_jobs=${BUILD_JOBS:-auto}
@@ -15,6 +17,25 @@ feed=$(cd "$(dirname "$0")/../openwrt" && pwd)
 cd "$sdk"
 [[ ! -e package/ocserv-easy ]] || { printf '%s\n' 'Use a fresh SDK: package/ocserv-easy already exists.' >&2; exit 1; }
 [[ -f feeds.conf ]] || cp feeds.conf.default feeds.conf
+if [[ "$mode" == --native-check-only ]]; then
+    ./scripts/feeds update base packages
+    ./scripts/feeds install libgnutls
+    native="$feed/../native"
+    destination=package/ocserv-easy/lansyra-native-check
+    mkdir -p "$destination/src"
+    cp "$feed/lansyra-native-check/Makefile" "$destination/"
+    cp "$native/"*.c "$native/"*.h "$native/CMakeLists.txt" "$destination/src/"
+    touch .config
+    sed -i -E '/^(CONFIG_(ALL|ALL_NONSHARED|ALL_KMODS|PACKAGE_lansyra-native-check)=|# CONFIG_(ALL|ALL_NONSHARED|ALL_KMODS|PACKAGE_lansyra-native-check) is not set$)/d' .config
+    printf '%s\n' 'CONFIG_ALL=n' 'CONFIG_ALL_NONSHARED=n' 'CONFIG_ALL_KMODS=n' 'CONFIG_PACKAGE_lansyra-native-check=m' >> .config
+    make defconfig
+    grep -q '^CONFIG_USE_APK=y$' .config
+    grep -Eq '^CONFIG_PACKAGE_lansyra-native-check=(y|m)$' .config
+    python3 "$feed/../../scripts/validate_sdk.py" "$sdk"
+    make -j"$build_jobs" package/ocserv-easy/lansyra-native-check/compile V=s
+    find bin -type f -name 'lansyra-native-check-*.apk' -print
+    exit 0
+fi
 ./scripts/feeds update base packages luci
 # Keep project recipes inside the SDK package tree. A src-link into a different
 # Git checkout can produce an empty package index with SDK metadata scanning.

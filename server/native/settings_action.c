@@ -59,7 +59,7 @@ static void signature_field(uint32_t hash[3],const char *value) {
     revision_update(hash,value,length);
 }
 J *settings_proposed(J *previous,J *values,J *dns,J *routes) {
-    J *proposed=clone(values),*dns_values=json_object_new_array(),*route_values=json_object_new_array();
+    J *proposed=json_clone(values),*dns_values=json_object_new_array(),*route_values=json_object_new_array();
     for(size_t i=0;i<json_object_array_length(dns);i++)
         json_object_array_add(dns_values,json_object_new_string(string_member(json_object_array_get_idx(dns,i),"ip","")));
     for(size_t i=0;i<json_object_array_length(routes);i++) {
@@ -230,7 +230,7 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     if(effect_is(request,"settings_plan")) {
         capacity=capacity_describe(values,error); bandwidth=bandwidth_plan(values,error);
         if(!capacity||!bandwidth) goto done;
-        response=effect("settings_plan"); json_object_object_add(response,"impact",clone(impact));
+        response=effect("settings_plan"); json_object_object_add(response,"impact",json_clone(impact));
         put_string(response,"impact_token",token); json_object_object_add(response,"capacity",capacity); capacity=NULL;
         json_object_object_add(response,"bandwidth",bandwidth); bandwidth=NULL; goto done;
     }
@@ -260,8 +260,8 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     }
     if(!config_load(&snapshot->uci,"dhcp",error)) goto done;
     J *dnsmasq=config_sections(&snapshot->uci,"dhcp","dnsmasq");
-    const char *domain=string_member(json_object_array_get_idx(dnsmasq,0),"domain",""); J *candidate_config=clone(snapshot->config);
-    json_object_object_foreach(values,key,value) json_object_object_add(candidate_config,key,clone(value));
+    const char *domain=string_member(json_object_array_get_idx(dnsmasq,0),"domain",""); J *candidate_config=json_clone(snapshot->config);
+    json_object_object_foreach(values,key,value) json_object_object_add(candidate_config,key,json_clone(value));
     char *candidate=config_render(snapshot->template.data ? snapshot->template.data : "",snapshot->extra.data ? snapshot->extra.data : "",
         candidate_config,dns,routes,domain,error);
     json_object_put(candidate_config); json_object_put(dnsmasq);
@@ -280,7 +280,7 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
         transaction_abort(snapshot,error); goto done;
     }
     if(!transaction_finish(snapshot,error)) goto done;
-    response=effect(running ? "restarted" : "saved"); json_object_object_add(response,"impact",clone(impact));
+    response=effect(running ? "restarted" : "saved"); json_object_object_add(response,"impact",json_clone(impact));
 done:
     if(error->code) { json_object_put(response); response=NULL; }
     json_object_put(validated); json_object_put(previous); json_object_put(proposed); json_object_put(impact); json_object_put(flow);

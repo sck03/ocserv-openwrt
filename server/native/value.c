@@ -31,7 +31,7 @@ const char *string_value(J *value) {
 const char *string_member(J *object,const char *key,const char *fallback) {
     const char *value=string_value(member(object,key)); return value ? value : fallback;
 }
-J *clone(J *value) {
+J *json_clone(J *value) {
     J *result=NULL;
     if (value && json_object_deep_copy(value,&result,NULL)) { fputs("lansyra: clone failed\n",stderr); exit(70); }
     return result;

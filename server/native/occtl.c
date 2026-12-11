@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "occtl.h"
+#include <strings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,16 @@ int occtl_terminate_user(const char *name) {
     const char *args[]={"/usr/bin/occtl","terminate","user",name,NULL};
     CommandOptions options={.timeout_ms=5000,.limit=COMMAND_LIMIT}; Text output={0};
     int status=command_run(args,&options,&output); text_free(&output); return status;
+}
+bool occtl_disconnect(const char *id,Error *error) {
+    uint64_t number;
+    if(!decimal(id,2147483647u,&number) || !number) return fail(error,"bad_request");
+    char normalized[16]; snprintf(normalized,sizeof(normalized),"%u",(unsigned)number);
+    const char *args[]={"/usr/bin/occtl","disconnect","id",normalized,NULL};
+    CommandOptions options={.timeout_ms=5000,.limit=COMMAND_LIMIT}; Text output={0};
+    bool ok=command_run(args,&options,&output)==0;
+    for(const char *p=output.data;ok && p && *p;p++) if(!strncasecmp(p,"could not",9)) ok=false;
+    text_free(&output); return ok || fail(error,"disconnect_failed");
 }
 J *occtl_online(void) {
     Online online={json_object_new_array(),json_object_new_object()};

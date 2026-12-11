@@ -12,13 +12,13 @@ int main(void) {
     put_string(settings,"direct_gateway","192.168.19.1"); put_string(settings,"direct_dns","192.168.19.1");
     J *spec=route_spec(settings,"br-lan","192.168.19.254",&error); CHECK(spec && !error.code);
     J *entries=route_entries(spec,&error); CHECK(entries && json_object_array_length(member(entries,"rules"))==3 && json_object_array_length(member(entries,"routes"))==3);
-    J *rules=clone(member(entries,"rules")),*routes=clone(member(entries,"routes")),*found=routes_owned(spec,rules,routes,&error);
+    J *rules=json_clone(member(entries,"rules")),*routes=json_clone(member(entries,"routes")),*found=routes_owned(spec,rules,routes,&error);
     CHECK(found && json_object_object_length(member(found,"rule"))==3 && json_object_object_length(member(found,"route"))==3); json_object_put(found);
     /* iproute2 can split a prefix into address + length fields. */
     J *first=json_object_array_get_idx(rules,0); put_string(first,"src","10.77.0.0"); put_int(first,"srclen",24); put_string(first,"dst","192.168.19.0"); put_int(first,"dstlen",24);
     found=routes_owned(spec,rules,routes,&error); CHECK(found); json_object_put(found);
     put_int(first,"fwmark",1); found=routes_owned(spec,rules,routes,&error); CHECK(!found && str_eq(error.code,"access_route_conflict")); error.code=NULL; json_object_object_del(first,"fwmark");
-    J *duplicate=clone(rules); json_object_array_add(duplicate,clone(first)); found=routes_owned(spec,duplicate,routes,&error); CHECK(!found && str_eq(error.code,"access_route_conflict")); error.code=NULL; json_object_put(duplicate);
+    J *duplicate=json_clone(rules); json_object_array_add(duplicate,json_clone(first)); found=routes_owned(spec,duplicate,routes,&error); CHECK(!found && str_eq(error.code,"access_route_conflict")); error.code=NULL; json_object_put(duplicate);
     J *flags=decode("[\"onlink\"]"); json_object_object_add(json_object_array_get_idx(routes,0),"flags",flags);
     found=routes_owned(spec,rules,routes,&error); CHECK(!found && str_eq(error.code,"access_route_conflict")); error.code=NULL; json_object_object_del(json_object_array_get_idx(routes,0),"flags");
     json_object_array_add(rules,decode("{\"priority\":32766,\"src\":\"all\",\"table\":\"main\"}"));

@@ -8,6 +8,10 @@ static bool unchanged(const char *path,const File *before,Error *error) {
     if(ok && !file_equal(before,&current)) ok=fail(error,"stale_revision");
     file_free(&current); return ok;
 }
+bool snapshot_current(const Snapshot *s,Error *error) {
+    return unchanged("/etc/config/ocserv",&s->source,error) && unchanged("/etc/config/firewall",&s->firewall,error) &&
+        unchanged("/etc/ocserv/ocserv.conf.template",&s->template,error) && unchanged("/etc/ocserv/ocserv.conf.local",&s->extra,error);
+}
 bool snapshot_open(Snapshot *s,Error *error) {
     memset(s,0,sizeof(*s));
     s->journal=(Journal){.root="/etc/ocserv/easy-transaction",.resolve=transaction_path};
@@ -27,7 +31,7 @@ bool snapshot_open(Snapshot *s,Error *error) {
         if(!j && !member(row,"access")) put_string(row,"access","direct");
         json_object_object_del(row,".name"); json_object_object_del(row,".type");
     }
-    if(!unchanged("/etc/config/ocserv",&s->source,error) || !unchanged("/etc/config/firewall",&s->firewall,error)) goto failed;
+    if(!snapshot_current(s,error)) goto failed;
     uint32_t hash[3]={1,7,0}; const File *files[]={&s->source,&s->firewall,&s->template,&s->extra};
     for(size_t i=0;i<4;i++) { if(i) revision_update(hash,"",1); revision_update(hash,files[i]->data,files[i]->length); }
     revision_text(hash,s->revision); return true;
@@ -45,8 +49,8 @@ char *snapshot_render(Snapshot *s,Error *error) {
     const char *domain=string_member(json_object_array_get_idx(rows,0),"domain","");
     J *input=settings_read(s->config,s->dns,s->routes), *validated=settings_validate(input,error); json_object_put(input);
     if(!validated) { json_object_put(rows); return NULL; }
-    J *config=clone(s->config), *settings=member(validated,"settings");
-    json_object_object_foreach(settings,key,value) json_object_object_add(config,key,clone(value));
+    J *config=json_clone(s->config), *settings=member(validated,"settings");
+    json_object_object_foreach(settings,key,value) json_object_object_add(config,key,json_clone(value));
     char *result=config_render(s->template.data ? s->template.data : "",s->extra.data ? s->extra.data : "",config,member(validated,"dns"),member(validated,"routes"),domain,error);
     json_object_put(config); json_object_put(validated); json_object_put(rows); return result;
 }

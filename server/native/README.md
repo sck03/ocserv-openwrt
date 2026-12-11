@@ -22,11 +22,24 @@
 - settings_action.c：实现原生 settings/settings_plan 管理流程、兼容 Lua 的影响确认 token、证书与运行配置预检，以及 UCI/防火墙/代理联动事务；尚未接入生产 JSON-RPC，也未实机验收。
 - account_action.c：实现账号保存/删除、SHA-512 crypt 密码派生、保留未修改的畸形 UCI 记录、同步派生密码文件与账户策略 profile，并对在线撤销/会话终止使用同一持久事务 journal。使用平台 `crypt_r`（若提供），否则在 `crypt` 调用周围加互斥锁；密码和盐临时缓冲区在派生后清零。生产入口仍为 Lua。
 - operation.c：同一时刻只允许一个后台任务，回执按已认证会话隔离，重复提交不重放。只允许设置、初始化证书和服务操作；按字段投影队列内容，拒绝嵌套的任意数据，不写入账号密码。工作进程先持久化领取状态并移除请求再执行；排队超时或 PID/启动时间不符显示为已中断。最多保留 32 条已归档回执，TTL 30 分钟；不读取或覆盖旧 Lua 回执。
+- certificate.c、profile.c、distribution.c：直接使用 GnuTLS 校验证书私钥匹配、SPKI pin、CA 链、TLS 服务端用途和主机名；导出 CA 前拒绝非证书数据，导出前复核证书快照。保持 `.vpn` 版本 1、原平台选项和文件名。无 Lua 或子进程依赖的证书校验，不影响客户端程序。
+- management.c：管理动作共用租约、恢复日志、修订校验和 UCI 暂存冲突检查。动作仍是内部接口，未接认证 RPC；Guard 状态存在时拒绝原生设置变更。服务操作保留停止/重启确认，只有在开始执行前未取得租约的 `busy` 允许后台重试。
 
-Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c 开发包和 Python lupa，运行 sh scripts/test-native-server.sh。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试（含账号动作故障回滚）及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
+Linux 验证：安装 C 编译器、CMake、Ninja、pkg-config、json-c/GnuTLS/libcrypt 开发包、OpenSSL 命令行和 Python lupa，运行 `sh scripts/test-native-server.sh`。脚本按 dependencies.json 构建正式版 json-c 和匹配稳定 SDK 的 libubox/libuci/libubus，再运行 AddressSanitizer、UndefinedBehaviorSanitizer、真实 POSIX/libuci 测试（含账号动作故障回滚）及迁移期间的 Lua/C 契约对照。自动回归与手动服务端编译共用同一个验证工作流；六架构打包必须等待它通过。
 
 依赖核查日期为 2026-12-09。按项目要求，json-c 的最低版本为 0.18；CI 同时验证 SDK 配套的正式版 0.18 和上游正式稳定版 0.19，不使用开发分支。0.18 的 STRICT 模式在 signed-char 平台误判非 ASCII 字节，因此项目入口先独立验证完整 JSON 语法、Unicode、重复键，再交给 json-c 解码；不会为了处理中文而放开注释、非法转义或非标准数字。生产包可以继续链接 SDK 的系统 json-c，无需单独替换系统库。libuci/libubox/libubus 使用稳定 SDK 对应的提交和 ABI，不追踪主分支。dependencies.json 是原生验证锁定文件，不能据此声称当前 Lua 生产包已经完成迁移。可以给测试脚本传入 0.18 或 0.19 选择依赖版本。
 
 JSON 入口拒绝重复键（含转义后同名键）、超深嵌套、空字符键、无效 UTF-8；业务与恢复记录还拒绝 null。所有返回的 J 指针默认归调用者所有，member() 返回借用引用。
 
-最终接入采用静态管理界面、受 rpcd 会话与 ACL 保护的 JSON-RPC，以及常驻原生业务模块。长操作需要独立后台任务和有界回执，不能阻塞全局 rpcd 事件循环。以上 C 模块尚未进入生产包或替换 Lua 入口；完整替换、包验证和实机验收之前保留旧实现作为行为对照。
+## OpenWrt 只读诊断包
+
+手动服务端工作流可选择 `native_check_only=true`，输出独立的 `native-check-*` 构件；此模式不生成生产套装，也不能发布 Release。若在 Linux 本机构建，在全新且匹配目标固件的 25.12 APK SDK 上运行：
+
+```sh
+bash server/tools/build-ocserv.sh /path/to/sdk --native-check-only
+python3 scripts/package-server.py /path/to/sdk --native-check
+```
+
+输出在 `dist/native-check/<architecture>/`，含 APK、ELF 依赖核查、源码和 SHA256。先核对校验和、固件架构和共享库 ABI。仅在测试设备上提取该 APK 的 `usr/libexec/lansyra-native-check` 到 `/tmp` 并运行 `--version` 和 `--check`；后者需 root 仅读出当前配置修订、ocserv 版本和证书能力，不写入 UCI、不输出密码/密钥、不注册 RPC、不重启任何服务。此 APK **不进入**生产 `install.sh`，不是升级包。
+
+最终入口仍需静态管理界面、受 rpcd 会话与 ACL 保护的 JSON-RPC，以及独立工作进程，避免长操作阻塞全局 rpcd 事件循环。Guard 恢复与管理员地址可信来源、完整读接口、生产安装/卸载切换和实机端到端验收完成前保留旧实现，不删除仍在使用的 Lua、UCI 或恢复资料。

@@ -31,13 +31,13 @@ int main(void) {
     restart_confirmation();
     J *flow=object("{\"impact\":\"disable\",\"preserved\":2}");
     J *before=object("{\"account_policy\":\"0\",\"port\":\"10443\",\"dns\":[],\"routes\":[]}");
-    J *same=clone(before); J *impact=plan(before,same,true,false,true,flow,false,false,false,false,false); json_object_put(impact);
+    J *same=json_clone(before); J *impact=plan(before,same,true,false,true,flow,false,false,false,false,false); json_object_put(impact);
     put_string(same,"port","10444"); impact=plan(before,same,true,false,true,flow,true,false,true,false,false); json_object_put(impact);
     impact=plan(before,same,false,false,true,flow,true,false,false,false,true); json_object_put(impact);
     impact=plan(before,before,true,true,true,flow,true,false,true,false,false); json_object_put(impact);
-    J *active=clone(before); put_string(active,"account_policy","1");
+    J *active=json_clone(before); put_string(active,"account_policy","1");
     impact=plan(active,active,true,true,false,flow,true,true,true,true,false); json_object_put(impact);
-    J *pool=clone(active); put_string(pool,"home_network","192.0.2.0/24");
+    J *pool=json_clone(active); put_string(pool,"home_network","192.0.2.0/24");
     impact=plan(active,pool,false,false,true,flow,true,true,false,false,true); json_object_put(impact);
     J *minimal=object("{}"); impact=plan(before,before,false,false,true,minimal,false,false,false,false,false);
     CHECK(!member(impact,"flow_offloading") && !member(impact,"offloading_preserved"));
