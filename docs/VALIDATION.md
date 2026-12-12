@@ -1,5 +1,13 @@
 # 验证记录
 
+## 2026-12-12：r5 重构与 N1 升级
+
+- 构建提交 [`501c6d3`](https://github.com/sck03/ocserv-openwrt/commit/501c6d3e3d215aa7559ce4f8321fe3330a0beb28) 的[自动回归](https://github.com/sck03/ocserv-openwrt/actions/runs/48915112067)通过：Linux C 后端在 json-c 0.18/0.19 下运行 ASan/UBSan，冻结策略用例 2598 项；浏览器回归 190 项，包含三种代理、4096 条会话表格、请求取消、操作回执、Guard 待确认取消及 Linux 证书方式切换。Linux 桌面、Android 生产源码编译与单元测试、Apple 存储回归也通过。
+- [ARM64 构建](https://github.com/sck03/ocserv-openwrt/actions/runs/48915135383)使用 OpenWrt 25.12.6 SDK（`armsr/armv8` / `aarch64_generic`）。通过三个最终 APK 的解包审计；核对构件摘要、ZIP 摘要、`BUILDINFO.json` 及套装内 24 个文件的 SHA-256。未发布 Release。
+- Phicomm N1 先离线预演新旧 APK，确认无在线会话或未完成事务，再暂存并提交。实装 `lansyra-backend 0.18.0-r5`、`luci-app-ocserv-easy 0.18.0-r5`、`ocserv 1.6.1-r7`，管理 API 10；核对已安装程序、ucode 和页面资源与包内容一致。现有账号与 12 份配置和证书文件不变，保留离线回退 APK；未替换内核模块。
+- 实机通过 `fw4 check`、VPN 监听 TLS 握手与证书一致性，以及真实 LuCI 状态、分开的在线摘要与明细、代理诊断和 Pin 导出检查。OpenClash 正常、Guard 隔离关闭、零在线会话、无待恢复事务。本轮没有重跑完整 VPN 隧道转发、外网连通或长期压力测试；下面的 r4 结果不计作 r5 实测。
+- 删除旧 Lua 运行路径和只针对旧实现的回归，保留经过对照的策略用例。本地清理约 10.27 MiB 构建缓存和测试输出（含截图与日志）；当前安装包、匹配的回退包和私有配置保留。没有发现可删除的旧数据库。
+
 ## 2026-12-12：C 后端 r4 的 N1 安装与验收（历史）
 
 实机保留构建提交 `696aa1d` 的生产包（Actions `48811383338`，OpenWrt 25.12.6 `aarch64_generic`）：`lansyra-backend 0.18.0-r4`、`luci-app-ocserv-easy 0.18.0-r4`、`ocserv 1.6.1-r6`，管理 API 10。核对 Actions 构件、ZIP 及包内 24 个文件的 SHA-256；核对实际安装的 C 程序、ucode 适配器及 JS/CSS，三个 APK 无本项目 Lua 后端。安装前先离线预演；实机执行了暂存、写入门禁、离线回退到 C r3、再次暂存与提交。旧 Lua/API 8 的实机回退已在前一候选验证（见下）。均未更换内核模块，也未发布 GitHub Release。
