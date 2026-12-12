@@ -126,6 +126,10 @@ static bool same_token(J *state,const char *token) {
     return !diff;
 }
 static uint64_t deadline(J *state) { return json_object_get_uint64(member(state,"deadline")); }
+static bool can_disable(Phase p) { return p==ENABLED || p==PENDING || p==QUEUED || p==RECOVERY_FAILED; }
+static bool can_confirm(J *state,Phase p,uint64_t now,const char *peer) {
+    return p==PENDING && now<deadline(state) && same_peer(state,peer);
+}
 bool guard_transition(J *state,GuardEvent event,uint64_t now,const char *peer,const char *token,Error *error) {
     if(!guard_state_validate(state,error)) return false;
     Phase p=phase(state),next=INVALID;
@@ -137,11 +141,11 @@ bool guard_transition(J *state,GuardEvent event,uint64_t now,const char *peer,co
         if(p!=APPLYING || now>INT64_MAX-120u) return fail(error,"guard_state_invalid");
         put_int(state,"deadline",(int64_t)(now+120)); next=PENDING; break;
     case GUARD_CONFIRM:
-        if(p!=PENDING || now>=deadline(state) || !same_peer(state,peer) || !same_token(state,token))
+        if(!can_confirm(state,p,now,peer) || !same_token(state,token))
             return fail(error,"guard_confirmation_expired");
         json_object_object_del(state,"token"); next=ENABLED; break;
     case GUARD_DISABLE:
-        if(p!=ENABLED && p!=PENDING && p!=QUEUED && p!=RECOVERY_FAILED) return fail(error,"busy");
+        if(!can_disable(p)) return fail(error,"busy");
         json_object_object_del(state,"token"); next=RESTORING; break;
     default: return fail(error,"bad_action");
     }
@@ -174,6 +178,7 @@ bool guard_state_load(const char *root,J **result,Error *error) {
 }
 J *guard_saved_status(const char *root,const char *peer,uint64_t now,bool include_last) {
     Text path={0}; Error error={0}; J *state=NULL,*out=json_object_new_object();
+    J *actions=json_object_new_array(); json_object_object_add(out,"allowed_actions",actions);
     if(!guard_state_load(root,&state,&error)) {
         put_string(out,"phase","recovery_failed"); put_bool(out,"enabled",true); put_string(out,"reason","guard_state_invalid");
     } else if(state) {
@@ -185,7 +190,11 @@ J *guard_saved_status(const char *root,const char *peer,uint64_t now,bool includ
         put_string(out,"lan",string_value(member(info,"lan"))); put_string(out,"admin",string_value(member(info,"admin")));
         put_int(out,"deadline",(int64_t)deadline(state));
         const char *failure=failure_code(state); if(failure) put_string(out,"reason",failure);
-        if(p==PENDING && now<deadline(state) && same_peer(state,peer)) put_string(out,"token",string_value(member(state,"token")));
+        if(ipv4(peer,NULL) && can_disable(p)) json_object_array_add(actions,json_object_new_string("disable"));
+        if(can_confirm(state,p,now,peer)) {
+            json_object_array_add(actions,json_object_new_string("confirm"));
+            put_string(out,"token",string_value(member(state,"token")));
+        }
     } else {
         put_string(out,"phase","disabled"); put_bool(out,"enabled",false);
         if(include_last) {

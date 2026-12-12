@@ -239,6 +239,8 @@
         "请求超时，请检查网络后刷新。",
         "Request timed out. Check the network and refresh.",
       ),
+      network_error: t("暂时无法获取路由器响应，请检查连接后刷新。", "The router could not be reached. Check the connection and refresh."),
+      invalid_response: t("路由器响应不完整，请刷新确认操作状态。", "The router returned an incomplete response. Refresh to check the operation status."),
       action_timeout: t(
         "等待操作结果超时，服务端可能仍在执行。请刷新确认状态后再操作。",
         "Timed out waiting for the result; the server may still be working. Refresh to check its state before another action.",

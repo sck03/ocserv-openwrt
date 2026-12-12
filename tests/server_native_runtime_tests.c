@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "runtime.h"
+#include "network_config.h"
 #include "settings_action.h"
 #include "service.h"
 #include "proxy_runtime.h"
@@ -133,6 +134,36 @@ static char *resolve_transaction(const char *name,void *context) {
     if(strcmp(name,"ocserv") && strcmp(name,"firewall") && strcmp(name,"user_alice")) return NULL;
     Text path={0}; text_format(&path,"%s/live/%s",((TransactionFixture *)context)->root,name); return text_take(&path);
 }
+static void firewall_repair(Snapshot *snapshot,const char *backup,const char *changed_url) {
+    const char old_settings[]="config ocserv 'config'\n\toption account_policy '1'\n";
+    const char old_firewall[]="config defaults 'new_defaults'\n\toption flow_offloading '1'\n";
+    char *ocserv=resolve_transaction("ocserv",snapshot->journal.context),*firewall=resolve_transaction("firewall",snapshot->journal.context);
+    Error error={0};
+    file_free(&snapshot->source); file_free(&snapshot->firewall);
+    CHECK(file_write(ocserv,old_settings,sizeof(old_settings)-1,FILE_LIMIT,&error) &&
+        file_write(firewall,old_firewall,sizeof(old_firewall)-1,FILE_LIMIT,&error));
+    CHECK(file_read(ocserv,FILE_LIMIT,&snapshot->source,&error) && file_read(firewall,FILE_LIMIT,&snapshot->firewall,&error));
+    CHECK(config_open(&snapshot->uci,&error) && config_import(&snapshot->uci,"ocserv",&snapshot->source,&error) &&
+        config_import(&snapshot->uci,"firewall",&snapshot->firewall,&error));
+    J *settings=settings_defaults(); put_string(settings,"account_policy","1");
+    CHECK(transaction_begin_at(snapshot,false,true,backup,NULL,&error));
+    CHECK(settings_commit_firewall_repair(snapshot,settings,changed_url,&error));
+    Config reopened={0}; File saved_settings={0},saved_firewall={0};
+    CHECK(file_read(ocserv,FILE_LIMIT,&saved_settings,&error) && file_read(firewall,FILE_LIMIT,&saved_firewall,&error));
+    CHECK(config_open(&reopened,&error) && config_import(&reopened,"ocserv",&saved_settings,&error) &&
+        config_import(&reopened,"firewall",&saved_firewall,&error));
+    if(changed_url) CHECK(str_eq(config_get(&reopened,"ocserv","config","easy_public_url",NULL),changed_url));
+    CHECK(str_eq(config_get(&reopened,"firewall","new_defaults","flow_offloading",NULL),"0"));
+    put_string(settings,"account_policy","0"); bool records_changed=false;
+    CHECK(firewall_apply(&reopened,settings,&records_changed,&error) && records_changed);
+    CHECK(str_eq(config_get(&reopened,"firewall","new_defaults","flow_offloading",NULL),"1") &&
+        !config_get(&reopened,"firewall","new_defaults","flow_offloading_hw",NULL));
+    config_close(&reopened); config_close(&snapshot->uci); file_free(&saved_settings); file_free(&saved_firewall); json_object_put(settings);
+    CHECK(journal_restore(&snapshot->journal,false,&error));
+    CHECK(file_read(ocserv,FILE_LIMIT,&saved_settings,&error) && str_eq(saved_settings.data,old_settings));
+    CHECK(file_read(firewall,FILE_LIMIT,&saved_firewall,&error) && str_eq(saved_firewall.data,old_firewall));
+    file_free(&saved_settings); file_free(&saved_firewall); free(ocserv); free(firewall);
+}
 static void transaction_tests(const char *root) {
     Text live={0},journal={0},backup={0},path={0}; text_format(&live,"%s/live",root); text_format(&journal,"%s/journal",root); text_format(&backup,"%s/backup",root); CHECK(!mkdir(live.data,0700));
     TransactionFixture fixture={.root=root}; Snapshot snapshot={0}; snapshot.journal=(Journal){.root=journal.data,.resolve=resolve_transaction,.context=&fixture};
@@ -182,12 +213,22 @@ static void transaction_tests(const char *root) {
     CHECK(!journal_restore(&snapshot.journal,false,&error) && str_eq(error.code,"rollback_failed") && !snapshot.journal.state); error.code=NULL;
     CHECK(file_remove(path.data,false,&error)); text_free(&path);
     const char *backup_names[]={"ocserv.uci","firewall.uci","ocserv.conf.template","ocserv.conf.local"};
+    firewall_repair(&snapshot,backup.data,NULL);
+    firewall_repair(&snapshot,backup.data,"https://vpn.example.test:10443");
+    text_format(&path,"%s/live/ocserv",root); CHECK(file_remove(path.data,false,&error)); text_free(&path);
     for(size_t i=0;i<4;i++) { text_format(&path,"%s/%s",backup.data,backup_names[i]); CHECK(file_remove(path.data,false,&error)); text_free(&path); }
     text_format(&path,"%s/live/firewall",root); CHECK(file_remove(path.data,false,&error)); text_free(&path);
     snapshot_close(&snapshot); text_free(&recovery.order); CHECK(!rmdir(backup.data) && !rmdir(journal.data) && !rmdir(live.data)); text_free(&backup); text_free(&journal); text_free(&live);
 }
-typedef struct { uint64_t now; unsigned calls,id; bool invalidate_during_query; OnlineCache *cache; } OnlineFixture;
-static uint64_t online_clock(void *context) { return ((OnlineFixture *)context)->now; }
+typedef struct { uint64_t now; unsigned calls,id; bool invalidate_during_query,invalidate_during_read; OnlineCache *cache; } OnlineFixture;
+static uint64_t online_clock(void *context) {
+    OnlineFixture *fixture=context;
+    if(fixture->invalidate_during_read) {
+        fixture->invalidate_during_read=false;
+        CHECK(online_cache_invalidate(fixture->cache));
+    }
+    return fixture->now;
+}
 static J *online_query(void *context) {
     OnlineFixture *fixture=context; fixture->calls++;
     J *value=json_object_new_object(),*rows=json_object_new_array(),*row=json_object_new_object(); char id[16];
@@ -201,29 +242,36 @@ static J *online_query(void *context) {
 static void online_tests(const char *root) {
     Text directory={0},blocked={0}; text_format(&directory,"%s/online",root); CHECK(!mkdir(directory.data,0700));
     OnlineFixture fixture={.now=1000,.id=1}; OnlineCache cache={.root=directory.data,.query=online_query,.clock=online_clock,.context=&fixture,.ttl_seconds=5}; fixture.cache=&cache;
-    Error error={0}; J *value=online_cache_status(&cache,false,false,&error);
+    Error error={0}; J *value=online_cache_status(&cache,false,false,ONLINE_DETAILS,&error);
     CHECK(value && !strcmp(string_member(value,"online_version",""),"stopped") && fixture.calls==0); json_object_put(value);
-    value=online_cache_status(&cache,true,false,&error); const char *first=string_member(value,"online_version",""); char version[33]; snprintf(version,sizeof(version),"%s",first);
+    value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error); const char *first=string_member(value,"online_version",""); char version[33]; snprintf(version,sizeof(version),"%s",first);
     CHECK(value && fixture.calls==1 && json_object_get_int(member(value,"online_count"))==1 && strlen(version)==32); json_object_put(value);
-    value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==1 && !strcmp(string_member(value,"online_version",""),version)); json_object_put(value);
-    fixture.now+=5001; fixture.id=2; value=online_cache_status(&cache,true,false,&error);
+    value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error); CHECK(value && fixture.calls==1 && !strcmp(string_member(value,"online_version",""),version)); json_object_put(value);
+    fixture.now+=5001; fixture.id=2; value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error);
     CHECK(value && fixture.calls==2 && strcmp(string_member(value,"online_version",""),version)); snprintf(version,sizeof(version),"%s",string_member(value,"online_version","")); json_object_put(value);
-    value=online_cache_status(&cache,true,true,&error); CHECK(value && fixture.calls==3 && !strcmp(string_member(value,"online_version",""),version)); json_object_put(value);
-    value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==3); json_object_put(value);
-    CHECK(online_cache_invalidate(&cache)); value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==4); json_object_put(value);
-    fixture.id=3; fixture.invalidate_during_query=true; value=online_cache_status(&cache,true,true,&error); CHECK(value && fixture.calls==5); json_object_put(value);
-    value=online_cache_status(&cache,true,false,&error); CHECK(value && fixture.calls==6); json_object_put(value);
+    value=online_cache_status(&cache,true,true,ONLINE_DETAILS,&error); CHECK(value && fixture.calls==3 && !strcmp(string_member(value,"online_version",""),version)); json_object_put(value);
+    value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error); CHECK(value && fixture.calls==3); json_object_put(value);
+    CHECK(online_cache_invalidate(&cache)); value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error); CHECK(value && fixture.calls==4); json_object_put(value);
+    fixture.id=3; fixture.invalidate_during_query=true; value=online_cache_status(&cache,true,true,ONLINE_DETAILS,&error); CHECK(value && fixture.calls==5); json_object_put(value);
+    value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error); CHECK(value && fixture.calls==6); json_object_put(value);
     Text cache_file={0},marker={0}; text_format(&cache_file,"%s/query-online.json",directory.data); text_format(&marker,"%s/query-online.generation",directory.data);
-    CHECK(file_write(cache_file.data,"{",1,4096,&error)); value=online_cache_status(&cache,true,false,&error);
-    CHECK(value && fixture.calls==7 && !error.code); json_object_put(value);
-    CHECK(file_write(marker.data,"invalid",7,32,&error)); value=online_cache_status(&cache,true,false,&error);
+    CHECK(file_write(cache_file.data,"{",1,4096,&error));
+    value=online_cache_status(&cache,true,false,ONLINE_SUMMARY,&error);
+    CHECK(value && fixture.calls==6 && !member(value,"online") && json_object_get_int(member(value,"online_count"))==1);
+    char summary_version[33]; snprintf(summary_version,sizeof(summary_version),"%s",string_member(value,"online_version","")); json_object_put(value);
+    value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error);
+    CHECK(value && fixture.calls==7 && !error.code && field_eq(value,"online_version",summary_version)); json_object_put(value);
+    CHECK(file_write(marker.data,"invalid",7,32,&error)); value=online_cache_status(&cache,true,false,ONLINE_DETAILS,&error);
     CHECK(value && fixture.calls==8 && !error.code); json_object_put(value); text_free(&cache_file); text_free(&marker);
+    fixture.id=4; fixture.invalidate_during_read=true;
+    value=online_cache_status(&cache,true,false,ONLINE_SUMMARY,&error);
+    CHECK(value && fixture.calls==9 && !field_eq(value,"online_version",summary_version)); json_object_put(value);
     text_format(&blocked,"%s/not-a-directory",root); CHECK(file_write(blocked.data,"x",1,8,&error));
     OnlineCache unavailable={.root=blocked.data,.query=online_query,.clock=online_clock,.context=&fixture,.ttl_seconds=5};
-    value=online_cache_status(&unavailable,true,false,&error); CHECK(value && !error.code); json_object_put(value);
+    value=online_cache_status(&unavailable,true,false,ONLINE_DETAILS,&error); CHECK(value && !error.code); json_object_put(value);
     CHECK(file_remove(blocked.data,false,&error)); text_free(&blocked);
-    const char *suffixes[]={".json",".generation",".lock"};
-    for(size_t i=0;i<3;i++) { Text path={0}; text_format(&path,"%s/query-online%s",directory.data,suffixes[i]); CHECK(file_remove(path.data,false,&error)); text_free(&path); }
+    const char *suffixes[]={".json",".summary.json",".generation",".lock"};
+    for(size_t i=0;i<sizeof(suffixes)/sizeof(*suffixes);i++) { Text path={0}; text_format(&path,"%s/query-online%s",directory.data,suffixes[i]); CHECK(file_remove(path.data,false,&error)); text_free(&path); }
     CHECK(!rmdir(directory.data)); text_free(&directory);
 }
 static void check_absent(const char *prefix) {

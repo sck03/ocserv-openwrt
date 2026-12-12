@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutationButton, button, complete, notice, errorText, drafts }) {
+window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, mutationButton, button, complete, notice, errorText, drafts }) {
   var active = null, finishDownload = null, syncControls = function () {};
   function cancel() {
     var previous = active;
@@ -10,21 +10,8 @@ window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutati
   async function download(kind, server, platform) {
     var controller = new AbortController();
     active = controller;
-    // Pair check (15s) + CA validation (8s), with a bounded HTTP margin.
-    var timer = setTimeout(function () { controller.abort(); }, 30000);
     try {
-      var response = await fetch(options.base + "/download", {
-        method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal,
-        body: new URLSearchParams({token: options.token, kind: kind, server: server, platform: platform || "windows"}),
-      });
-      if (active !== controller) return;
-      var type = response.headers.get("Content-Type") || "";
-      if (type.includes("application/json")) {
-        var error = await response.json();
-        throw {code: error.error || "network_error"};
-      }
-      if (!response.ok || !type.includes("application/octet-stream")) throw {code: "session_expired"};
-      var blob = await response.blob();
+      var blob = await fetchDownload(kind, server, platform, controller);
       if (active !== controller) return;
       var url = URL.createObjectURL(blob);
       var link = element("a", {href: url, download: kind === "ca" ? "ca.pem" : "Lansyra.vpn"});
@@ -33,8 +20,8 @@ window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutati
       link.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     } catch (error) {
-      if (active === controller) notice(errorText(controller.signal.aborted ? {code: "request_timeout"} : error), true);
-    } finally { if (active === controller) active = null; clearTimeout(timer); }
+      if (active === controller) notice(errorText(error), true);
+    } finally { if (active === controller) active = null; }
   }
   function renderExport(state, content) {
     var targets = state.client_targets, trustModes = state.client_trust;
@@ -82,6 +69,10 @@ window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutati
       text: t("下载 .vpn 连接配置", "Download .vpn profile"),
     });
     var compatibility = element("p", {className:"easy-notice error", hidden:true});
+    var trustHint = element("p", {className: "easy-muted", role: "status", hidden: true, text: t(
+      "当前平台没有可用的固定信任方式，已改选首次连接时确认证书。请核对服务器证书后再接受。",
+      "No fixed trust method is available for this target. First-connection confirmation is selected; verify the server certificate before accepting it.",
+    )});
     var save = mutationButton(
       t("保存客户端设置", "Save client settings"),
       function () {
@@ -124,15 +115,17 @@ window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutati
     function selectPlatform() {
       var target = targets.find(function (item) { return item.id === platform.value; });
       if (!target) { updateDownload(); return; }
-      Array.from(trust.options).forEach(function (option) {
-        option.disabled = !target.modes.includes(option.value) ||
-          !trustModes[option.value].available;
-      });
-      if (!target.modes.includes(trust.value)) trust.value = target.modes[0];
+      var available = target.modes.filter(function (mode) { return trustModes[mode] && trustModes[mode].available; });
+      var previous = trust.value;
+      Array.from(trust.options).forEach(function (option) { option.disabled = !available.includes(option.value); });
+      // Keep an explicit but unavailable choice on a supported target; only a
+      // platform mismatch requires selecting a different trust policy.
+      if (!target.modes.includes(previous)) trust.value = available[0] || target.modes[0];
+      trustHint.hidden = !(previous !== "address" && trust.value === "address" && available.length === 1);
       updateDownload();
     }
     platform.addEventListener("change", selectPlatform);
-    trust.addEventListener("change", updateDownload);
+    trust.addEventListener("change", function () { trustHint.hidden = true; updateDownload(); });
     selectPlatform();
     var form = element("form", {}, [
       field(t("目标客户端", "Target client"), platform,
@@ -148,6 +141,7 @@ window.OcservEasyExport = function ({ t, element, field, options, isBusy, mutati
       ),
       field(t("证书验证方式", "Certificate verification"), trust),
       compatibility,
+      trustHint,
       element("p", {
         text: t(
           "固定指纹会校验服务器公钥，适用于局域网自签证书、域名和 IPv6。更换公钥后需重新分发配置。选择 CA 时，证书必须包含填写的域名或 IP。保存后刷新页面仍保留所选方式；下载的配置使用当前选择。",

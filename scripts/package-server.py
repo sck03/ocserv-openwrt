@@ -16,7 +16,6 @@ from validate_sdk import validate_sdk
 
 SERVICE_FILES = ("config", "ocserv.init", "ocserv.upgrade", "ocserv.conf.template")
 SERVICE_WRAPPERS = ("ocserv-render", "ocserv-access", "ocserv-certcheck")
-UI_SHARED = ("usr/share/ocserv-easy/guard.nft.in", "usr/share/rpcd/acl.d/luci-app-ocserv-easy.json")
 UI_ASSETS = "luci-static/resources/ocserv-easy"
 
 
@@ -83,8 +82,6 @@ def shipping_payloads(sdk, packages, output, target):
             if origin.is_file():
                 relative = origin.relative_to(ui / "native/root")
                 check(ui_root / relative, origin, relative.parts[:2] in (("etc", "init.d"), ("usr", "libexec"), ("usr", "sbin")))
-        for relative in UI_SHARED:
-            check(ui_root / relative, ui / "root" / relative)
         ui_hashes = {}
         for origin in sorted((ui / "htdocs" / UI_ASSETS).iterdir()):
             if origin.is_file():
@@ -95,13 +92,12 @@ def shipping_payloads(sdk, packages, output, target):
 
 
 def shipping_sources():
-    """The Lua migration reference is not part of the corresponding-source bundle."""
+    """Include only sources and assets used to build the production packages."""
     keep = ("server/native/", "server/openwrt/ocserv/patches/", "server/openwrt/ocserv/native/",
             "server/openwrt/luci-app-ocserv-easy/native/", "server/openwrt/luci-app-ocserv-easy/htdocs/")
     files = {"server/openwrt/targets.json", "server/openwrt/ocserv/Makefile", "server/openwrt/ocserv/Config.in",
              "server/openwrt/luci-app-ocserv-easy/Makefile", "server/openwrt/lansyra-backend/Makefile", "LICENSE"}
     files.update("server/openwrt/ocserv/files/" + name for name in SERVICE_FILES)
-    files.update("server/openwrt/luci-app-ocserv-easy/root/" + name for name in UI_SHARED)
     files.update("server/tools/" + name for name in ("install-native.sh", "preflight.sh", "build-ocserv.sh", "add-user.sh", "diagnose-n1.sh"))
     for path in source_files(ROOT, ("server",), ("LICENSE",)):
         name = path.relative_to(ROOT).as_posix()

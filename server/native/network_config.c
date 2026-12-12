@@ -96,7 +96,7 @@ bool firewall_matches(Config *config,J *settings,Error *error) {
     J *plan=offloading_plan(config,field_eq(settings,"account_policy","1"),error); if(!plan || flag(plan,"changed")) matches=false;
     json_object_put(plan); json_object_put(sections); return matches;
 }
-bool firewall_apply(Config *config,J *settings,Error *error) {
+bool firewall_apply(Config *config,J *settings,bool *records_changed,Error *error) {
     J *sections=firewall_sections(settings,error); if(!sections) return false;
     bool ok=true;
     json_object_object_foreach(sections,id,expected) { J *actual=config_section(config,"firewall",id); if(!compatible(actual,expected)) ok=fail(error,"firewall_section_conflict"); json_object_put(actual); }
@@ -113,5 +113,7 @@ bool firewall_apply(Config *config,J *settings,Error *error) {
     J *plan=ok ? offloading_plan(config,field_eq(settings,"account_policy","1"),error) : NULL;
     if(ok) ok=plan && offloading_apply(config,plan,error);
     json_object_object_foreach(sections,write_id,write_value) { if(ok) ok=config_replace(config,"firewall",write_id,write_value,error); }
+    if(records_changed) *records_changed=ok &&
+        (json_object_array_length(member(plan,"add")) || json_object_array_length(member(plan,"remove")));
     json_object_put(plan); json_object_put(sections); return ok;
 }

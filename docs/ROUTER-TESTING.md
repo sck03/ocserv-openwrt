@@ -45,7 +45,7 @@ python tests/router_guard_tests.py --url http://192.168.1.1 --known-hosts /path/
 
 Python 报告默认写入 `test-results/router-api.json` 和 `test-results/router-vpn.json`，不保存登录密码、Cookie 或 VPN 凭据。正式记录前保存精简报告，再清理临时输出。安装/卸载还应单独确认 APK 状态、恢复目录消失、账号证书清理及重复运行结果；APK 的 `--simulate` 输出不能代替实际卸载。
 
-C 主机回归由 `scripts/test-native-server.sh` 运行；`server_native_install_tests.py` 在隔离目录用 APK 和 procd 夹具验证首次安装、升级提交、回退和外部编辑门禁。旧版 `server_install_tests.py`、`server_uninstall_tests.py` 仅作 Lua 对照。上述均不能代替实机。
+C 主机回归由 `scripts/test-native-server.sh` 运行；`server_native_install_tests.py` 在隔离目录用 APK 和 procd 夹具验证首次安装、升级提交、回退和外部编辑门禁。原生策略、LuCI v10 适配和三种代理的浏览器回归入口见[构建说明](BUILD.md#验证)。上述均不能代替实机。
 
 网络命名空间测试验证真实的加密、认证、隧道和转发路径，但客户端仍在同一台路由器中，不能替代 Windows/手机、外网接入、长期重连或吞吐压力验收。未配置 OpenClash/Nikki/Momo 时，实机只验证隔离预检拒绝和无副作用；需要现有可用节点才能执行真实代理流量和隔离验收。`router_vpn_tests.py --guard-enabled` 可以单独检查已确认开启的隔离状态。
 

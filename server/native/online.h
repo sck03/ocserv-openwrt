@@ -11,8 +11,9 @@ typedef struct {
     void *context;
     unsigned ttl_seconds;
 } OnlineCache;
-J *online_cache_status(OnlineCache *,bool,bool,Error *);
+typedef enum { ONLINE_SUMMARY, ONLINE_DETAILS } OnlineView;
+J *online_cache_status(OnlineCache *,bool,bool,OnlineView,Error *);
 bool online_cache_invalidate(OnlineCache *);
-J *online_status(bool,bool,Error *);
+J *online_status(bool,bool,OnlineView,Error *);
 void online_invalidate(void);
 #endif

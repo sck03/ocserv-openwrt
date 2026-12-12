@@ -6,6 +6,7 @@ J *offloading_plan(Config *,bool,Error *);
 J *offloading_status(Config *,bool);
 bool offloading_apply(Config *,J *,Error *);
 bool firewall_matches(Config *,J *,Error *);
-bool firewall_apply(Config *,J *,Error *);
+/* Applying managed rules can also change the restore records in ocserv UCI. */
+bool firewall_apply(Config *,J *,bool *records_changed,Error *);
 bool section_equal(J *,J *);
 #endif

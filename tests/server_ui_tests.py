@@ -260,6 +260,24 @@ with sync_playwright() as pw:
         page.get_by_role('tab',name='服务设置',exact=True).click()
         expect(page.get_by_role('button',name='保存并应用',exact=True)).to_be_enabled()
         checks.append('disable restores settings and re-enables network editing')
+        # One browser may see a pending apply started by another administrator.
+        # Omit confirmation eligibility from its reply, but allow cancellation.
+        def awaiting_confirmation(route):
+            response = route.fetch()
+            payload = response.json()
+            guard = payload['data'].get('guard', payload['data'])
+            if guard['phase'] == 'pending':
+                guard['allowed_actions'] = ['disable']
+                guard.pop('token', None)
+            route.fulfill(response=response, json=payload)
+        page.route('**/easy/{data,status,guard-status}', awaiting_confirmation)
+        page.get_by_role('tab',name='VPN 专用上网',exact=True).click()
+        page.get_by_role('button',name='开启',exact=True).click()
+        page.get_by_role('dialog').get_by_role('button',name='确认',exact=True).click()
+        page.get_by_role('button',name='取消并恢复',exact=True).click()
+        expect(page.get_by_role('button',name='开启',exact=True)).to_be_enabled()
+        page.unroute('**/easy/{data,status,guard-status}', awaiting_confirmation)
+        checks.append('pending Guard may be canceled without confirmation eligibility')
         page.get_by_role('tab',name='客户端配置',exact=True).click()
         expect(page.get_by_label('证书验证方式',exact=True)).to_have_value('pin')
         page.get_by_label('客户端实际连接的服务器地址',exact=True).fill('vpn.example.com:10443')
@@ -356,6 +374,11 @@ with sync_playwright() as pw:
         expect(page.get_by_role('button',name='下载 .vpn 连接配置',exact=True)).to_be_disabled()
         expect(page.get_by_label('证书验证方式',exact=True)).to_have_value('pin')
         checks.append('an incomplete installation shows recovery guidance and missing certificates never silently disable pinning')
+        page.get_by_label('目标客户端',exact=True).select_option('linux')
+        expect(page.get_by_label('证书验证方式',exact=True)).to_have_value('address')
+        expect(page.get_by_text('当前平台没有可用的固定信任方式',exact=False)).to_be_visible()
+        expect(page.get_by_role('button',name='下载 .vpn 连接配置',exact=True)).to_be_enabled()
+        checks.append('Linux without CA selects first-connection confirmation and warns after switching from unsupported pinning')
         page.unroute('**/easy/{data,client-status}',missing_certificates)
         refresh_page(page)
         page.get_by_role('tab',name='VPN 专用上网',exact=True).click()

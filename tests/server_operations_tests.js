@@ -3,6 +3,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const source = fs.readFileSync("server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/operations.js", "utf8");
+const apiSource = fs.readFileSync("server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/api.js", "utf8");
+function transport(fetch) {
+  const scope = { window: {}, AbortController, URLSearchParams, fetch, setTimeout, clearTimeout };
+  vm.runInNewContext(apiSource, scope);
+  return scope.window.OcservEasyAPI({ base: "/easy", token: "fixture", apiVersion: 10 });
+}
 function client(request, saved, storage) {
   const values = saved || new Map();
   const context = { window: {}, Uint8Array, crypto: require("node:crypto").webcrypto,
@@ -63,6 +69,33 @@ async function main() {
   });
   await uncleared.resume();
   assert.equal(uncleared.pending(), null);
-  console.log(JSON.stringify({ passed: 9, boundary: "Actual frontend operation client; deterministic timers and transport" }));
+
+  const json = (data, init) => new Response(JSON.stringify(data), init);
+  let id503, submissions = 0, attempts = 0, api503;
+  api503 = transport(async (path, settings) => {
+    if (path.endsWith("/action")) {
+      submissions++;
+      const payload = JSON.parse(settings.body.get("payload"));
+      assert.equal(payload.api_version, 10);
+      id503 = payload.operation_id;
+      return json({ ok: true, data: { id: id503, phase: "queued" } });
+    }
+    assert.equal(recovering.pending(), id503);
+    if (attempts++ === 0) return new Response("<html>temporary outage</html>", { status: 503 });
+    return json({ ok: true, data: { id: id503, phase: "succeeded", result: { effect: "service_changed" } } });
+  });
+  const recovering = client(api503.request);
+  assert.equal((await recovering.mutate({ action: "service" })).effect, "service_changed");
+  assert.equal(submissions, 1);
+  const auth = transport(async () => new Response("<html>LuCI</html>", { status: 403, headers: { "X-LuCI-Login-Required": "yes" } }));
+  const expired = client(auth.request, new Map([["ocserv-easy-operation:/easy", stale]]));
+  await assert.rejects(expired.resume(), e => e.code === "session_expired");
+  assert.equal(expired.pending(), stale);
+  const malformed = transport(async () => new Response("<html>unexpected</html>"));
+  await assert.rejects(malformed.request("status"), e => e.code === "invalid_response");
+  const uncertain = client(malformed.request);
+  await assert.rejects(uncertain.mutate({ action: "settings" }), e => e.code === "invalid_response");
+  assert.match(uncertain.pending(), /^[a-f0-9]{32}$/);
+  console.log(JSON.stringify({ passed: 13, boundary: "Actual v10 frontend fetch and receipt client; no network writes" }));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

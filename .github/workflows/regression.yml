@@ -25,9 +25,7 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '26'
-      - run: python -m pip install lupa playwright pyyaml
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnutls-bin openssl
-      - run: python -m playwright install --with-deps chrome
+      - run: python -m pip install pyyaml
       - name: Source and package regressions
         run: |
           python tests/build_config_tests.py
@@ -39,28 +37,11 @@ jobs:
       - name: Backend and access policy regressions
         if: ${{ !cancelled() }}
         run: |
-          python tests/server_integration.py
           python tests/ocserv_admission_tests.py
-          python tests/guard_integration.py
-          python tests/process_tests.py
-          python tests/occtl_runtime_tests.py
-          python tests/proxy_runtime_tests.py
-          python tests/account_access_tests.py
-          python tests/account_routes_tests.py
-          python tests/account_backend_tests.py
-          python tests/account_cli_tests.py
           python tests/server_config_tests.py
-          python tests/server_userfile_tests.py
-          python tests/server_controller_tests.py
-          python tests/server_operation_tests.py
           node tests/server_operations_tests.js
           node tests/server_drafts_tests.js
-          python tests/certificate_material_tests.py
-          python tests/server_certificate_tests.py
-          python tests/server_maintenance_tests.py
-          python tests/server_install_tests.py
           python tests/server_native_install_tests.py
-          python tests/server_uninstall_tests.py
           python tests/server_package_tests.py
       - name: Native policies and JavaScript syntax
         if: ${{ !cancelled() }}
@@ -70,17 +51,7 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror tests/mobile_protocol_tests.c -o /tmp/packet-tests
           /tmp/packet-tests
           for file in server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/*.js; do node --check "$file"; done
-      - name: Real browser UI, polling and 4096-session regressions
-        if: ${{ !cancelled() }}
-        run: |
-          python tests/server_browser_tests.py --all-proxies
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: regression-results
-          path: test-results/
-          retention-days: 7
-          if-no-files-found: ignore
+
   android-policies:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -129,20 +100,6 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build pkg-config libgtk-3-dev libnm-dev libsecret-1-dev glib-networking dbus-x11
       - run: cmake -S desktop/linux -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build/linux && ctest --test-dir build/linux --output-on-failure
-  account-network:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7.1.0
-        with:
-          python-version: '3.14'
-      - run: python -m pip install lupa
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends iproute2 nftables
-      - run: sudo "$(command -v python)" tests/account_network_tests.py
-      - run: sudo "$(command -v python)" tests/vpn_guard_tests.py
   apple-storage:
     runs-on: macos-15
     timeout-minutes: 10

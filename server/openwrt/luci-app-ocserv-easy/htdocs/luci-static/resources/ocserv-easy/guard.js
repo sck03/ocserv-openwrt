@@ -180,11 +180,14 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
     var switching = ["queued", "applying", "pending", "restoring"].includes(
       g.phase,
     );
+    var action = g.enabled ? "disable" : "enable";
+    var label = action === "enable" ? t("开启", "Enable") :
+      ["queued", "pending"].includes(g.phase) ? t("取消并恢复", "Cancel and restore") : t("关闭并恢复", "Disable and restore");
     var toggle = mutationButton(
-      g.enabled ? t("关闭并恢复", "Disable and restore") : t("开启", "Enable"),
+      label,
       function () {
-        if (g.enabled)
-          complete({ action: "guard", command: "disable" }).catch(function (e) {
+        if (action === "disable")
+          complete({ action: "guard", command: action }).catch(function (e) {
             notice(errorText(e), true);
           });
         else
@@ -201,7 +204,7 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
       },
       g.enabled ? "cbi-button-reset" : "cbi-button-apply",
     );
-    toggle.disabled = !writable() || !state.permissions.guard || switching || (!g.enabled && !g.available);
+    toggle.disabled = !writable() || !state.permissions.guard || !array(g.allowed_actions).includes(action);
     if (!state.permissions.guard) toggle.title = errors.forbidden;
     var children = [
       element("div", { className: "easy-heading" }, [

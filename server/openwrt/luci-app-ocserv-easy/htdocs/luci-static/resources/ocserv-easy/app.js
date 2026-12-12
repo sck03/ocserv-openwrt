@@ -210,7 +210,7 @@
   var accountViews = window.OcservEasyAccountViews({ t, element, array, accountButton, mutationButton, confirm, editUser, openSettings: function () { selectTab("settings"); } });
   var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, isBusy: function () { return busy; }, errors, confirm, readSlot, notice, errorText, drafts });
   var renderGuard = window.OcservEasyGuard({ t, element, array, errors, showReader, button, mutationButton, complete, notice, errorText, confirm, writable });
-  var renderExport = window.OcservEasyExport({ t, element, field, options, isBusy: function () { return busy; }, mutationButton, button, complete, notice, errorText, drafts });
+  var renderExport = window.OcservEasyExport({ t, element, field, fetchDownload: api.download, isBusy: function () { return busy; }, mutationButton, button, complete, notice, errorText, drafts });
   function renderStatus() {
     var label = state.running
       ? t("停止服务", "Stop service")
@@ -564,7 +564,7 @@
         previous === "disabled" &&
         current.guard &&
         current.guard.phase === "disabled"
-          ? Object.assign({}, state.guard, current.guard)
+          ? state.guard
           : current.guard;
       if (previous !== (state.guard && state.guard.phase))
         backgroundRefresh = true;
@@ -575,7 +575,7 @@
       if (
         !formEdited &&
         state.guard &&
-        state.guard.phase === "pending" &&
+        array(state.guard.allowed_actions).includes("confirm") &&
         state.guard.token &&
         writable() && state.permissions.guard
       ) {
@@ -584,7 +584,7 @@
         if (!(await load(readerOpen))) return;
         if (
           state.guard &&
-          state.guard.phase === "pending" &&
+          array(state.guard.allowed_actions).includes("confirm") &&
           state.guard.token
         ) {
           var confirmation = {

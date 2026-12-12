@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#define _XOPEN_SOURCE 700
 #include "backend.h"
-#include "certificate.h"
+#include "certificate_material.h"
 #include "profile.h"
 #include "transaction.h"
 #include <stdlib.h>
@@ -10,36 +9,22 @@
 #define CA_PATH "/etc/ocserv/ca.pem"
 typedef struct { CertificatePaths paths; File crt,key,ca; char pin[56]; } Material;
 
-static void key_free(File *file) {
-    volatile unsigned char *cursor=(unsigned char *)file->data;
-    for(size_t i=0;i<file->length;i++) cursor[i]=0;
-    file_free(file);
-}
 static void material_free(Material *value) {
-    certificate_paths_free(&value->paths); file_free(&value->crt); key_free(&value->key); file_free(&value->ca);
+    certificate_paths_free(&value->paths); file_free(&value->crt); certificate_key_free(&value->key); file_free(&value->ca);
 }
-/* Administrators can configure managed certificate symlinks. The resolved
- * target must still open as a bounded regular file, and we re-resolve before
- * returning data so a change in the served certificate is never hidden. */
-static bool read_material(const char *path,File *file) {
-    char *resolved=realpath(path,NULL); if(!resolved) return false;
-    Error ignored={0}; bool ok=file_read(resolved,CERTIFICATE_LIMIT,file,&ignored) && file->exists && file->length;
-    free(resolved); return ok;
-}
+/* Resolve again before export so a change in served material is never hidden. */
 static bool same_file(const char *path,File *before,bool private) {
-    File after={0}; bool ok=read_material(path,&after) && file_equal(before,&after);
-    if(private) key_free(&after); else file_free(&after);
+    File after={0}; bool ok=certificate_material_read(path,&after) && file_equal(before,&after);
+    if(private) certificate_key_free(&after); else file_free(&after);
     return ok;
 }
 static bool verify_pair(Snapshot *s,Material *value,Error *error) {
     char *rendered=snapshot_render(s,error); if(!rendered) return false;
     bool ok=certificate_paths(rendered,&value->paths,error); free(rendered);
-    if(!ok) return false;
-    if(!read_material(value->paths.certificate,&value->crt) || !read_material(value->paths.key,&value->key)) return fail(error,"certificate_pair_invalid");
-    return certificate_pin(value->crt.data,value->crt.length,value->key.data,value->key.length,value->pin,error);
+    return ok && certificate_pair_read(value->paths.certificate,value->paths.key,&value->crt,&value->key,value->pin,error);
 }
 static bool verify_ca(Material *value,const char *host,Error *error) {
-    return (read_material(CA_PATH,&value->ca) || fail(error,"ca_unavailable")) &&
+    return (certificate_material_read(CA_PATH,&value->ca) || fail(error,"ca_unavailable")) &&
         certificate_trust(value->crt.data,value->crt.length,value->ca.data,value->ca.length,host,error);
 }
 static bool material_current(Snapshot *s,Material *value,Error *error) {

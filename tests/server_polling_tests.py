@@ -316,10 +316,13 @@ with sync_playwright() as pw:
         const original = window.fetch;
         window.bodyAttempts = 0;
         window.fetch = (url, options) => {
-            if (url.endsWith('/status') && ++window.bodyAttempts === 1)
-                return Promise.resolve({ok: true, json: () => new Promise((resolve, reject) => {
+            if (url.endsWith('/status') && ++window.bodyAttempts === 1) {
+                const response = new Response();
+                response.json = () => new Promise((resolve, reject) => {
                     options.signal.addEventListener('abort', () => reject(new Error('aborted')), {once: true});
-                })});
+                });
+                return Promise.resolve(response);
+            }
             return original(url, options);
         };
     }""")
@@ -393,7 +396,7 @@ with sync_playwright() as pw:
     assert not background_loads, 'guard recovery refreshed an unsaved form'
     checks.append('guard recovery preserves existing unsaved settings without extra full-data requests')
 
-    status['data']['guard'] = {'phase': 'pending', 'enabled': True, 'token': 'pending-fixture'}
+    status['data']['guard'] = {'phase': 'pending', 'enabled': True, 'token': 'pending-fixture', 'allowed_actions': ['disable', 'confirm']}
     full['data']['guard'] = status['data']['guard'].copy()
     full['data']['revision'] = 'new-guard-revision'
     with page.expect_response('**/easy/status'):
@@ -495,7 +498,7 @@ with sync_playwright() as pw:
     refresh_page(page)
     assert page.evaluate('window.delayedReads.length') == 2, 'old completion released its replacement'
     expect(page.locator('#ocserv-easy > .easy-notice.error')).to_have_count(0)
-    page.evaluate("data => window.delayedReads[1].resolve({ok:true,json:async () => data})", full)
+    page.evaluate('data => window.delayedReads[1].resolve(Response.json(data))', full)
     expect(page.get_by_label('每个账号最多在线设备数', exact=True)).to_have_value(full['data']['settings']['max_same'])
     checks.append('a late canceled failure cannot publish an error or release the newer read slot')
 
@@ -541,7 +544,7 @@ with sync_playwright() as pw:
     revision = page.request.get(args.url + 'easy/data').json()['data']['revision']
     changed = page.request.post(args.url + 'easy/action', form={
         'token': 'local-preview-only', 'payload': json.dumps({
-            'api_version': 9, 'revision': revision, 'action': 'save_user',
+            'api_version': 10, 'revision': revision, 'action': 'save_user',
             'name': 'capability-fixture', 'password': 'FixturePassword123', 'group': '*', 'enabled': True})})
     assert changed.ok and changed.json()['ok'], changed.text()
     page.get_by_role('tab', name='客户端配置', exact=True).click()

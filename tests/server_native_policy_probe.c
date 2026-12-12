@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "policy.h"
+#include "profile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,20 @@ int main(void) {
         if(!error.code) {
             if(!strcmp(method,"settings")) data=settings_validate(input,&error);
             else if(!strcmp(method,"defaults")) data=settings_defaults();
+            else if(!strcmp(method,"settings_read")) data=settings_read(member(input,"config"),member(input,"dns"),member(input,"routes"));
+            else if(!strcmp(method,"settings_impact")) data=settings_impact(member(input,"previous"),member(input,"proposed"),
+                flag(input,"running"),flag(input,"proxy_changed"),flag(input,"firewall_aligned"),member(input,"offloading"),NULL,&error);
+            else if(!strcmp(method,"targets")) data=client_targets();
+            else if(!strcmp(method,"client_profile")) {
+                ClientProfile profile={0};
+                J *server=member(input,"server"),*mode=member(input,"kind"),*platform=member(input,"platform");
+                if(client_profile_validate(member(input,"config"),member(input,"dns"),string_value(server),string_value(mode),string_value(platform),&profile,&error)) {
+                    data=json_object_new_object(); put_string(data,"server",profile.url); put_string(data,"host",profile.host);
+                    char *content=client_profile_encode(&profile,string_member(input,"material",""));
+                    put_string(data,"content",content); free(content);
+                }
+                client_profile_free(&profile);
+            }
             else if(!strcmp(method,"users")) data=public_users(input);
             else if(!strcmp(method,"passwd")) { char *value=password_file(input,&error);if(value) { data=json_object_new_string(value);free(value); } }
             else if(!strcmp(method,"capacity")) data=capacity_describe(input,&error);

@@ -37,4 +37,14 @@ class ConnectionFileTest {
             good + "Script=payload\n", good + "ServerPin=$pin\n", good.replace("Version=1", "Version=2")))
             assertThrows(IllegalArgumentException::class.java) { ConnectionFile.parse(raw) }
     }
+    @Test fun longPublicHostnameLimitsOnlyTheGeneratedDisplayName() {
+        val host = listOf("a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(61)).joinToString(".")
+        val server = "https://$host:10443"
+        val raw = "[VPN]\nVersion=1\nServer=$server\nTrust=prompt\n"
+        val result = ConnectionFile.parse(raw).profile
+        assertEquals(server, result.server)
+        assertEquals(host.take(128), result.name)
+        assertEquals("Office", ConnectionFile.parse(raw + "Name=Office\n").profile.name)
+        assertThrows(IllegalArgumentException::class.java) { ConnectionFile.parse(raw + "Name=${"x".repeat(129)}\n") }
+    }
 }

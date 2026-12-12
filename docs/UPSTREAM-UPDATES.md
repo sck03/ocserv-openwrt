@@ -61,7 +61,7 @@ python3 scripts/package-server.py /tmp/sdk-25.12
 
 官方 Actions 使用稳定发布标签：checkout 7.0.1、setup-python 7.1.0、setup-node 7.1.0、setup-java 6.3.0、cache 6.1.0、upload-artifact 7.0.2、download-artifact 8.0.2。通过各 Action 仓库的 Releases 核对，升级时排除预发布版。
 
-显式配置的 Python 使用 3.14，JavaScript 检查使用 Node.js 26；`check-latest` 获取该系列最新补丁。管理页浏览器回归使用 Playwright 1.65.2，Lua 回归使用 lupa 2.8。Android JDK 17、NDK 和系统运行器保持现有构建兼容要求。
+显式配置的 Python 使用 3.14，JavaScript 检查使用 Node.js 26；`check-latest` 获取该系列最新补丁。管理页浏览器回归使用 Playwright 1.65.2 和 C 策略探针，不依赖 Lua。Android JDK 17、NDK 和系统运行器保持现有构建兼容要求。
 
 ## 原生依赖复核（2026-11-10）
 

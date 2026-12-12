@@ -156,7 +156,7 @@ static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *i
     if(!write_settings(&snapshot->uci,values,error)||!commit_dns_routes(snapshot,dns,routes,error)) return false;
     if(reload) {
         if(!snapshot->firewall.exists) return fail(error,"firewall_unavailable");
-        if(!firewall_apply(&snapshot->uci,values,error)) return false;
+        if(!firewall_apply(&snapshot->uci,values,NULL,error)) return false;
     }
     if(!transaction_commit_config(snapshot,"ocserv",&snapshot->source,error)) return false;
     if(proxy_changed&&proxy_name) {
@@ -183,6 +183,14 @@ static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *i
     }
     if(running&&!restart_service(snapshot,error)) return false;
     return true;
+}
+
+bool settings_commit_firewall_repair(Snapshot *snapshot,J *settings,const char *changed_url,Error *error) {
+    bool records_changed=false;
+    if(!firewall_apply(&snapshot->uci,settings,&records_changed,error)) return false;
+    if(changed_url && !config_string(&snapshot->uci,"ocserv","config","easy_public_url",changed_url,error)) return false;
+    if((records_changed || changed_url) && !transaction_commit_config(snapshot,"ocserv",&snapshot->source,error)) return false;
+    return transaction_commit_config(snapshot,"firewall",&snapshot->firewall,error);
 }
 
 J *settings_action(Snapshot *snapshot,J *request,Error *error) {
@@ -250,10 +258,9 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     if(json_object_equal(previous,proposed)&&!proxy_changed) {
         if(!snapshot->firewall.exists) { fail(error,"firewall_unavailable"); goto done; }
         if(!transaction_begin_checked(snapshot,running,true,error)) goto done;
-        bool ok=true;
-        if(!str_eq(string_member(values,"easy_public_url",""),string_member(previous,"easy_public_url","")))
-            ok=config_set(&snapshot->uci,"ocserv","config","easy_public_url",member(values,"easy_public_url"),error)&&transaction_commit_config(snapshot,"ocserv",&snapshot->source,error);
-        if(ok) ok=firewall_apply(&snapshot->uci,previous,error)&&transaction_commit_config(snapshot,"firewall",&snapshot->firewall,error)&&reload_firewall(snapshot,error);
+        const char *url=string_member(values,"easy_public_url","");
+        const char *changed_url=str_eq(url,string_member(previous,"easy_public_url","")) ? NULL : url;
+        bool ok=settings_commit_firewall_repair(snapshot,previous,changed_url,error)&&reload_firewall(snapshot,error);
         if(!ok) { transaction_abort(snapshot,error); goto done; }
         if(!transaction_finish(snapshot,error)) goto done;
         response=effect("firewall_repaired"); goto done;

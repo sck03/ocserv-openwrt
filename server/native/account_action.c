@@ -71,37 +71,37 @@ static const char *backup_root(const AccountRuntime *runtime) {
 static const char *var_etc_path(const AccountRuntime *runtime) {
     return runtime && runtime->var_etc_path ? runtime->var_etc_path : "/var/etc";
 }
-static J *user_by_id(J *users,const char *id) {
-    for(size_t i=0;i<json_object_array_length(users);i++) {
-        J *user=json_object_array_get_idx(users,i);
-        if(field_eq(user,"id",id)) return user;
-    }
-    return NULL;
-}
-static bool users_has_id(J *users,const char *id) { return user_by_id(users,id)!=NULL; }
 static bool write_users(Snapshot *snapshot,J *users,Error *error) {
-    for(size_t i=0;i<json_object_array_length(users);i++) {
+    J *remaining=json_object_new_object(); bool ok=true;
+    for(size_t i=0;i<json_object_array_length(snapshot->users);i++) {
+        J *user=json_object_array_get_idx(snapshot->users,i); const char *id=string_member(user,"id","");
+        if(*id) json_object_object_add(remaining,id,json_object_get(user));
+    }
+    for(size_t i=0;ok && i<json_object_array_length(users);i++) {
         J *user=json_object_array_get_idx(users,i); const char *id=string_member(user,"id","");
-        J *before=*id ? user_by_id(snapshot->users,id) : NULL; char *section=NULL;
-        if(before) section=copy_string(id);
-        else if(!config_add(&snapshot->uci,"ocserv","ocservusers",&section,error)) return false;
-        bool ok=true;
+        J *before=*id ? member(remaining,id) : NULL; char *section=NULL;
+        if(*id && !before) { ok=fail(error,"write_failed"); break; }
+        if(!before && !config_add(&snapshot->uci,"ocserv","ocservusers",&section,error)) { ok=false; break; }
         if(!before || !json_object_equal(before,user)) {
             const char *name=string_value(member(user,"name")),*password=string_value(member(user,"password"));
             const char *group=string_member(user,"group","*"),*access=string_member(user,"access","direct");
             if(!name || !password) ok=fail(error,"write_failed");
-            else ok=config_string(&snapshot->uci,"ocserv",section,"name",name,error) &&
-                config_string(&snapshot->uci,"ocserv",section,"group",group,error) &&
-                config_string(&snapshot->uci,"ocserv",section,"password",password,error) &&
-                config_string(&snapshot->uci,"ocserv",section,"access",access,error);
+            else {
+                const char *target=before ? id : section;
+                ok=config_string(&snapshot->uci,"ocserv",target,"name",name,error) &&
+                    config_string(&snapshot->uci,"ocserv",target,"group",group,error) &&
+                    config_string(&snapshot->uci,"ocserv",target,"password",password,error) &&
+                    config_string(&snapshot->uci,"ocserv",target,"access",access,error);
+            }
         }
-        free(section); if(!ok) return false;
+        if(before) json_object_object_del(remaining,id);
+        free(section);
     }
-    for(size_t i=0;i<json_object_array_length(snapshot->users);i++) {
-        J *user=json_object_array_get_idx(snapshot->users,i); const char *id=string_member(user,"id","");
-        if(*id && !users_has_id(users,id) && !config_delete(&snapshot->uci,"ocserv",id,NULL,error)) return false;
+    json_object_object_foreach(remaining,deleted,row) {
+        (void)row;
+        if(ok) ok=config_delete(&snapshot->uci,"ocserv",deleted,NULL,error);
     }
-    return true;
+    json_object_put(remaining); return ok;
 }
 static bool profile_replace(Snapshot *snapshot,const char *root,const char *username,const char *content,bool exists,Error *error) {
     if(!username_valid(username)) return fail(error,"invalid_username");

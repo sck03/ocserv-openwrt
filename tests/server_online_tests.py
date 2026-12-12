@@ -79,7 +79,7 @@ with sync_playwright() as pw:
     }''')
 
     def resolve(index, payload):
-        page.evaluate('''([index, payload]) => onlineReads[index].resolve({ok:true, json:async () => payload})''', [index, payload])
+        page.evaluate('([index, payload]) => onlineReads[index].resolve(Response.json(payload))', [index, payload])
 
     rows[0]['ip'] = '192.0.2.4'
     old = online_payload(status)

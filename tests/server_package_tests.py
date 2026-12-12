@@ -63,10 +63,6 @@ class ServerPackageTests(unittest.TestCase):
         ui = self.root / "server/openwrt/luci-app-ocserv-easy"
         self.ui_stage = self.sdk / "extracted/luci-app-ocserv-easy-0.4.1-r2"
         shutil.copytree(ui / "native/root", self.ui_stage)
-        for relative in package.UI_SHARED:
-            destination = self.ui_stage / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ui / "root" / relative, destination)
         shutil.copytree(ui / "htdocs", self.ui_stage / "www")
         self.backend_stage = self.sdk / "extracted/lansyra-backend-0.4.1-r5"
         self.write(self.backend_stage.relative_to(self.sdk) / "lib/apk/packages/lansyra-backend.list", b"/usr/libexec/lansyra-backend\n/usr/libexec/lansyra-maintenance\n")

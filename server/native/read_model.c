@@ -138,7 +138,8 @@ static J *guard_status_query(const char *peer) {
     }
     snapshot_close(&snapshot);
     put_bool(out,"available",possible);
-    if(!possible) put_string(out,"reason",error.code ? error.code : "guard_unavailable");
+    if(possible) json_object_array_add(member(out,"allowed_actions"),json_object_new_string("enable"));
+    else put_string(out,"reason",error.code ? error.code : "guard_unavailable");
     return out;
 }
 J *backend_query(const char *method,J *request,const BackendPermissions *permissions,const char *peer,Error *error) {
@@ -149,12 +150,11 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
     const char *guard_peer=permissions && permissions->write && permissions->settings && permissions->guard ? peer : NULL;
     if(guard) return guard_status_query(guard_peer);
     if(online || summary) {
-        bool running=service_running(); J *out=online_status(running,false,error);
+        bool running=service_running(); J *out=online_status(running,false,summary ? ONLINE_SUMMARY : ONLINE_DETAILS,error);
         if(out) {
             put_bool(out,"running",running);
             if(summary) {
                 put_bool(out,"recovery_pending",recovery_pending());
-                json_object_object_del(out,"online");
                 json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,false));
             }
         }
@@ -170,9 +170,9 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
         if(out && !snapshot_current(&snapshot,error)) { json_object_put(out); out=NULL; }
     }
     else {
-        bool running=service_running(); out=online_status(running,false,error);
+        bool running=service_running(); out=online_status(running,false,ONLINE_SUMMARY,error);
         if(out) {
-            put_bool(out,"running",running); json_object_object_del(out,"online");
+            put_bool(out,"running",running);
             Error ignored={0}; File kernel={0};
             char version[64],ui[65];
             ReadCapabilities observed={.version=service_version(version,&ignored) ? version : NULL,

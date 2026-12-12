@@ -1,6 +1,6 @@
 # 验证记录
 
-## 2026-12-12：C 后端在 N1 旁路由正式安装并验收
+## 2026-12-12：C 后端 r4 的 N1 安装与验收（历史）
 
 实机保留构建提交 `696aa1d` 的生产包（Actions `48811383338`，OpenWrt 25.12.6 `aarch64_generic`）：`lansyra-backend 0.18.0-r4`、`luci-app-ocserv-easy 0.18.0-r4`、`ocserv 1.6.1-r6`，管理 API 10。核对 Actions 构件、ZIP 及包内 24 个文件的 SHA-256；核对实际安装的 C 程序、ucode 适配器及 JS/CSS，三个 APK 无本项目 Lua 后端。安装前先离线预演；实机执行了暂存、写入门禁、离线回退到 C r3、再次暂存与提交。旧 Lua/API 8 的实机回退已在前一候选验证（见下）。均未更换内核模块，也未发布 GitHub Release。
 

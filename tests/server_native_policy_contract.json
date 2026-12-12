@@ -1,0 +1,89 @@
+{
+  "defaults": {
+    "account_policy": "0",
+    "budget_download_kbps": "0",
+    "budget_upload_kbps": "0",
+    "cisco_compat": "1",
+    "compression": "0",
+    "default_domain": "",
+    "direct_dns": "",
+    "direct_gateway": "",
+    "download_kbps": "0",
+    "dpd": "60",
+    "easy_public_url": "",
+    "home_network": "",
+    "ip6addr": "",
+    "ipaddr": "10.77.0.0",
+    "listen_mptcp": "0",
+    "max_clients": "32",
+    "max_same": "1",
+    "netmask": "255.255.255.0",
+    "ping_leases": "0",
+    "port": "10443",
+    "predictable_ips": "1",
+    "proxy_dns": "",
+    "proxy_gateway": "",
+    "proxy_ipaddr": "10.78.0.0",
+    "proxy_mode": "auto",
+    "proxy_netmask": "255.255.255.0",
+    "server_cert": "/etc/ocserv/server-cert.pem",
+    "server_key": "/etc/ocserv/server-key.pem",
+    "udp": "1",
+    "udp_port": "",
+    "upload_kbps": "0"
+  },
+  "vectors": {
+    "bandwidth": [
+      1000,
+      "7c8d7dd6ce3b931a8f8009adc517a76ccbd0607774b790f5e0ca375a52112cda"
+    ],
+    "change_user": [
+      19,
+      "7fab0aa744d653e2f4398da1c0f52b308034460ba455dbcf9cabffc11387d4a8"
+    ],
+    "defaults": [
+      1,
+      "bc5a2ed1626b45ff7a8a7de9ad3d7b1872d949a5c90ba58a510e72831e5eb245"
+    ],
+    "firewall": [
+      8,
+      "6c8d5916723e6511276e2f296002b0907cd14099c76344e08c5a63339f3c46de"
+    ],
+    "nft": [
+      24,
+      "5f110ae05577d8f129cae31c7cf58c5b6875458756e43b1be2bca6da3360f781"
+    ],
+    "passwd": [
+      24,
+      "ef052c960a744db41c8abbd3f913d6425053c7f3c9d8a3c5c8f81f46f7556f0a"
+    ],
+    "profile": [
+      16,
+      "70adc156586752e7e67d2dca86a27de298c61c8a494b4d7c250b5eb9b67ba76c"
+    ],
+    "render": [
+      49,
+      "4b27d7ad04037f25744b9466224483a51ea12bb7eaab18354060f9ed1528e0bf"
+    ],
+    "revision": [
+      7,
+      "6d0b69bc8f14a032eff10e39c7e9528d43a78037c918f86960f4d274e9039601"
+    ],
+    "settings": [
+      1411,
+      "1e0428834ea7c1258f2eb29a6df181270d6babe40af8a680ba616097815662fb"
+    ],
+    "standard_auth": [
+      6,
+      "0236cc40c68529966404933d09de2b9bde6e68af0cc692035744f4d948342f30"
+    ],
+    "url": [
+      10,
+      "f55e88581bf30ef0d34c16c4100e5d7356eda6b1c8a64c973a9e6b600dfa9720"
+    ],
+    "users": [
+      23,
+      "404aef3c467bb16d2ba640ba75fc32d9e5e8cee94b80a8312034add15a4cc660"
+    ]
+  }
+}

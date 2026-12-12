@@ -47,9 +47,9 @@ static void test_offloading(void) {
 }
 static void test_firewall(void) {
     Error error={0}; Config c={0}; open_config(&c); J *s=settings();
-    CHECK(!firewall_matches(&c,s,&error) && !error.code); CHECK(firewall_apply(&c,s,&error)); CHECK(firewall_matches(&c,s,&error));
+    CHECK(!firewall_matches(&c,s,&error) && !error.code); CHECK(firewall_apply(&c,s,NULL,&error)); CHECK(firewall_matches(&c,s,&error));
     CHECK(config_string(&c,"firewall","ocserv_account_policy","path","/etc/unrelated.nft",&error));
-    put_string(s,"account_policy","0"); CHECK(!firewall_apply(&c,s,&error) && str_eq(error.code,"firewall_section_conflict"));
+    put_string(s,"account_policy","0"); CHECK(!firewall_apply(&c,s,NULL,&error) && str_eq(error.code,"firewall_section_conflict"));
     CHECK(str_eq(config_get(&c,"firewall","ocserv_account_policy","path",NULL),"/etc/unrelated.nft"));
     json_object_put(s); config_close(&c);
 }

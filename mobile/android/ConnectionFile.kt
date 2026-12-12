@@ -8,6 +8,7 @@ import java.util.Base64
 internal data class ConnectionFile(val profile: VpnProfile, val ca: ByteArray? = null) {
     companion object {
         const val MAX_BYTES = 128 * 1024
+        private const val MAX_NAME_LENGTH = 128
         private val keys = setOf("Version", "Name", "Server", "Protocol", "Trust", "ServerPin", "CABase64")
         fun read(input: java.io.InputStream, limit: Int = MAX_BYTES): ByteArray {
             val output = java.io.ByteArrayOutputStream()
@@ -45,9 +46,9 @@ internal data class ConnectionFile(val profile: VpnProfile, val ca: ByteArray? =
             require((trust == "pin") == pin.isNotEmpty() && (trust == "ca") == encoded.isNotEmpty()) { "Ambiguous certificate policy" }
             require(pin.isEmpty() || CertificatePolicy.isFullPin(pin)) { "Invalid server pin" }
             val server = ConnectionPolicy.serverUrl(fields["Server"].orEmpty())
-            val name = fields["Name"].orEmpty().ifBlank { java.net.URI(server).host }
+            val name = fields["Name"].orEmpty().ifBlank { java.net.URI(server).host.take(MAX_NAME_LENGTH) }
             val protocol = fields["Protocol"] ?: "anyconnect"
-            require(name.length <= 128 && name.toByteArray(Charsets.UTF_8).size <= 512 && server.toByteArray(Charsets.UTF_8).size <= 4096 &&
+            require(name.length <= MAX_NAME_LENGTH && name.toByteArray(Charsets.UTF_8).size <= 512 && server.toByteArray(Charsets.UTF_8).size <= 4096 &&
                 protocol.matches(Regex("[a-z0-9-]{1,32}"))) { "Invalid public profile field" }
             val ca = if (encoded.isEmpty()) null else Base64.getDecoder().decode(encoded).also { bytes ->
                 require(Base64.getEncoder().encodeToString(bytes) == encoded) { "Invalid public CA encoding" }

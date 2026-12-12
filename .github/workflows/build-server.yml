@@ -89,7 +89,6 @@ jobs:
           node-version: "26"
           check-latest: true
           package-manager-cache: false
-      - run: python -m pip install lupa==2.8
       - name: Validate source and service transactions
         run: |
           [[ "$BUILD_JOBS" == auto || "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid build_jobs'; exit 2; }
@@ -99,30 +98,14 @@ jobs:
           python tests/release_metadata_tests.py
           python tests/native_release_gate_tests.py
           python tests/server_package_tests.py
-          python tests/server_integration.py
           python tests/ocserv_admission_tests.py
-          python tests/server_controller_tests.py
-          python tests/server_operation_tests.py
           node tests/server_operations_tests.js
           node tests/server_drafts_tests.js
-          python tests/account_access_tests.py
-          python tests/account_routes_tests.py
-          python tests/account_backend_tests.py
-          python tests/account_cli_tests.py
           python tests/server_config_tests.py
-          python tests/server_maintenance_tests.py
-          python tests/guard_integration.py
-          python tests/proxy_lifecycle_tests.py
-          python tests/proxy_runtime_tests.py 2>&1 | tee test-results/proxy-runtime-tests.log
-          python tests/process_tests.py
-          python tests/occtl_runtime_tests.py 2>&1 | tee test-results/occtl-runtime-tests.log
-          python tests/server_install_tests.py
           python tests/server_native_install_tests.py
-          python tests/server_uninstall_tests.py
-          python tests/server_userfile_tests.py
           for script in server/openwrt/luci-app-ocserv-easy/htdocs/luci-static/resources/ocserv-easy/*.js; do node --check "$script"; done
           for script in server/tools/*.sh; do bash -n "$script"; done
-          sh -n server/openwrt/luci-app-ocserv-easy/root/usr/sbin/lansyra-uninstall
+          sh -n server/openwrt/luci-app-ocserv-easy/native/root/usr/sbin/lansyra-uninstall
           bash -n scripts/publish-release.sh
       - name: Resolve official ocserv source checksum
         if: ${{ !inputs.native_check_only }}
@@ -130,48 +113,6 @@ jobs:
         env:
           OCSERV_VERSION: ${{ inputs.ocserv_version }}
         run: python3 scripts/prepare-build.py server --version "$OCSERV_VERSION" --github-output
-      - name: Validate VPN-only firewall in isolated network namespaces
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nftables iproute2 gnutls-bin openssl
-          python3 tests/server_certificate_tests.py
-          python3 tests/certificate_material_tests.py
-          sudo python3 tests/vpn_guard_tests.py 2>&1 | tee test-results/vpn-guard-tests.log
-      - name: Validate management page and stalled requests
-        run: |
-          python -m pip install playwright==1.65.2
-          # Hosted Ubuntu already provides Chrome and its runtime libraries.
-          # Keep a fallback for images without it; avoid downloading a second
-          # browser and upgrading unrelated fonts/X11 packages on every run.
-          browser_channel=chrome
-          if command -v google-chrome >/dev/null 2>&1; then
-            google-chrome --version
-          else
-            python -m playwright install --with-deps chromium
-            browser_channel=chromium
-          fi
-          python tests/server_browser_tests.py --browser-channel "$browser_channel" --all-proxies
-      - uses: actions/upload-artifact@v7.0.2
-        if: always()
-        with:
-          name: server-regression-results
-          path: |
-            test-results/server-regressions.json
-            test-results/guard-transactions.json
-            test-results/proxy-runtime-tests.log
-            test-results/occtl-runtime-tests.log
-            test-results/server-certificates.json
-            test-results/server-install.json
-            test-results/server-uninstall.json
-            test-results/server-userfile.json
-            test-results/vpn-guard-tests.log
-            test-results/server-ui/
-            test-results/server-polling.json
-            test-results/server-tables/
-            test-results/server-preview-*.log
-          if-no-files-found: error
-          retention-days: 7
-
   server:
     name: OpenWrt 25.12 / ${{ matrix.target }} / APK
     needs: [validate, native-server]

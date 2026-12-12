@@ -106,7 +106,7 @@ python -m pip install -r client/tests/requirements.txt
 
 ## 验证
 
-服务包新增 `/usr/libexec/ocserv-render` 和 `/usr/lib/lua/ocserv/`，包审计逐个核对共享模块；管理页新增 api/messages/dom 资源。Windows 原生入口额外运行 `native_storage_tests`，验证慢存储期间消息循环继续运行、异常回传及操作收尾；`native_crypto_tests` 使用 stoken 上游三组已知答案向量验证 Nettle 4 下的令牌导入、解密与计算。服务端配置/账号测试改为共享渲染策略与真实启动函数的失败传播，不再测试已删除的 shell 渲染副本。
+三个 APK 的审计核对 C 程序、启动入口、ucode、LuCI 页面资源与依赖，不打包旧 Lua。Windows 的 `native_storage_tests` 验证慢存储期间消息循环、异常回传与收尾；`native_crypto_tests` 使用 stoken 上游三组已知答案向量验证令牌导入、解密与计算。
 
 ~~~sh
 python tests/build_config_tests.py
@@ -115,9 +115,9 @@ python tests/release_metadata_tests.py
 python tests/client_build_tests.py
 python tests/mobile_build_tests.py
 python tests/server_package_tests.py
-python tests/process_tests.py
-python tests/occtl_runtime_tests.py
-python tests/server_controller_tests.py
+python tests/server_config_tests.py
+node tests/server_operations_tests.js
+node tests/server_drafts_tests.js
 node client/tests/script_tests.js
 ~~~
 
@@ -167,9 +167,16 @@ python3 scripts/package-server.py /tmp/sdk-25.12
 
 服务端 ZIP 包含 ocserv 源码、配方、LuCI feed 源码、BUILDINFO、安装工具、架构白名单和逐文件校验。文件名和外部校验文件均包含架构，合并矩阵产物时不会互相覆盖。SDK 下载校验官方 SHA-256，构建和打包核对实际 SDK target 与软件包架构，包审计按目标检查 ELF 位数、字节序与机器类型。管理页保留原始 CSS；ELF 依赖与页面资源哈希保存在 `test-results/package-openwrt-<架构>/` 并单独上传，安装包不携带 `validation/` 或重复页面文件。源码配方只收录当前 Git 跟踪文件；APK 和已压缩上游源码直接存入 ZIP，避免重复压缩。目标列表和安装边界见 [OpenWrt 说明](OPENWRT.md)。
 
-安装 `lupa==2.8` 后，事务回归运行 `python tests/guard_integration.py`，命令执行边界回归运行 `python tests/process_tests.py`；网络隔离验证在 Linux 网络命名空间运行 sudo python3 tests/vpn_guard_tests.py。SDK/架构检查不替代 OPL 定制固件验收，不用官方模块替换 Flippy 内核模块。
+Linux 原生验证入口如下；浏览器需要 Playwright 与相应浏览器，夹具只监听回环地址：
 
-`python tests/server_config_tests.py` 使用 Lua 5.1 比较管理页与运行模块生成的配置，覆盖默认 IPv4、公网地址变更、IPv6 开关切换及双栈分流，同时核对前后端 API、设置契约和公共文档。Windows 源码包自带的 `build_config_tests.py` 不再读取未打包的服务端源码；`client_build_tests.py` 会实际解包并执行它。测试不启动 VPN、不改主机网络。
+~~~sh
+sh scripts/test-native-server.sh 0.18
+native=build/server-native-host/json-c-0.18
+sh scripts/test-native-luci.sh "$native/tests/lansyra_rpc_tests"
+python -B tests/server_browser_tests.py --browser-channel chrome --all-proxies --probe "$native/tests/lansyra_policy_probe"
+~~~
+
+原生套件覆盖配置、事务、命令执行边界、证书、在线查询及已冻结的策略向量。需要特权的 `account_network_tests.py`、`vpn_guard_tests.py` 和启动证书检查由 `native-server.yml` 在隔离 Linux 运行器执行。浏览器运行实际 LuCI 资源，设置、账号和导出策略使用 C 探针，路由器 I/O 用夹具。`server_config_tests.py` 核对版本、接口路径和发布清单；`client_build_tests.py` 另验证 Windows 源码包解压后能运行构建回归。SDK/架构检查不替代 OPL 固件实测，不用官方模块替换 Flippy 内核模块。
 
 `python tests/linux_source_tests.py` 检查实际 Linux 源码 ZIP 是否包含全部 CMake 源文件和测试输入，避免源码包遗漏新增模块。
 

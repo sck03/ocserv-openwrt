@@ -1,72 +1,23 @@
-"""Differential contract checks while moving the router's policies into C."""
+"""Run pinned public behavior vectors against the native C policy executable."""
 import argparse
 import copy
+import hashlib
 import json
-import os
+from collections import defaultdict
 from pathlib import Path
 import random
 import subprocess
-from lupa.lua51 import LuaRuntime
-from lua_modules import install_modules
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--probe', type=Path, required=True)
+parser.add_argument('--dump', help='print inputs and results for a single method')
 args = parser.parse_args()
-lua = LuaRuntime(unpack_returned_tuples=True)
-install_modules(lua)
-for name in ('logic', 'access', 'capacity', 'bandwidth'):
-    lua.execute('package.preload[...] = assert(loadstring(select(2,...)))', 'ocserv.' + name,
-                (ROOT / 'server/openwrt/ocserv/files/lua' / (name + '.lua')).read_text(encoding='utf8'))
-logic = lua.eval('require("ocserv.logic")')
-lua.execute('package.preload[...] = assert(loadstring(select(2,...)))', 'luci.model.ocserv_easy.firewall',
-            (ROOT / 'server/openwrt/luci-app-ocserv-easy/luasrc/model/ocserv_easy/firewall.lua').read_text(encoding='utf8'))
-oracle = lua.eval('''function(method,input)
-    local logic=require "ocserv.logic"
-    local ok,result=pcall(function()
-        if method=="settings" then
-            local settings,dns,routes=logic.validate_settings(input)
-            return {settings=settings,dns=dns,routes=routes}
-        elseif method=="users" then return logic.public_users(input)
-        elseif method=="passwd" then return logic.passwd(input)
-        elseif method=="defaults" then return logic.defaults
-        elseif method=="capacity" then return require("ocserv.capacity").describe(input)
-        elseif method=="bandwidth" then return require("ocserv.bandwidth").plan(input)
-        elseif method=="revision" then return logic.revision(unpack(input))
-        elseif method=="render" then return logic.render(input.template,input.extra,input.config,input.dns,input.routes,{domain=input.domain})
-        elseif method=="profile" then return require("ocserv.access").profile(input.settings,input.user,input.dns)
-        elseif method=="nft" then return require("ocserv.access").nft(input.settings,input.device)
-        elseif method=="firewall" then return require("luci.model.ocserv_easy.firewall").sections(input)
-        elseif method=="standard_auth" then return logic.standard_auth(input.runtime)
-        elseif method=="change_user" then
-            local users,revoke=logic.change_user(input.users,input.request,function() return "$6$fixtureSalt$"..string.rep("a",86) end)
-            return {users=users,revoke=revoke or false}
-        elseif method=="url" then
-            logic.require(logic.text(input,512),"invalid_url")
-            if not input:find("://",1,true) then input="https://"..input end
-            local url,host=logic.url(input);logic.require(url,"invalid_url")
-            return {url,host}
-        end
-    end)
-    return ok,result
-end''')
-
-def py(value, array=False):
-    if hasattr(value, 'items'):
-        keys = list(value.keys())
-        if array or (keys and all(isinstance(k, int) for k in keys)):
-            return [py(value[i], array=False) for i in range(1, len(keys)+1)]
-        return {key: py(item, key in ('dns', 'routes', 'users', 'device')) for key, item in value.items()}
-    return value
-
-def lu(value):
-    if isinstance(value, dict): return lua.table_from({key: lu(item) for key,item in value.items()})
-    if isinstance(value, list): return lua.table_from([lu(item) for item in value])
-    return value
+contract = json.loads(Path(__file__).with_name('server_native_policy_contract.json').read_text(encoding='utf-8'))
 
 cases=[]
 def add(method, value): cases.append((method, copy.deepcopy(value)))
-defaults=py(logic.defaults)
+defaults=contract['defaults']
 baseline=dict(defaults,dns=['10.77.0.1'],routes=[],route_mode='all')
 add('defaults',{})
 add('settings',baseline)
@@ -142,12 +93,21 @@ payload=''.join(json.dumps(dict(method=method,input=value),ensure_ascii=True)+'\
 process=subprocess.run([str(args.probe.resolve())],input=payload,text=True,encoding='utf8',capture_output=True,check=True)
 actual=[json.loads(line) for line in process.stdout.splitlines()]
 assert len(actual)==len(cases)
-errors=[]
-for index,((method,value),result) in enumerate(zip(cases,actual)):
-    ok,expected=oracle(method,lu(value))
-    expected={'ok':True,'data':py(expected,method in ('users','url'))} if ok else {'ok':False,'error':expected['code']}
-    if result!=expected: errors.append({'case':index,'method':method,'input':value,'expected':expected,'actual':result})
-if errors:
-    print(json.dumps(errors[:12],indent=2,ensure_ascii=False))
-    raise SystemExit(f'{len(errors)} contract differences')
-print(json.dumps({'passed':len(cases),'boundary':'Native C policy executable compared against current Lua policy; no router writes'}))
+groups=defaultdict(list)
+for (method,value),result in zip(cases,actual):
+    groups[method].append(result)
+    if args.dump == method:
+        print(json.dumps({'input':value,'reply':result},sort_keys=True))
+
+# Preserve all migration vectors without a second executable backend. Compare
+# per method so an intentional contract change can be diagnosed with --dump.
+def digest(items):
+    wire = json.dumps(items,sort_keys=True,separators=(',',':'),ensure_ascii=True)
+    return [len(items),hashlib.sha256(wire.encode()).hexdigest()]
+
+expected=contract['vectors']
+actual_digests={name:digest(items) for name,items in groups.items()}
+changed=[name for name in sorted(expected.keys() | actual_digests.keys()) if expected.get(name)!=actual_digests.get(name)]
+if changed:
+    raise SystemExit(f"Native contract changed for: {', '.join(changed)} (use --dump METHOD)")
+print(json.dumps({'passed':len(cases),'boundary':'Native C policy executable; frozen API v10 behavior vectors, no router writes'}))

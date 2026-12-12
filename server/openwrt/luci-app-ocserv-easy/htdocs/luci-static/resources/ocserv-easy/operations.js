@@ -29,10 +29,11 @@ window.OcservEasyOperations = function (request, options) {
       await pause(1500);
       try { receipt = await request("operation?id=" + id); }
       catch (error) {
-        if (["operation_unknown", "forbidden", "session_expired"].includes(error.code)) {
+        if (!error.uncertain && ["operation_unknown", "forbidden"].includes(error.code)) {
           remember(null);
           throw error;
         }
+        if (error.code === "session_expired") throw error; // Re-authenticate before querying again.
         receipt = null; // Read failures never resubmit the mutation.
       }
     }
@@ -49,7 +50,7 @@ window.OcservEasyOperations = function (request, options) {
     var receipt;
     try { receipt = await request("action", Object.assign({}, payload, { background: true, operation_id: id })); }
     catch (error) {
-      if (error.code && !["action_timeout", "network_error", "session_expired"].includes(error.code)) remember(null);
+      if (!error.uncertain && error.code && !["action_timeout", "network_error", "invalid_response", "session_expired"].includes(error.code)) remember(null);
       throw error;
     }
     return follow(id, receipt);

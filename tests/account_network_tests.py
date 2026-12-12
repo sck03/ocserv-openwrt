@@ -1,8 +1,9 @@
 """Linux namespace integration: actual nftables, source routing and packet paths.
 
-Requires root, ip-full, nftables and lupa. Creates and removes only private
+Requires root, ip-full, nftables and the native host build. Uses only private
 namespaces. The proxy is a transparent-proxy fixture, not an OpenClash core.
 """
+import argparse
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import socket
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -52,16 +54,16 @@ def request():
             sys.exit(3)
 
 
-def main():
+def main(args):
     if sys.platform != 'linux' or os.geteuid() != 0:
         raise SystemExit('Run with root on Linux (isolated namespaces only).')
-    from lupa.lua51 import LuaRuntime
-    from lua_json import install
-    from lua_modules import install_modules
-
     prefix = 'lansyra-test-' + uuid.uuid4().hex[:8]
     names = {name: prefix + '-' + name for name in ('router', 'direct', 'proxy', 'lan')}
-    created, processes, checks, mutations = [], [], [], []
+    created, processes, checks = [], [], []
+    temp = tempfile.TemporaryDirectory(prefix=prefix)
+    state, gate_file = Path(temp.name) / 'routes.json', Path(temp.name) / 'gate.nft'
+    gate_rules = 'flush set inet lansyra_access direct\nflush set inet lansyra_access proxy\n'
+    gate_file.write_text(gate_rules)
 
     def command(argv, check=True, text=None):
         result = subprocess.run(argv, input=text, text=True, capture_output=True, timeout=10)
@@ -111,51 +113,25 @@ def main():
         for dev in ('all', 'default', 'vpns1', 'vpns2', 'br-lan'):
             run('router', ['sysctl', '-qw', 'net.ipv4.conf.' + dev + '.rp_filter=0'])
 
-        lua = LuaRuntime(unpack_returned_tuples=True)
-        install(lua); install_modules(lua)
-        lua.execute('''
-            files={}
-            package.loaded["luci.jsonc"]={parse=TEST_JSON_DECODE,stringify=TEST_JSON_ENCODE}
-            package.loaded["ocserv.storage"]={
-                read=function(path)return files[path]end,
-                atomic=function(path,value)files[path]=value end,
-                remove=function(path)files[path]=nil end}
-        ''')
+        def policy(method, input=None):
+            result = command([str(args.probe.resolve())], text=json.dumps({'method': method, 'input': input}) + '\n')
+            payload = json.loads(result.stdout)
+            assert payload['ok'], payload
+            return payload['data']
 
-        def process(argv, timeout=None):
-            args = [argv[i] for i in range(1, len(argv) + 1)]
-            args[0] = 'ip'
-            if '-j' not in args:
-                mutations.append(args)
-            result = run('router', args, check=False)
-            return result.returncode, result.stdout + result.stderr
-
-        lua.globals().RUN = process
-        lua.execute('''
-            package.loaded["ocserv.process"]={run=function(...)return RUN(...)end}
-            logic=require "ocserv.logic"; access=require "ocserv.access"; routing=require "ocserv.access_routes"
-            s=logic.settings({},{{ip="10.78.0.1"}},{});s.account_policy="1";s.ipaddr="10.77.0.0"
-            s.home_network="192.168.19.0/24";s.direct_gateway="192.168.19.1";s.direct_dns="192.168.19.1"
-        ''')
-        rules = lua.eval('access.nft(s,"br-lan")')
+        settings = policy('defaults') | dict(account_policy='1', home_network='192.168.19.0/24',
+                                              direct_gateway='192.168.19.1', direct_dns='192.168.19.1')
+        rules = policy('nft', {'settings': settings, 'device': 'br-lan'})
         run('router', ['nft', '-c', '-f', '-'], text=rules); nft(rules)
 
-        def gate():
-            mutations.append(['gate'])
-            nft('flush set inet lansyra_access direct\nflush set inet lansyra_access proxy\n')
+        def routes(action, check=True):
+            return run('router', [str(args.routes.resolve()), action, str(state), str(gate_file)], check=check)
 
-        lua.globals().GATE = gate
-        def apply():
-            ok, error = lua.eval('function() local ok,err=pcall(routing.apply,s,"br-lan","192.168.19.2",function()GATE()end);return ok,err end')()
-            if not ok:
-                raise AssertionError((error['code'], run('router', ['ip', '-j', 'rule', 'show']).stdout,
-                                      run('router', ['ip', '-j', 'route', 'show', 'table', '177']).stdout))
-        apply()
-        assert mutations[0] == ['gate']
-        count = len(mutations); apply(); assert len(mutations) == count
+        assert routes('apply').stdout.splitlines()[0] == 'gate'
+        assert not routes('apply').stdout
         run('router', ['ip', 'rule', 'add', 'priority', '1000', 'table', 'main'])
-        ok, error = lua.eval('function()return pcall(routing.apply,s,"br-lan","192.168.19.2",GATE)end')()
-        assert not ok and error['code'] == 'access_route_conflict'
+        conflict = routes('apply', check=False)
+        assert conflict.returncode and conflict.stderr.strip() == 'access_route_conflict'
         run('router', ['ip', 'rule', 'del', 'priority', '1000', 'table', 'main'])
         checks.append('earlier unmarked routing rules are rejected instead of silently overriding the selected gateway')
         checks.append('real source rules are idempotent and route changes gate traffic first')
@@ -216,12 +192,12 @@ def main():
         checks.append('spoofed sources and IPv6 are blocked, while nft reload preserves legitimate bindings')
 
         run('router', ['ip', 'rule', 'del', 'priority', '1101'])
-        apply(); probe('direct', '198.51.100.10', blocked=True)
+        routes('apply'); probe('direct', '198.51.100.10', blocked=True)
         bind('direct'); bind('proxy')
         assert json.loads(probe('direct', '198.51.100.10'))['server'] == 'lan'
         run('router', ['ip', 'route', 'add', '203.0.113.0/24', 'dev', 'br-lan', 'table', '177'])
-        ok, error = lua.eval('function()return pcall(routing.clear)end')()
-        assert not ok and error['code'] == 'access_route_conflict'
+        conflict = routes('clear', check=False)
+        assert conflict.returncode and conflict.stderr.strip() == 'access_route_conflict'
         assert '203.0.113.0/24' in run('router', ['ip', 'route', 'show', 'table', '177']).stdout
         run('router', ['ip', 'route', 'del', '203.0.113.0/24', 'dev', 'br-lan', 'table', '177'])
         checks.append('missing source rules require rebinding; externally added routes are preserved and reported as conflicts')
@@ -230,8 +206,9 @@ def main():
         probe('proxy', '198.51.100.10', blocked=True)
         nft('delete table inet proxy_fixture')
         assert json.loads(probe('direct', '198.51.100.10'))['server'] == 'lan'
-        gate(); lua.execute('routing.clear()')
-        assert not json.loads(run('router', ['ip', '-j', 'route', 'show', 'table', '177']).stdout)
+        nft(gate_rules); routes('clear')
+        remaining = json.loads(run('router', ['ip', '-N', '-j', 'route', 'show', 'table', 'all']).stdout)
+        assert not any(str(row.get('table')) == '177' for row in remaining)
         checks.append('revocation blocks the old session; direct access survives proxy shutdown; owned routes are removed')
         print(json.dumps({'passed': len(checks), 'checks': checks}))
     finally:
@@ -244,6 +221,7 @@ def main():
                 process.kill(); process.wait()
         for name in reversed(created):
             command(['ip', 'netns', 'del', name], check=False)
+        temp.cleanup()
 
 
 if __name__ == '__main__':
@@ -252,4 +230,7 @@ if __name__ == '__main__':
     elif len(sys.argv) > 1 and sys.argv[1] == '--request':
         request()
     else:
-        main()
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--probe', type=Path, required=True)
+        parser.add_argument('--routes', type=Path, required=True)
+        main(parser.parse_args())

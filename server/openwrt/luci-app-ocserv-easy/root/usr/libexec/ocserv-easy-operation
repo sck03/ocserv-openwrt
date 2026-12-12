@@ -1,4 +1,0 @@
-#!/usr/bin/lua
--- SPDX-License-Identifier: GPL-3.0-or-later
-local ok=pcall(function() require("luci.model.ocserv_easy.operation").work(arg[1]) end)
-if not ok then os.exit(1) end

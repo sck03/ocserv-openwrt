@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,6 +12,9 @@ import unittest
 
 
 PROBE = Path(sys.argv.pop(1)).resolve() if __name__ == "__main__" else None
+BACKEND = Path(sys.argv.pop(2)).resolve() if __name__ == "__main__" and sys.argv[1:2] == ["--certcheck"] else None
+if BACKEND:
+    sys.argv.pop(1)
 
 
 class Certificates(unittest.TestCase):
@@ -51,6 +55,20 @@ class Certificates(unittest.TestCase):
         self.assertEqual(self.probe("pin", "server.pem", "server.key").strip(), pin)
         self.probe("pin", "server.pem", "b-ca.key", error="certificate_pair_invalid")
         self.assertRegex(self.probe("pin", "a-ca.pem", "a-ca.key"), r"^pin-sha256:[A-Za-z0-9+/]{43}=\n$")
+
+    @unittest.skipUnless(BACKEND, "requires the production CLI in a privileged Linux fixture")
+    def test_service_certcheck_resolves_managed_certificate_links(self):
+        links = self.root / 'live'
+        links.mkdir()
+        (links / 'cert').symlink_to('../server.pem')
+        (links / 'key').symlink_to('../server.key')
+        (links / 'dangling').symlink_to('../absent')
+        os.mkfifo(links / 'fifo')
+        (links / 'oversized').write_bytes(b' ' * 65537)
+        for cert, key, expected in (('cert', 'key', 0), ('cert', '../b-ca.key', 1),
+                                     ('cert', 'dangling', 1), ('fifo', 'key', 1), ('oversized', 'key', 1)):
+            checked = subprocess.run([str(BACKEND), 'certcheck', cert, key], cwd=links, capture_output=True, timeout=8)
+            self.assertEqual(checked.returncode, expected, checked.stderr)
 
     def test_trust_anchor_purpose_and_subject_alt_names(self):
         for host in ((), ("vpn.example.test",), ("192.0.2.1",), ("2001:db8::1",)):

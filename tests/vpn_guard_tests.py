@@ -19,7 +19,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = str(Path(__file__).resolve())
-GUARD_TEMPLATE = ROOT / "server/openwrt/luci-app-ocserv-easy/root/usr/share/ocserv-easy/guard.nft.in"
+GUARD_TEMPLATE = ROOT / "server/openwrt/luci-app-ocserv-easy/native/root/usr/share/ocserv-easy/guard.nft.in"
 GUARD = None
 
 

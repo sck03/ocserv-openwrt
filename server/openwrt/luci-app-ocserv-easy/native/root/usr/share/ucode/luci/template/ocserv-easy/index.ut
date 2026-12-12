@@ -1,7 +1,7 @@
 {%
 	http.header('Cache-Control', 'no-store');
 	const url = resource + '/ocserv-easy/';
-	const assetVersion = 'native-10-2';
+	const assetVersion = 'native-10-3';
 	const options = {
 		base: dispatcher.build_url('admin', 'vpn', 'ocserv'),
 		token: ctx.authtoken,

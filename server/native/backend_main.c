@@ -2,7 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "account_cli.h"
 #include "backend.h"
-#include "certificate.h"
+#include "certificate_material.h"
 #include "guard_runtime.h"
 #include "guard_watch.h"
 #include "maintenance_network.h"
@@ -36,10 +36,8 @@ static J *operation(const char *id,const char *session,Error *error) {
 }
 static bool certificate_pair(const char *certificate,const char *key,Error *error) {
     File cert={0},priv={0}; char pin[56];
-    bool ok=file_read(certificate,CERTIFICATE_LIMIT,&cert,error) && file_read(key,CERTIFICATE_LIMIT,&priv,error);
-    if(ok) ok=(cert.exists && priv.exists) || fail(error,"missing_certificate");
-    if(ok) ok=certificate_pin(cert.data,cert.length,priv.data,priv.length,pin,error);
-    file_free(&cert); file_free(&priv); return ok;
+    bool ok=certificate_pair_read(certificate,key,&cert,&priv,pin,error);
+    file_free(&cert); certificate_key_free(&priv); return ok;
 }
 int main(int argc,char **argv) {
     if(argc==2 && str_eq(argv[1],"--version")) { printf("lansyra-backend API %d\n",API_VERSION); return 0; }
