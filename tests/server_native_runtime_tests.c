@@ -159,7 +159,7 @@ static void firewall_repair(Snapshot *snapshot,const char *backup,const char *ch
     CHECK(str_eq(config_get(&reopened,"firewall","new_defaults","flow_offloading",NULL),"1") &&
         !config_get(&reopened,"firewall","new_defaults","flow_offloading_hw",NULL));
     config_close(&reopened); config_close(&snapshot->uci); file_free(&saved_settings); file_free(&saved_firewall); json_object_put(settings);
-    CHECK(journal_restore(&snapshot->journal,false,&error));
+    CHECK(transaction_recover_journal(&snapshot->journal,false,NULL,&error));
     CHECK(file_read(ocserv,FILE_LIMIT,&saved_settings,&error) && str_eq(saved_settings.data,old_settings));
     CHECK(file_read(firewall,FILE_LIMIT,&saved_firewall,&error) && str_eq(saved_firewall.data,old_firewall));
     file_free(&saved_settings); file_free(&saved_firewall); free(ocserv); free(firewall);
