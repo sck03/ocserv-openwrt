@@ -2,7 +2,7 @@
 
 OpenWrt 服务端使用 C 后端与管理 API 10，已移除旧 Lua 实现。LuCI 保留原布局和交互，ucode 只适配认证、权限及 HTTP；C 负责业务与恢复。公共 `.vpn` 仍为 Version 1，CA 严格使用 PEM。见[架构说明](docs/ARCHITECTURE.md)、[公共配置契约](docs/CONNECTION-PROFILE.md)和[验证记录](docs/VALIDATION.md)。
 
-岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.3、macOS 13+ Universal 客户端 0.2.2 和 Linux amd64/arm64 桌面客户端 0.3.2，以及 Android 0.4.5 / iOS 0.3.1 移动客户端。配套 ocserv 1.6.1-r7 服务端和中文管理页 0.18.0-r5。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
+岚序（Lansyra）提供 Windows 10/11 原生客户端 0.9.3、macOS 13+ Universal 客户端 0.2.2 和 Linux amd64/arm64 桌面客户端 0.3.2，以及 Android 0.4.5 / iOS 0.3.1 移动客户端。配套 ocserv 1.6.1-r7 服务端和中文管理页 0.18.0-r6。Windows 提供 x86/x64 便携包；Linux 支持 Debian 13 / Ubuntu 26.04，macOS 实际连接需要有效的 Apple 系统扩展签名。桌面安装方式见[桌面客户端说明](docs/DESKTOP.md)。服务端支持 **OpenWrt 25.12 / APK** 的六个目标，具体架构见 [OpenWrt 多架构说明](docs/OPENWRT.md)。
 
 客户端界面名称统一为 **岚序 Lansyra**，Windows 程序为 `Lansyra.exe`，Linux 包和命令为 `lansyra`，Android / iOS 默认安装 ID 为 `io.github.sck03.lansyra`，macOS 为 `io.github.sck03.lansyra.macos`。本轮按未部署项目重构，不迁移旧客户端数据：Windows 使用 schema 3 与独立偏好文件，Android 使用 schema 4，macOS 使用 schema 2。请创建新配置或导入公共连接信息后重新填写凭据；Apple 签名描述文件须匹配应用标识。模块和存储契约见[架构说明](docs/ARCHITECTURE.md)。
 

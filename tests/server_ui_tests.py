@@ -370,7 +370,7 @@ with sync_playwright() as pw:
         page.route('**/easy/{data,client-status}',missing_certificates)
         refresh_page(page)
         expect(page.get_by_text('安装尚未完成。请在完整服务端套装目录重新运行 sh install.sh，完成证书和 VPN 网络初始化。',exact=True)).to_be_visible()
-        expect(page.get_by_role('button',name='生成缺失证书',exact=True)).to_be_enabled()
+        expect(page.get_by_role('button',name='生成缺失证书',exact=True)).to_be_disabled()
         expect(page.get_by_role('button',name='下载 .vpn 连接配置',exact=True)).to_be_disabled()
         expect(page.get_by_label('证书验证方式',exact=True)).to_have_value('pin')
         checks.append('an incomplete installation shows recovery guidance and missing certificates never silently disable pinning')

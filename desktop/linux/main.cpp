@@ -92,9 +92,13 @@ public:
                 loginLabel = std::string("登录后自动连接：") + nm_connection_get_id(NM_CONNECTION(profile));
         }
         gtk_button_set_label(GTK_BUTTON(login), loginLabel.c_str());
-        if (startup && available && !busy && !storagePending && !closing) {
+        if (startup && available && !busy && !storagePending && !closing && !refreshing) {
             startup = false;
-            if (!autoID.empty() && gtk_combo_box_set_active_id(GTK_COMBO_BOX(servers), autoID.c_str()))
+            // GTK emits changed synchronously. connect() owns the single preference write.
+            refreshing = true;
+            const bool selectedAuto = !autoID.empty() && gtk_combo_box_set_active_id(GTK_COMBO_BOX(servers), autoID.c_str());
+            refreshing = false;
+            if (selectedAuto)
                 connect();
         }
     }

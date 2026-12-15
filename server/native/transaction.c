@@ -74,21 +74,6 @@ bool transaction_commit_from(Snapshot *snapshot,const char *name,const File *bef
     if(ok && snapshot_file(snapshot,name,&current)) file_assign(current,after);
     return ok;
 }
-bool transaction_commit(Snapshot *snapshot,const char *name,const File *after,Error *error) {
-    if(!snapshot || !name || !after || !snapshot->journal.state) return fail(error,"write_failed");
-    File *known=NULL; File loaded={0}; const File *before=NULL;
-    if(snapshot_file(snapshot,name,&known)) before=known;
-    else {
-        char *path=transaction_path(name,NULL);
-        if(!path) return fail(error,"write_failed");
-        bool ok=file_read(path,FILE_LIMIT,&loaded,error); free(path);
-        if(!ok) return false;
-        before=&loaded;
-    }
-    bool ok=transaction_commit_from(snapshot,name,before,after,error);
-    file_free(&loaded);
-    return ok;
-}
 bool transaction_commit_config(Snapshot *snapshot,const char *package,const File *before,Error *error) {
     File after={0}; bool ok=config_export(&snapshot->uci,package,&after,error);
     if(ok) ok=transaction_commit_from(snapshot,package,before,&after,error);

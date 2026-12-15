@@ -57,11 +57,11 @@ with sync_playwright() as pw:
     accounts.get_by_role('button', name='修改', exact=True).first.focus()
     page.evaluate('window.accountButton = document.querySelector("#easy-accounts tbody button"); window.rowsBefore = createdRows')
     status['data']['online'][1000]['name'] = 'account-0000'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(accounts.locator('.easy-presence').first).to_have_text('在线 (2)')
     assert page.evaluate('accountButton === document.activeElement && rowsBefore === createdRows')
     status['data']['online'][1000]['name'] = 'account-1000'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(accounts.locator('.easy-presence').first).to_have_text('在线')
     checks.append('account presence counts multiple sessions without rebuilding rows or losing action focus')
     online.get_by_role('button', name='下一页', exact=True).click()
@@ -69,41 +69,41 @@ with sync_playwright() as pw:
     online.get_by_role('button', name='断开', exact=True).first.focus()
     page.evaluate('window.keptRow = document.querySelector("#easy-online tbody tr"); window.rowsBefore = createdRows')
     status['data']['online'][1000]['ip'] = '2001:db8::ffff'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     page.wait_for_function('true')
     expect(online.get_by_role('button', name='断开', exact=True).first).to_be_focused()
     assert page.evaluate('keptRow === document.querySelector("#easy-online tbody tr") && rowsBefore === createdRows')
     expect(online.locator('.easy-pager')).to_contain_text('第 2 / 82 页')
     checks.append('off-page polling changes retain the visible DOM, focus and current page')
     status['data']['online'][50]['ip'] = '2001:db8::abcd'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.get_by_role('cell', name='2001:db8::abcd', exact=True)).to_be_visible()
     expect(online.get_by_role('button', name='断开', exact=True).first).to_be_focused()
     assert page.evaluate('createdRows - rowsBefore') == 1
     checks.append('a changed visible connection creates only one row and retains its action focus')
     page.evaluate('window.keptButton = document.activeElement; window.rowsBefore = createdRows')
     status['data']['online'][55]['ip'] = '2001:db8::eeee'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.get_by_role('cell', name='2001:db8::eeee', exact=True)).to_be_visible()
     assert page.evaluate('document.activeElement === keptButton && createdRows - rowsBefore === 1')
     page.evaluate('window.rowsBefore = createdRows')
     status['data']['online'][50:100] = reversed(status['data']['online'][50:100])
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('tbody tr').first.locator('td').first).to_have_text('account-0099')
     assert page.evaluate('document.activeElement === keptButton && createdRows === rowsBefore')
     status['data']['online'][50:100] = reversed(status['data']['online'][50:100])
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('tbody tr').first.locator('td').first).to_have_text('account-0050')
     checks.append('changing a neighbouring row and reordering the page preserve the same focused action')
     inserted = dict(status['data']['online'][50], id='8193', name='inserted-session')
     status['data']['online'].insert(50, inserted)
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('tbody tr').first.locator('td').first).to_have_text('inserted-session')
     expect(online.locator('tbody tr')).to_have_count(50)
     assert page.evaluate('document.activeElement === keptButton && createdRows - rowsBefore === 1')
     online.get_by_role('button', name='断开', exact=True).first.focus()
     del status['data']['online'][50]
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('tbody tr').first.locator('td').first).to_have_text('account-0050')
     expect(online.locator('.easy-scroll')).to_be_focused()
     expect(online.locator('tbody tr')).to_have_count(50)
@@ -111,7 +111,7 @@ with sync_playwright() as pw:
     page.evaluate('window.rowsBefore = createdRows')
     for _ in range(30):
         with page.expect_response('**/easy/status'):
-            page.clock.run_for(3000)
+            page.clock.run_for(5000)
     assert page.evaluate('createdRows === rowsBefore')
     checks.append('30 unchanged polls allocate no new rows after row replacement and reordering')
     online.get_by_role('button', name='断开', exact=True).first.click()
@@ -159,40 +159,40 @@ with sync_playwright() as pw:
     expect(online.locator('.easy-pager')).to_contain_text('第 2 / 2 页')
     checks.append('case-insensitive account/IP filtering, empty results and view state survive tabs and refresh')
     status['data']['online'] = status['data']['online'][:2]
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('tbody tr')).to_have_count(2)
     expect(online.locator('.easy-pager')).to_be_hidden()
     expect(accounts.locator('.easy-presence')).to_have_text('离线')
     checks.append('departing sessions clamp a now-empty final page to the available range')
     status['data']['online_error'] = True
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('.easy-online-error')).to_be_visible()
     expect(online.get_by_role('button', name='断开', exact=True)).to_have_count(0)
     expect(accounts.locator('.easy-presence')).to_have_text('未知')
     status['data']['online_error'] = False
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.get_by_role('button', name='断开', exact=True)).to_have_count(2)
     expect(accounts.locator('.easy-presence')).to_have_text('离线')
     checks.append('query failures show an error without stale actionable sessions and recover on success')
     page.route('**/easy/status', lambda route: route.abort())
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(accounts.locator('.easy-presence')).to_have_text('未知')
     expect(online.get_by_role('button', name='断开', exact=True)).to_have_count(0)
     page.unroute('**/easy/status')
     page.route('**/easy/status', lambda route: route.fulfill(json=status))
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(accounts.locator('.easy-presence')).to_have_text('离线')
     checks.append('failed HTTP polling marks presence unknown and recovers on the next successful snapshot')
     status['data']['online'] = [dict(status['data']['online'][0], name='ACCOUNT-0055')]
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('tbody tr')).to_have_count(1)
     expect(accounts.locator('.easy-presence')).to_have_text('离线')
     status['data']['online'][0]['name'] = 'account-0055'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(accounts.locator('.easy-presence')).to_have_text('在线')
     checks.append('presence matches exact login names rather than UCI ids or case-insensitive search text')
     status['data']['online'] = []
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(accounts.locator('.easy-presence')).to_have_text('离线')
     expect(online).to_contain_text('没有匹配的记录')
     search.fill('')
@@ -217,7 +217,7 @@ with sync_playwright() as pw:
     status['data']['online_error'] = False
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(online.locator('tbody tr')).to_have_count(50)
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(online.locator('tbody tr')).to_have_count(50)
     accounts.get_by_role('searchbox').fill('')
     page.screenshot(path=str(args.output / 'accounts-desktop.png'), full_page=True)
@@ -230,6 +230,28 @@ with sync_playwright() as pw:
     assert page.locator('#ocserv-easy').evaluate('node => node.getBoundingClientRect().right <= innerWidth + 1')
     assert online.locator('.easy-scroll').evaluate('node => node.scrollWidth > node.clientWidth')
     checks.append('mobile tables scroll locally without widening the page')
+    snapshot['data']['capabilities']['terminate'] = False
+    edit = accounts.get_by_role('button', name='修改', exact=True).first
+    with page.expect_response('**/easy/data'):
+        page.get_by_role('button', name='刷新', exact=True).click()
+    expect(edit).to_be_disabled()
+    page.evaluate('window.firstAccount = document.querySelector("#easy-accounts tbody tr")')
+    status['data']['running'] = False
+    page.clock.run_for(5000)
+    expect(edit).to_be_enabled()
+    status['data']['maintenance_pending'] = True
+    page.clock.run_for(20000)
+    expect(edit).to_be_disabled()
+    expect(page.get_by_role('button', name='启动服务', exact=True)).to_be_disabled()
+    expect(page.get_by_role('button', name='刷新', exact=True)).to_be_enabled()
+    status['data']['maintenance_pending'] = False
+    status['data']['recovery_pending'] = True
+    page.clock.run_for(20000)
+    expect(edit).to_be_enabled()
+    assert page.evaluate('window.firstAccount === document.querySelector("#easy-accounts tbody tr")')
+    status['data'].update(running=True, recovery_pending=False)
+    snapshot['data']['capabilities']['terminate'] = True
+    checks.append('service and maintenance transitions update write controls in place; recoverable transactions stay writable')
     snapshot['data']['supported'] = False
     page.get_by_role('button', name='刷新', exact=True).click()
     expect(online.get_by_role('button', name='断开', exact=True).first).to_be_disabled()

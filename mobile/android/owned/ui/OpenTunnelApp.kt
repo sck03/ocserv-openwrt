@@ -25,11 +25,6 @@ import androidx.navigation.compose.rememberNavController
 import dev.opentunnel.vpn.core.ConnectionStage
 import dev.opentunnel.vpn.ui.components.PromptHost
 import dev.opentunnel.vpn.ui.screens.*
-import dev.opentunnel.vpn.ui.screens.HomeScreen
-import dev.opentunnel.vpn.ui.screens.LogScreen
-import dev.opentunnel.vpn.ui.screens.ProfileScreen
-import dev.opentunnel.vpn.ui.screens.SettingsScreen
-import dev.opentunnel.vpn.ui.screens.SplitTunnelScreen
 import dev.opentunnel.vpn.util.HapticHelper
 
 private object Routes {
@@ -38,9 +33,6 @@ private object Routes {
     const val PROFILE = "profile"
     const val SPLIT = "split"
     const val SPLIT_NETWORKS = "split_networks"
-    const val TRAFFIC_MONITOR = "traffic_monitor"
-    const val LOGS = "logs"
-    const val SETTINGS = "settings"
 }
 
 private const val SLIDE_MS = 220
@@ -55,7 +47,6 @@ fun OpenTunnelApp(
     val context = LocalContext.current
 
     val status by viewModel.status.collectAsStateWithLifecycle()
-    val logs by viewModel.logs.collectAsStateWithLifecycle()
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -63,8 +54,6 @@ fun OpenTunnelApp(
     val prompt by viewModel.pendingPrompt.collectAsStateWithLifecycle()
     val editingProfileId by viewModel.editingProfileId.collectAsStateWithLifecycle()
 
-    val appTrafficSummary by viewModel.appTrafficSummary.collectAsStateWithLifecycle()
-    val appTrafficEntries by viewModel.appTrafficEntries.collectAsStateWithLifecycle()
     val appTrafficPaused by viewModel.appTrafficPaused.collectAsStateWithLifecycle()
     val trafficSortBy by viewModel.trafficSortBy.collectAsStateWithLifecycle()
     val trafficSortDirection by viewModel.trafficSortDirection.collectAsStateWithLifecycle()
@@ -143,8 +132,8 @@ fun OpenTunnelApp(
                             profiles = profiles,
                         ),
                         traffic = TrafficMonitorState(
-                            appTrafficSummary = appTrafficSummary,
-                            appTrafficEntries = appTrafficEntries,
+                            appTrafficSummary = viewModel.appTrafficSummary,
+                            appTrafficEntries = viewModel.appTrafficEntries,
                             appTrafficPaused = appTrafficPaused,
                             trafficSortBy = trafficSortBy,
                             trafficSortDirection = trafficSortDirection,
@@ -193,7 +182,7 @@ fun OpenTunnelApp(
                             onRefreshPermission = viewModel::checkUsageAccessPermission,
                             onTrafficVisibilityChanged = viewModel::setTrafficVisible,
                         ),
-                        logs = logs,
+                        logs = viewModel.logs,
                         settings = settings,
                         onClearLogs = viewModel::clearLogs,
                     )
@@ -260,32 +249,6 @@ fun OpenTunnelApp(
                     )
                 }
 
-                composable(Routes.LOGS) {
-                    LogScreen(
-                        logs = logs,
-                        appLanguage = settings.appLanguage,
-                        hapticFeedbackEnabled = settings.hapticFeedbackEnabled,
-                        // Fixed: was an empty lambda — now actually clears the log buffer.
-                        onClear = viewModel::clearLogs,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
-
-                composable(Routes.SETTINGS) {
-                    SettingsScreen(
-                        settings = settings,
-                        onThemeMode = viewModel::setThemeMode,
-                        onAppLanguage = viewModel::setAppLanguage,
-                        onDynamicColor = viewModel::setDynamicColor,
-                        onBypassLocalNetworks = viewModel::setBypassLocalNetworks,
-                        onConnectOnBoot = viewModel::setConnectOnBoot,
-                        onReconnectOnNetworkChange = viewModel::setReconnectOnNetworkChange,
-                        onShowStatsInNotification = viewModel::setShowStatsInNotification,
-                        onVerboseLogging = viewModel::setVerboseLogging,
-                        onHapticFeedbackEnabled = viewModel::setHapticFeedbackEnabled,
-                        onBack = { navController.popBackStack() },
-                    )
-                }
             }
 
             }

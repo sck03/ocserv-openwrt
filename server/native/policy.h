@@ -45,7 +45,8 @@ J *user_status(J *user);
 J *public_users(J *users);
 char *password_file(J *users, Error *error);
 typedef char *(*PasswordHasher)(const char *password,Error *error);
-J *users_change(J *users,J *request,PasswordHasher hasher,Error *error);
+/* If requested, the caller owns the verified file. Never include it in a reply. */
+J *users_change(J *users,J *request,PasswordHasher hasher,char **passwords,Error *error);
 bool str_eq(const char *a,const char *b);
 bool field_eq(J *object,const char *key,const char *text);
 bool flag(J *object,const char *key);
@@ -57,6 +58,7 @@ J *firewall_sections(J *settings,Error *error);
 J *settings_defaults(void);
 J *settings_read(J *config, J *dns, J *routes);
 J *settings_validate(J *input, Error *error);
+J *settings_validate_plan(J *input,J *plan,Error *error);
 bool settings_confirm_restart(J *,bool,char **,Error *);
 J *settings_impact(J *,J *,bool,bool,bool,J *,bool *,Error *);
 J *dns_validate(const char *url, const char *ipv6_pool, J *addresses, Error *error);

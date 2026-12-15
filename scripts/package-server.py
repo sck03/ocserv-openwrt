@@ -7,6 +7,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -16,7 +17,8 @@ from validate_sdk import validate_sdk
 
 SERVICE_FILES = ("config", "ocserv.init", "ocserv.upgrade", "ocserv.conf.template")
 SERVICE_WRAPPERS = ("ocserv-render", "ocserv-access", "ocserv-certcheck")
-UI_ASSETS = "luci-static/resources/ocserv-easy"
+sys.path.insert(0, str(ROOT / 'server/tools'))
+from luci_assets import ASSETS as UI_ASSETS, TEMPLATE, render_template
 
 
 def apk_extract(sdk, package, root):
@@ -81,6 +83,11 @@ def shipping_payloads(sdk, packages, output, target):
         for origin in sorted((ui / "native/root").rglob("*")):
             if origin.is_file():
                 relative = origin.relative_to(ui / "native/root")
+                if relative == TEMPLATE:
+                    staged = ui_root / relative
+                    if staged.is_symlink() or not staged.is_file() or staged.read_bytes() != render_template(ui):
+                        raise RuntimeError("Stale or modified runtime file: index.ut")
+                    continue
                 check(ui_root / relative, origin, relative.parts[:2] in (("etc", "init.d"), ("usr", "libexec"), ("usr", "sbin")))
         ui_hashes = {}
         for origin in sorted((ui / "htdocs" / UI_ASSETS).iterdir()):
@@ -98,7 +105,7 @@ def shipping_sources():
     files = {"server/openwrt/targets.json", "server/openwrt/ocserv/Makefile", "server/openwrt/ocserv/Config.in",
              "server/openwrt/luci-app-ocserv-easy/Makefile", "server/openwrt/lansyra-backend/Makefile", "LICENSE"}
     files.update("server/openwrt/ocserv/files/" + name for name in SERVICE_FILES)
-    files.update("server/tools/" + name for name in ("install-native.sh", "preflight.sh", "build-ocserv.sh", "add-user.sh", "diagnose-n1.sh"))
+    files.update("server/tools/" + name for name in ("install-native.sh", "preflight.sh", "build-ocserv.sh", "luci_assets.py", "add-user.sh", "diagnose-n1.sh"))
     for path in source_files(ROOT, ("server",), ("LICENSE",)):
         name = path.relative_to(ROOT).as_posix()
         if (name in files or name.startswith(keep)) and not name.endswith(".lua"):

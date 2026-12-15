@@ -188,7 +188,10 @@ J *guard_saved_status(const char *root,const char *peer,uint64_t now,bool includ
         put_string(out,"phase",phases[p]); put_bool(out,"enabled",true); put_string(out,"pool",pool.data); text_free(&pool);
         put_string(out,"proxy",proxy->name); put_string(out,"proxy_label",proxy->label);
         put_string(out,"lan",string_value(member(info,"lan"))); put_string(out,"admin",string_value(member(info,"admin")));
-        put_int(out,"deadline",(int64_t)deadline(state));
+        if(p==PENDING) {
+            uint64_t end=deadline(state);
+            put_int(out,"remaining_seconds",end>now ? (int64_t)(end-now) : 0);
+        }
         const char *failure=failure_code(state); if(failure) put_string(out,"reason",failure);
         if(ipv4(peer,NULL) && can_disable(p)) json_object_array_add(actions,json_object_new_string("disable"));
         if(can_confirm(state,p,now,peer)) {

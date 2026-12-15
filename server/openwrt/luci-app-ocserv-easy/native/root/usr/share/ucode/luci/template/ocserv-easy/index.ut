@@ -1,7 +1,7 @@
 {%
 	http.header('Cache-Control', 'no-store');
 	const url = resource + '/ocserv-easy/';
-	const assetVersion = 'native-10-3';
+	const assetVersion = '@LANSYRA_ASSETS@';
 	const options = {
 		base: dispatcher.build_url('admin', 'vpn', 'ocserv'),
 		token: ctx.authtoken,
@@ -9,7 +9,7 @@
 		apiVersion: 10
 	};
 	const assets = ['table', 'maintenance', 'dom', 'accounts', 'account_views', 'settings', 'guard', 'export', 'messages',
-		'api', 'resources', 'dialogs', 'drafts', 'operations', 'app'];
+		'api', 'resources', 'dialogs', 'drafts', 'operations', 'polling', 'app'];
 	include('header');
 %}
 <link rel="stylesheet" href="{{ entityencode(url + 'style.css?v=' + assetVersion) }}" />

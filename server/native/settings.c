@@ -167,6 +167,9 @@ bool settings_confirm_restart(J *request,bool running,char **candidate,Error *er
     return fail(error,"restart_confirmation_required");
 }
 J *settings_validate(J *input,Error *error) {
+    return settings_validate_plan(input,NULL,error);
+}
+J *settings_validate_plan(J *input,J *plan,Error *error) {
     if(!json_object_is_type(input,json_type_object)) { fail(error,"bad_request");return NULL; }
     J *out=settings_defaults(),*dns=NULL,*routes=NULL,*capacity=NULL,*bandwidth=NULL;
     json_object_object_foreach(input,key,value) {
@@ -206,6 +209,10 @@ J *settings_validate(J *input,Error *error) {
     capacity=capacity_describe(out,error);if(!capacity) goto cleanup;
     if(number(out,"max_clients")>(unsigned)json_object_get_int64(member(capacity,"total"))) { fail(error,"pool_capacity_exceeded");goto cleanup; }
     bandwidth=bandwidth_plan(out,error);if(!bandwidth) goto cleanup;
+    if(plan) {
+        json_object_object_add(plan,"capacity",capacity); capacity=NULL;
+        json_object_object_add(plan,"bandwidth",bandwidth); bandwidth=NULL;
+    }
 cleanup:
     json_object_put(capacity);json_object_put(bandwidth);
     if(error->code) { json_object_put(out);json_object_put(dns);json_object_put(routes);return NULL; }

@@ -29,10 +29,14 @@ with sync_playwright() as pw:
         page.evaluate('window.editedForm = document.querySelector("#easy-panel form")')
         current.click()
         current.press('Enter')
-        page.clock.run_for(3000)
+        page.clock.run_for(12000)
         expect(page.get_by_label(field, exact=True)).to_have_value(value)
         assert page.evaluate('editedForm === document.querySelector("#easy-panel form")')
     checks.append('reselecting the current tab by pointer or keyboard retains unsaved settings and profile fields')
+    page.get_by_role('tab', name='VPN 专用上网', exact=True).click()
+    expect(page.get_by_role('button', name='开启', exact=True)).to_be_disabled()
+    expect(page.get_by_text('请先保存或放弃未保存的更改，再开启此功能。')).to_be_visible()
+    checks.append('drafts on other tabs prevent starting a confirmation window')
     page.get_by_role('tab', name='服务设置', exact=True).click()
     expect(page.get_by_label('服务端口（TCP）', exact=True)).to_have_value('5555')
     page.get_by_role('tab', name='客户端配置', exact=True).click()
@@ -154,18 +158,18 @@ with sync_playwright() as pw:
                                 'vpn_ip': '10.77.0.7', 'since': 'now', 'state': 'connected'}]
     page.route('**/easy/status', lambda route: route.fulfill(json=summary_payload(status)))
     page.route('**/easy/online', lambda route: route.fulfill(json=online_payload(status)))
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(page.get_by_role('cell', name='192.0.2.1', exact=True)).to_be_visible()
     page.evaluate("window.summaryNode = document.querySelector('.easy-summary').firstChild")
     status['data']['online'][0]['ip'] = '192.0.2.2'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(page.get_by_role('cell', name='192.0.2.2', exact=True)).to_be_visible()
     assert page.evaluate("window.summaryNode === document.querySelector('.easy-summary').firstChild"), 'online details rebuilt unchanged summary'
     checks.append('online detail changes update the list without rebuilding summary cards')
 
     page.evaluate("window.onlineNode = document.querySelector('#easy-online table')")
     status['data']['running'] = False
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(page.get_by_role('button', name='启动服务', exact=True)).to_be_visible()
     assert page.evaluate("window.onlineNode === document.querySelector('#easy-online table')"), 'service state rebuilt unchanged online list'
     page.get_by_role('button', name='启动服务', exact=True).click()
@@ -174,13 +178,13 @@ with sync_playwright() as pw:
     checks.append('service state changes update the action and preserve unchanged online controls')
     page.unroute('**/easy/status')
     page.unroute('**/easy/online')
-    page.clock.run_for(3000)
+    page.clock.run_for(20000)
     expect(page.get_by_role('button', name='停止服务', exact=True)).to_be_visible()
 
     # Even a failed mutation invalidates a poll started before it.
     obsolete = []
     page.route('**/easy/status', lambda route: obsolete.append(route))
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     page.wait_for_function('true')
     assert len(obsolete) == 1
     page.route('**/easy/action', lambda route: route.fulfill(status=409, json={'ok': False, 'error': 'stale_revision'}))
@@ -197,7 +201,7 @@ with sync_playwright() as pw:
     # Hiding a tab while its poll is in flight must not redraw or confirm state.
     obsolete.clear()
     page.route('**/easy/status', lambda route: obsolete.append(route))
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     page.wait_for_function('true')
     assert len(obsolete) == 1
     page.evaluate("Object.defineProperty(document, 'hidden', {configurable:true, value:true})")
@@ -266,16 +270,18 @@ with sync_playwright() as pw:
     }""")
     page.wait_for_function('true')
     assert len(loads) == 1, 'refresh spawned duplicate requests'
-    loads[0].continue_()
+    with page.expect_response('**/easy/guard-status'):
+        loads[0].continue_()
     expect(page.get_by_role('button', name='开启', exact=True)).to_be_enabled()
     page.unroute('**/easy/data')
     checks.append('50 refresh clicks issue one full-data request')
 
     # A pre-mutation refresh must never replace the snapshot fetched after save.
     older = []
+    prior = page.request.get(args.url + 'easy/data').json()
     def old_refresh(route):
         if not older:
-            older.append((route, route.fetch()))
+            older.append(route)
         else:
             route.continue_()
     page.route('**/easy/data', old_refresh)
@@ -288,7 +294,7 @@ with sync_playwright() as pw:
     dialog.get_by_label('再次输入密码', exact=True).fill('FixturePassword123')
     with page.expect_response('**/easy/action'):
         dialog.get_by_role('button', name='保存账号', exact=True).click()
-    older[0][0].fulfill(response=older[0][1])
+    older[0].fulfill(json=prior)
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(page.get_by_role('cell', name='refresh-race', exact=True)).to_have_count(1)
     page.unroute('**/easy/data', old_refresh)
@@ -304,7 +310,7 @@ with sync_playwright() as pw:
     dialog.get_by_role('button', name='保存账号', exact=True).click()
     expect(page.get_by_role('dialog')).to_have_count(0)
     expect(page.get_by_role('cell', name='refresh-error-race', exact=True)).to_have_count(1)
-    older[0][0].abort()
+    older[0].abort()
     page.wait_for_timeout(100)
     expect(page.get_by_text('账号已生效，其他在线用户保持连接。', exact=True)).to_be_visible()
     page.unroute('**/easy/data', old_refresh)
@@ -390,7 +396,7 @@ with sync_playwright() as pw:
     for phase in ('restoring', 'disabled'):
         status['data']['guard'] = {'phase': phase, 'enabled': phase != 'disabled'}
         with page.expect_response('**/easy/status'):
-            page.clock.run_for(3000)
+            page.clock.run_for(12000 if phase == 'restoring' else 3000)
         page.wait_for_timeout(100)
     expect(page.get_by_label('每个账号最多在线设备数', exact=True)).to_have_value('3')
     assert not background_loads, 'guard recovery refreshed an unsaved form'
@@ -400,11 +406,19 @@ with sync_playwright() as pw:
     full['data']['guard'] = status['data']['guard'].copy()
     full['data']['revision'] = 'new-guard-revision'
     with page.expect_response('**/easy/status'):
-        page.clock.run_for(3000)
+        page.clock.run_for(12000)
     page.wait_for_timeout(100)
     expect(page.get_by_label('每个账号最多在线设备数', exact=True)).to_have_value('3')
     assert not background_loads and not confirmations, 'automatic confirmation replaced the form revision'
     checks.append('automatic guard confirmation waits while an unsaved form owns its original revision')
+    expect(page.get_by_role('button', name='保存并应用', exact=True)).to_be_disabled()
+    guard_notice = page.get_by_text('请先关闭 VPN-only 开关', exact=False)
+    expect(guard_notice).to_be_visible()
+    status['data']['guard'] = {'phase': 'disabled', 'enabled': False}
+    with page.expect_response('**/easy/status'):
+        page.clock.run_for(3000)
+    expect(page.get_by_role('button', name='保存并应用', exact=True)).to_be_enabled()
+    expect(guard_notice).to_be_hidden()
 
     page.get_by_role('button', name='保存并应用', exact=True).click()
     with page.expect_request('**/easy/action') as submitted:
@@ -452,7 +466,7 @@ with sync_playwright() as pw:
 
     page.reload(wait_until='networkidle')
     stall_reads(['data', 'status'])
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     page.wait_for_function('window.stalledReads.length === 1')
     refresh_page(page)
     assert page.evaluate('window.stalledReads[0].signal.aborted'), 'full refresh retained the obsolete status query'
@@ -504,7 +518,7 @@ with sync_playwright() as pw:
 
     page.reload(wait_until='networkidle')
     stall_reads(['status'])
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     page.wait_for_function('window.stalledReads.length === 1')
     page.evaluate("""() => {
         Object.defineProperty(document, 'hidden', {configurable:true, value:true});
@@ -520,6 +534,24 @@ with sync_playwright() as pw:
     page.clock.run_for(3000)
     page.wait_for_function('window.stalledReads.length === 2')
     checks.append('hiding a page aborts polling immediately and showing it resumes one query')
+    for path, tab, ready in [('client-status', '客户端配置', '保存客户端设置'), ('guard-status', 'VPN 专用上网', '开启')]:
+        page.reload(wait_until='networkidle')
+        interrupted = []
+        def hold_first(route):
+            interrupted.append(route)
+            if len(interrupted) > 1:
+                route.continue_()
+        page.route('**/easy/' + path, hold_first)
+        page.route('**/easy/action', lambda route: route.fulfill(status=400, json={'ok': False, 'error': 'busy'}))
+        with page.expect_request('**/easy/' + path):
+            page.get_by_role('tab', name=tab, exact=True).click()
+        page.get_by_role('button', name='关闭开机启动', exact=True).click()
+        expect(page.get_by_role('button', name=ready, exact=True)).to_be_visible()
+        assert len(interrupted) == 2
+        interrupted[0].abort()
+        page.unroute('**/easy/action')
+        page.unroute('**/easy/' + path)
+    checks.append('a rejected write resumes exactly the interrupted capability query on the visible tab')
     page.reload(wait_until='networkidle')
     optional = []
     page.route('**/easy/client-status', lambda route: optional.append(route))

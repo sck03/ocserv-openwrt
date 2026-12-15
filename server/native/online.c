@@ -117,9 +117,9 @@ J *online_cache_status(OnlineCache *cache,bool running,bool fresh,OnlineView vie
     return result;
 }
 static J *live_online(void *context) { (void)context; return occtl_online(); }
-J *online_status(bool running,bool fresh,OnlineView view,Error *error) {
+J *online_status(bool running,OnlineView view,Error *error) {
     OnlineCache cache={.root=WORK_ROOT,.query=live_online};
-    return online_cache_status(&cache,running,fresh,view,error);
+    return online_cache_status(&cache,running,false,view,error);
 }
 void online_invalidate(void) {
     OnlineCache cache={.root=WORK_ROOT}; (void)online_cache_invalidate(&cache);

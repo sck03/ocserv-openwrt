@@ -27,7 +27,17 @@ static void restart_confirmation(void) {
     CHECK(settings_confirm_restart(allowed,true,&candidate,&error) && candidate && !strcmp(candidate,"confirmed") && !error.code); free(candidate);
     json_object_put(request); json_object_put(denied); json_object_put(allowed);
 }
+static void validated_plan(void) {
+    Error error={0}; J *input=settings_defaults(),*details=json_object_new_object();
+    put_string(input,"route_mode","all"); json_object_object_add(input,"dns",object("[\"10.77.0.1\"]"));
+    J *result=settings_validate_plan(input,details,&error);
+    CHECK(result && !error.code && !member(result,"capacity") && !member(result,"bandwidth"));
+    J *values=member(result,"settings"),*capacity=capacity_describe(values,&error),*bandwidth=bandwidth_plan(values,&error);
+    CHECK(json_object_equal(capacity,member(details,"capacity")) && json_object_equal(bandwidth,member(details,"bandwidth")));
+    json_object_put(capacity); json_object_put(bandwidth); json_object_put(details); json_object_put(result); json_object_put(input);
+}
 int main(void) {
+    validated_plan();
     restart_confirmation();
     J *flow=object("{\"impact\":\"disable\",\"preserved\":2}");
     J *before=object("{\"account_policy\":\"0\",\"port\":\"10443\",\"dns\":[],\"routes\":[]}");

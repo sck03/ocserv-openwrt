@@ -5,7 +5,7 @@
 
 typedef struct {
     const char *version,*ui_version,*mptcp;
-    bool terminate,autostart,installation_pending;
+    bool terminate,autostart;
 } ReadCapabilities;
 
 /* The result owns its fields and contains only projected UI data. Callers

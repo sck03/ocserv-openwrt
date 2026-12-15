@@ -50,7 +50,9 @@ window.OcservEasyOperations = function (request, options) {
     var receipt;
     try { receipt = await request("action", Object.assign({}, payload, { background: true, operation_id: id })); }
     catch (error) {
-      if (!error.uncertain && error.code && !["action_timeout", "network_error", "invalid_response", "session_expired"].includes(error.code)) remember(null);
+      // Only a definitive rejection proves the worker did not accept the write.
+      if (!error.uncertain && ["forbidden", "bad_request", "busy", "stale_revision",
+        "maintenance_pending", "invalid_settings"].includes(error.code)) remember(null);
       throw error;
     }
     return follow(id, receipt);

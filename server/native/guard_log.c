@@ -38,7 +38,8 @@ J *guard_log_project(J *rows,int64_t now) {
 J *guard_log_read(void) {
     Error ignored={0}; J *rows=file_json_read(LOG_PATH,LOG_LIMIT,&ignored),*out=json_object_new_object();
     json_object_object_add(out,"entries",guard_log_project(rows,(int64_t)time(NULL)));
-    put_int(out,"retention_hours",TTL_SECONDS/3600); json_object_put(rows); return out;
+    put_int(out,"retention_hours",TTL_SECONDS/3600); put_int(out,"max_entries",MAX_ROWS);
+    json_object_put(rows); return out;
 }
 static void update(const char *step,const char *code) {
     int64_t now=(int64_t)time(NULL); if(now<=0) return;

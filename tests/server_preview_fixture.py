@@ -86,7 +86,7 @@ class Fixture:
         if self.phase == 'enabled':
             result['allowed_actions'] = ['disable']
         if self.phase == 'pending':
-            result.update(token=self.guard_token, allowed_actions=['disable', 'confirm'])
+            result.update(token=self.guard_token, remaining_seconds=120, allowed_actions=['disable', 'confirm'])
         return result
 
     def query(self, method, query):
@@ -94,7 +94,8 @@ class Fixture:
                    'online_version': 'a' * 32 if self.running else 'stopped'}
         if method == 'online':
             return summary | {'online': []}
-        status = summary | {'guard': self.guard(), 'recovery_pending': False}
+        status = summary | {'guard': self.guard(), 'recovery_pending': False,
+                            'installation_pending': False, 'maintenance_pending': False}
         if method == 'status':
             return status
         if method == 'data':
@@ -102,7 +103,7 @@ class Fixture:
         if method == 'guard-status':
             return self.guard(full=True)
         if method == 'guard-log':
-            return {'entries': self.entries}
+            return {'entries': self.entries, 'retention_hours': 24, 'max_entries': 256}
         if method == 'proxy-status':
             return {'proxy': self.proxy, 'label': PROXIES[self.proxy], 'supported': True, 'running': True,
                     'ingress_ready': None if self.proxy == 'openclash' else False, 'targets': {}}

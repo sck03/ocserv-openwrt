@@ -17,8 +17,8 @@ data class ProfileUiState(
 )
 
 data class TrafficMonitorState(
-    val appTrafficSummary: AppTrafficSummary = AppTrafficSummary(),
-    val appTrafficEntries: List<AppTrafficEntry> = emptyList(),
+    val appTrafficSummary: StateFlow<AppTrafficSummary>,
+    val appTrafficEntries: StateFlow<List<AppTrafficEntry>>,
     val appTrafficPaused: Boolean = false,
     val trafficSortBy: TrafficSortBy = TrafficSortBy.TOTAL_TRAFFIC,
     val trafficSortDirection: SortDirection = SortDirection.DESCENDING,

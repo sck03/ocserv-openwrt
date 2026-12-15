@@ -339,6 +339,8 @@ void LogWindow::append(const std::wstring &line) {
         content_.erase(0, removed);
         reset_text_ = true;
     }
+    if (!dirty_ && window_ && IsWindowVisible(window_) && !IsIconic(window_))
+        SetTimer(window_, 1, 250, nullptr);
     dirty_ = true;
 }
 LRESULT LogWindow::message(UINT message, WPARAM wparam, LPARAM lparam) {
@@ -355,15 +357,27 @@ LRESULT LogWindow::message(UINT message, WPARAM wparam, LPARAM lparam) {
         button(L"", IDCANCEL, 644, 392, 84);
         language(language_);
         update_text();
-        SetTimer(window_, 1, 250, nullptr);
         return 0;
     }
     if (message == WM_TIMER && wparam == 1) {
+        KillTimer(window_, 1);
         if (dirty_ && IsWindowVisible(window_) && !IsIconic(window_))
             update_text();
         return 0;
     }
+    if (message == WM_SHOWWINDOW) {
+        if (!wparam)
+            KillTimer(window_, 1);
+        else if (dirty_ && !IsIconic(window_))
+            update_text();
+    }
     if (message == WM_SIZE) {
+        if (wparam == SIZE_MINIMIZED) {
+            KillTimer(window_, 1);
+            return 0;
+        }
+        if (dirty_ && IsWindowVisible(window_))
+            update_text();
         int width = MulDiv(LOWORD(lparam), 96, dpi_), height = MulDiv(HIWORD(lparam), 96, dpi_);
         move(LogText, 12, 12, std::max(200, width - 24), std::max(100, height - 64));
         for (int id : std::initializer_list<int>{LogCopy, LogSelectAll, LogClear, LogAutoScroll,

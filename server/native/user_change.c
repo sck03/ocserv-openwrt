@@ -3,7 +3,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-J *users_change(J *users,J *request,PasswordHasher hasher,Error *error) {
+J *users_change(J *users,J *request,PasswordHasher hasher,char **passwords,Error *error) {
+    if(passwords) *passwords=NULL;
     if(!array_limit(users,4096) || !json_object_is_type(request,json_type_object)) { fail(error,"bad_request"); return NULL; }
     bool remove=field_eq(request,"action","delete_user");
     if(!remove && !field_eq(request,"action","save_user")) { fail(error,"bad_action"); return NULL; }
@@ -47,7 +48,8 @@ J *users_change(J *users,J *request,PasswordHasher hasher,Error *error) {
         if(!target) { target=json_object_new_object(); json_object_array_add(copy,target); }
         put_string(target,"name",name); put_string(target,"group",group); put_string(target,"password",encoded); put_string(target,"access",mode);
     }
-    char *passwd=password_file(copy,error); if(!passwd) goto failed; free(passwd);
+    char *passwd=password_file(copy,error); if(!passwd) goto failed;
+    if(passwords) *passwords=passwd; else free(passwd);
     J *result=json_object_new_object(); json_object_object_add(result,"users",copy);
     if(revoke) put_string(result,"revoke",revoke); else put_bool(result,"revoke",false);
     free(revoke); free(encoded); return result;

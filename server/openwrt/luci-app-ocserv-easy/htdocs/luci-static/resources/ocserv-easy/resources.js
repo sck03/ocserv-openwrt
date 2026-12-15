@@ -5,8 +5,21 @@
   window.OcservEasyResources = function (api, element, t, errorText, reload) {
     var slots = { export: api.readSlot("client-status"), guard: api.readSlot("guard-status") };
     var values = new WeakMap();
-    function cancel() { Object.values(slots).forEach(function (slot) { slot.cancel(); }); }
+    var interrupted = null;
+    function cancel() {
+      interrupted = null;
+      Object.values(slots).forEach(function (slot) { slot.cancel(); });
+    }
+    function suspend() {
+      Object.keys(slots).forEach(function (name) {
+        if (slots[name].pending) { interrupted = name; slots[name].cancel(); }
+      });
+    }
+    function resume(name, state, container, draw) {
+      if (interrupted === name) render(name, state, container, draw);
+    }
     function render(name, state, container, draw) {
+      interrupted = null;
       var loaded = values.get(state) || {};
       values.set(state, loaded);
       if (loaded[name]) { draw(state, container); return; }
@@ -30,6 +43,6 @@
             onClick: stale ? reload : function () { render(name, state, container, draw); }}));
       });
     }
-    return {render: render, cancel: cancel};
+    return {render: render, cancel: cancel, suspend: suspend, resume: resume};
   };
 })();

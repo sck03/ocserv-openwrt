@@ -23,5 +23,6 @@ def online_payload(payload):
 def summary_payload(payload):
     result = online_payload(payload)
     result['data'] = {key: value for key, value in result['data'].items()
-                      if key in ('running', 'online_count', 'online_version', 'online_error', 'guard', 'recovery_pending')}
+                      if key in ('running', 'online_count', 'online_version', 'online_error', 'guard',
+                                 'installation_pending', 'maintenance_pending', 'recovery_pending')}
     return result

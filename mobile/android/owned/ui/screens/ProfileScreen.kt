@@ -57,6 +57,7 @@ import dev.opentunnel.vpn.data.AppLanguage
 import dev.opentunnel.vpn.data.VpnProfile
 import dev.opentunnel.vpn.data.ProfileEdit
 import dev.opentunnel.vpn.data.ProfileField
+import dev.opentunnel.vpn.data.supportedProtocols
 import dev.opentunnel.vpn.ui.components.SectionCard
 import dev.opentunnel.vpn.util.HapticHelper
 import dev.opentunnel.vpn.util.RememberScrollHaptic
@@ -69,16 +70,6 @@ private val REPORTED_OS = listOf(
     "win" to "Windows",
     "mac-intel" to "macOS",
     "apple-ios" to "iOS",
-)
-
-private val PROTOCOLS = listOf(
-    "anyconnect" to "Cisco AnyConnect",
-    "nc" to "Juniper Network Connect",
-    "pulse" to "Ivanti / Pulse Connect Secure",
-    "gp" to "Palo Alto GlobalProtect",
-    "f5" to "F5 BIG-IP",
-    "fortinet" to "Fortinet FortiGate",
-    "array" to "Array Networks",
 )
 
 private val SOFTWARE_TOKENS by lazy {
@@ -230,7 +221,7 @@ fun ProfileScreen(
                     ProfileDropdown(
                         label = Strings.vpnProtocol(lang),
                         enabled = !editor.busy,
-                        options = PROTOCOLS,
+                        options = supportedProtocols,
                         selected = editor.draft.protocol,
                         onSelected = { editor.draft = editor.draft.copy(protocol = it) },
                     )

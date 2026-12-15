@@ -221,7 +221,11 @@ final class DesktopVPN: NSObject, ObservableObject {
         refresh()
     }
     private func beginAttempt(_ request: UInt64) {
-        guard wanted, request == epoch, let profile = currentProfile else { return }
+        guard wanted, request == epoch else { return }
+        guard let profile = currentProfile else {
+            finish(nil, request: request)
+            return
+        }
         status = "正在连接…"
         detail = ""
         errorCategory = "none"
@@ -313,7 +317,7 @@ final class DesktopVPN: NSObject, ObservableObject {
                           6: "configuration", 7: "permission", 8: "adapter", 9: "busy", 10: "server", 11: "internal"]
         errorCategory = failure?.domain == "io.github.sck03.lansyra" ? categories[errorCode] ?? "internal" : "system"
         record("failed; category=\(errorCategory); code=\(errorCode)")
-        if retryFailed, ["network", "timeout"].contains(errorCategory), attempt <= 3 {
+        if currentProfile != nil, retryFailed, ["network", "timeout"].contains(errorCategory), attempt <= 3 {
             let seconds = 1 << attempt
             retry = Task {
                 for remaining in stride(from: seconds, through: 1, by: -1) {
@@ -331,7 +335,8 @@ final class DesktopVPN: NSObject, ObservableObject {
             connected = false
             sessionPassword = ""
             status = "连接失败"
-            detail = failure?.localizedDescription ?? "服务器已结束会话，请重新连接。"
+            detail = currentProfile == nil ? "找不到原连接配置，请重新选择服务器。" :
+                (failure?.localizedDescription ?? "服务器已结束会话，请重新连接。")
         }
     }
     private func show(_ error: Error) {

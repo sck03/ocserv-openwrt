@@ -179,6 +179,13 @@
         "其他页面有尚未提交的 VPN 或防火墙修改，请先应用或撤销。",
         "Another editor has pending VPN or firewall changes. Apply or discard them first.",
       ),
+      maintenance_pending: t("系统维护尚未完成，暂时无法写入。", "Changes are unavailable until maintenance finishes."),
+      action_failed: t("操作未完成，请查看服务日志。", "Operation failed. Check the service log."),
+      invalid_max_clients: t("最大连接数无效。", "Invalid maximum connection count."),
+      invalid_max_same: t("每个账号的连接数限制无效。", "Invalid per-account connection limit."),
+      invalid_dpd: t("连接探测间隔无效。", "Invalid peer detection interval."),
+      bus_unavailable: t("系统通信服务暂不可用。", "The system message bus is unavailable."),
+      online_query_failed: t("无法获取在线连接，请稍后重试。", "Unable to read online connections. Try again later."),
       busy: t(
         "另一个操作正在进行，请稍后重试。",
         "Another operation is in progress. Try again shortly.",

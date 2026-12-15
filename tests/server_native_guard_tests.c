@@ -99,13 +99,17 @@ static void status(void) {
     CHECK(file_json_write(path.data,state,GUARD_STATE_LIMIT,&err));
     out=guard_saved_status(root,ADMIN,130,true);
     CHECK(field_eq(out,"phase","pending") && field_eq(out,"token",TOKEN) && field_eq(out,"proxy_label","OpenClash"));
+    CHECK(json_object_get_int(member(out,"remaining_seconds"))==110 && !member(out,"deadline"));
     actions=json("[\"disable\",\"confirm\"]");
     CHECK(json_object_equal(member(out,"allowed_actions"),actions)); json_object_put(actions);
     CHECK(field_eq(out,"pool","198.51.100.0/24") && field_eq(out,"reason","internal_error") && !member(out,"before"));
     json_object_put(out); json_object_put(state);
     out=guard_saved_status(root,"192.0.2.123",130,true); CHECK(!member(out,"token")); json_object_put(out);
     out=guard_saved_status(root,NULL,130,true); CHECK(!member(out,"token") && !json_object_array_length(member(out,"allowed_actions"))); json_object_put(out);
-    out=guard_saved_status(root,ADMIN,240,true); CHECK(!member(out,"token")); json_object_put(out);
+    out=guard_saved_status(root,ADMIN,240,true);
+    J *remaining=member(out,"remaining_seconds");
+    CHECK(!member(out,"token") && json_object_is_type(remaining,json_type_int) && json_object_get_int64(remaining)==0);
+    json_object_put(out);
     const char invalid_bytes[]="{\"version\":5,\"phase\":\"broken\"}";
     CHECK(file_write(path.data,invalid_bytes,strlen(invalid_bytes),GUARD_STATE_LIMIT,&err));
     out=guard_saved_status(root,ADMIN,130,true);

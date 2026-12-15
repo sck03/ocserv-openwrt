@@ -96,6 +96,23 @@ async function main() {
   const uncertain = client(malformed.request);
   await assert.rejects(uncertain.mutate({ action: "settings" }), e => e.code === "invalid_response");
   assert.match(uncertain.pending(), /^[a-f0-9]{32}$/);
-  console.log(JSON.stringify({ passed: 13, boundary: "Actual v10 frontend fetch and receipt client; no network writes" }));
+  for (const [status, code] of [[400, "internal_error"], [502, "internal_error"], [400, "unknown_error"]]) {
+    let posts = 0, receipt;
+    const bridge = transport(async (path, settings) => {
+      if (path.endsWith("/action")) {
+        posts++;
+        receipt = JSON.parse(settings.body.get("payload")).operation_id;
+        return json({ok: false, error: code}, {status});
+      }
+      assert.equal(path, "/easy/operation?id=" + receipt);
+      return json({ok: true, data: {id: receipt, phase: "succeeded", result: {effect: "done"}}});
+    });
+    const interrupted = client(bridge.request);
+    await assert.rejects(interrupted.mutate({action: "service"}), e => e.code === code);
+    assert.equal(interrupted.pending(), receipt);
+    assert.equal((await interrupted.resume()).effect, "done");
+    assert.equal(posts, 1);
+  }
+  console.log(JSON.stringify({ passed: 16, boundary: "Actual v10 frontend fetch and receipt client; no network writes" }));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

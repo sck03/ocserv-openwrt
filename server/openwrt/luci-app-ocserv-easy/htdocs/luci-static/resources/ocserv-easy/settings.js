@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 window.OcservEasySettings = function ({ t, element, field, array, writable, isBusy, errors, confirm, readSlot, notice, errorText, drafts }) {
-  var preview = readSlot("action"), finishPlanning = null, syncControls = function () {};
+  var preview = readSlot("action"), finishPlanning = null;
   function cancel() {
     preview.cancel();
     if (finishPlanning) finishPlanning();
@@ -265,9 +265,10 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
     accessVisibility();
     // The form retains its original permission/revision snapshot. Background
     // status changes cannot silently rebase an edited form; writes detect conflicts.
-    var allowed = writable() && state.permissions.settings && state.settings_supported &&
-      state.firewall_sync !== false && !(state.guard && state.guard.enabled);
-    function canSave() { return !isBusy() && allowed; }
+    function canSave() {
+      return !isBusy() && writable() && state.permissions.settings && state.settings_supported &&
+        state.firewall_sync !== false && !(state.guard && state.guard.enabled);
+    }
     var save = element("button", {
       type: "submit",
       className: "cbi-button cbi-button-apply",
@@ -294,7 +295,6 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
     routeVisibility();
     accessVisibility();
     var draftVersion = 0, planning = false;
-    syncControls = function () { save.disabled = planning || !canSave(); };
     function edited() { ++draftVersion; }
     form.addEventListener("input", edited);
     form.addEventListener("change", edited);
@@ -384,15 +384,15 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
           text: errors.firewall_unavailable,
         }),
       );
-    if (state.guard && state.guard.enabled)
-      content.appendChild(
-        element("p", {
-          className: "easy-muted",
-          text: errors.guard_settings_locked,
-        }),
-      );
+    var guardNotice = element("p", {className: "easy-muted", text: errors.guard_settings_locked});
+    content.appendChild(guardNotice);
+    function syncControls() {
+      guardNotice.hidden = !(state.guard && state.guard.enabled);
+      save.disabled = planning || !canSave();
+    }
+    syncControls();
+    return syncControls;
   }
   renderSettings.cancel = cancel;
-  renderSettings.syncControls = function () { syncControls(); };
   return renderSettings;
 };

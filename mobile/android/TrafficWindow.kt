@@ -12,8 +12,8 @@ interface TrafficStatsProvider {
 internal class TrafficWindow(private val hour: Long = 3_600_000L) {
     private var start: Long? = null
     private var sampledAt = 0L
-    private var baseline = emptyMap<Int, UidTrafficBytes>()
-    private var previous = emptyMap<Int, UidTrafficBytes>()
+    private val baseline = mutableMapOf<Int, UidTrafficBytes>()
+    private val previous = mutableMapOf<Int, UidTrafficBytes>()
 
     fun sample(now: Long, query: (Long, Long) -> Map<Int, UidTrafficBytes>?): Map<Int, UidTrafficBytes>? {
         val freshStart = (now - hour).coerceAtLeast(0)
@@ -31,10 +31,16 @@ internal class TrafficWindow(private val hour: Long = 3_600_000L) {
         val rebase = interrupted || now - from >= 2 * hour
         // Both observations use the same end time. Do not commit a partial rebase.
         val nextBaseline = if (rebase && !interrupted) query(freshStart, now) ?: return null else raw
-        baseline = if (rebase) nextBaseline else baseline + raw
+        if (rebase) {
+            // Keep one overlap for a temporarily absent UID, not every UID ever observed.
+            previous.keys.retainAll(baseline.keys)
+            baseline.clear()
+            nextBaseline.forEach { (uid, bytes) -> previous.putIfAbsent(uid, bytes) }
+        }
+        baseline.putAll(nextBaseline)
         start = if (rebase) freshStart else from
         sampledAt = now
-        previous = nextBaseline.filterKeys { it !in previous } + previous + current
+        previous.putAll(current)
         return current
     }
 }

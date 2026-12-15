@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionFileTest {
+    @Test fun acceptsExactlyTheEditorProtocols() {
+        val file = "[VPN]\nVersion=1\nServer=https://vpn.example.com\nTrust=prompt\nProtocol="
+        for ((id, _) in supportedProtocols) assertEquals(id, ConnectionFile.parse("$file$id\n").profile.protocol)
+        assertThrows(IllegalArgumentException::class.java) { ConnectionFile.parse("${file}unknown\n") }
+    }
     @Test fun sharedDistributionProfiles() {
         for (name in listOf("pinned", "prompt", "ambiguous")) {
             val url = requireNotNull(javaClass.getResource("/public-profiles/$name.vpn.fixture"))

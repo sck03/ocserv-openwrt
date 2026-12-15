@@ -49,10 +49,6 @@ struct Event : SessionStatus {
     Statistics statistics;
     std::shared_ptr<Prompt> prompt;
 };
-struct Protocol {
-    std::string name;
-    std::wstring label;
-};
 struct SystemCertificate {
     std::wstring label, certificate, key;
 };

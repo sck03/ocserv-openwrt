@@ -162,6 +162,7 @@ struct ConnectionView: View {
     @State private var diagnosticDocument = DiagnosticDocument()
     @State private var exporting = false
     @State private var exportError: String?
+    private var connectionLocked: Bool { vpn.busy || vpn.connected || vpn.disconnecting }
 
     var body: some View {
         NavigationStack {
@@ -178,11 +179,11 @@ struct ConnectionView: View {
                         .keyboardType(.URL).textInputAutocapitalization(.never).disableAutocorrection(true)
                     TextField("用户名", text: credential($username, .username)).textInputAutocapitalization(.never).disableAutocorrection(true)
                     SecureField("密码（不保存）", text: credential($password, .password))
-                }.disabled(vpn.busy || vpn.connected || vpn.disconnecting)
+                }.disabled(connectionLocked)
                 Section(header: Text("服务器证书"), footer: Text("向管理员核实完整公钥指纹。指纹不匹配时拒绝提交账号密码。")) {
                     TextField("pin-sha256:…", text: credential($pin, .pin))
                         .textInputAutocapitalization(.never).disableAutocorrection(true)
-                }
+                }.disabled(connectionLocked)
                 Section {
                     if importBusy { ProgressView("正在读取公共配置…") }
                     Text(vpn.status).accessibilityIdentifier("vpnStatus")

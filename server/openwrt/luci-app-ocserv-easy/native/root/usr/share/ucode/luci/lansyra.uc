@@ -13,7 +13,8 @@ function can_write(session, name) {
 
 function send_json(http, reply) {
 	if (!reply.ok) {
-		const status = reply.error == 'forbidden' ? 403 : reply.error == 'stale_revision' ? 409 : 400;
+		const status = reply.error == 'internal_error' ? 502 :
+			reply.error == 'forbidden' ? 403 : reply.error == 'stale_revision' ? 409 : 400;
 		http.status(status, 'Request failed');
 	}
 	http.prepare_content('application/json');

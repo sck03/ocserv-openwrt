@@ -187,7 +187,7 @@ void Application::command(int id) {
         std::wstring reason;
         if (!run_storage(
                 window_, preferences_.language,
-                [&](std::wstring &error) { return store_.import_connection(*path, value, error); }, reason))
+                [&](std::wstring &error) { return store_.import_connection(*path, value, error, supported_protocols()); }, reason))
             error(window_, reason);
         else
             reload(value.id);

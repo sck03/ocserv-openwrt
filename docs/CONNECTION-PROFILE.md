@@ -40,7 +40,9 @@ CA 必须由 1–64 个有效 `CERTIFICATE` PEM 块组成，块外仅允许空�
 | macOS / iOS | Pin | 服务器双栈包含与排除路由 | 服务端下发的隧道 DNS |
 | Linux | CA / 首次确认 | 由 NetworkManager 处理 | 由系统插件应用隧道 DNS |
 
-管理页根据目标客户端筛选导出方式，后端再次校验。Apple 客户端只接受 AnyConnect 和 Pin；Linux 导入不接受 Pin，证书验证与认证交互由系统 OpenConnect 助手执行，配置 CA 时禁止手动跳过验证失败，同时遵循系统信任设置。Windows / Android 的指定 CA 与 Pin 互斥，指定 CA 失败不能改为手动接受。
+管理页统一导出 AnyConnect，根据目标客户端筛选信任方式，后端再次校验。导入外部文件时，Windows 使用当前 OpenConnect 核心报告的协议列表，Android 使用配置编辑器的同一份协议列表；不支持的协议在写入前拒绝。Apple 和 Linux 只接受 AnyConnect。
+
+Apple 客户端要求 Pin；Linux 导入不接受 Pin，证书验证与认证交互由系统 OpenConnect 助手执行，配置 CA 时禁止手动跳过验证失败，同时遵循系统信任设置。Windows / Android 的指定 CA 与 Pin 互斥，指定 CA 失败不能改为手动接受。
 
 本项目不再下发按域名选择解析器的 `split-dns`。客户端获得隧道 DNS；使用代理时，由路由器上的代理 DNS 规则决定后续解析。客户端的流量路由分流与此独立。Apple 对其他服务器下发的 DNS 域名列表仍有解析能力；Android 明确拒绝此类外部配置，Windows 未实现此能力。
 
@@ -52,13 +54,17 @@ IPv4、IPv6 的服务器包含列表分别处理；已协商的地址族没有�
 
 账号快照按 UCI ID 返回每条记录；名称缺失或非法时返回字符串名称（缺失为空）、`invalid_name: true` 和 `enabled: false`。`invalid_group`、`invalid_access`、`needs_password` 分别描述组、权限和密码问题；所有异常状态均禁止登录和快捷启用。组始终返回字符串，非字符串归一为空。修复或删除按 UCI ID 定位，非法名称不进入认证文件；非法组账号写入禁用记录，异常或停用账号不保留派生访问策略。
 
-基础快照 `/data` 包含 `api_version: 10`、操作权限、配置修订号、目标客户端清单和安装包版本。`/client-status` 独立返回带同一 `revision` 的 `client_trust` 与 `certificates_ready`；`/guard-status` 独立返回拓扑探测结果。HTTP 修改请求必须带数值 `api_version: 10` 及当前 `revision`，旧接口与未知版本直接拒绝。页面版本及静态资源缓存标记读取已安装 APK 元数据。
+基础快照 `/data` 包含 `api_version: 10`、操作权限、配置修订号、目标客户端清单和安装包版本。`/client-status` 独立返回带同一 `revision` 的 `client_trust` 与 `certificates_ready`；`/guard-status` 独立返回拓扑探测结果。HTTP 修改请求必须带数值 `api_version: 10` 及当前 `revision`，旧接口与未知版本直接拒绝。页面版本读取已安装 APK 元数据。构建时按文件名和内容计算静态资源的 SHA-256 缓存标记，打包时重新计算并核对 APK 内模板和资源。
 
 `/data` 不再输出未消费的 `bandwidth` 派生对象；有效带宽与容量影响由设置预检返回，前端确认框使用该结果。未保存草稿保留首次读取的 `revision`，不能用后续刷新得到的新修订号覆盖草稿的并发保护。
 
 C 渲染器沿用原 `settings_contract = 7` 的配置形状。管理页、后端和服务包须成套部署；按原地升级流程可保留受支持的 UCI 与证书，但不迁移未完成的事务。服务设置拒绝未知字段，`split_dns` 已删除；自定义配置也不能覆盖 `split-dns` 或 `tunnel-all-dns`。服务设置、保存客户端设置和临时导出共用 DNS 校验。入口是 IP 地址时，该地址不能同时用作隧道 DNS。仅配置 IPv4 地址池时，下发的 DNS 中至少需要一个 IPv4 地址。
 
-`data` 返回配置、权限和状态摘要，不包含在线明细。`status` 每 3 秒返回运行状态、`online_count`、`online_version`、`online_error`、恢复状态与隔离状态；`online` 返回完整在线记录。内容版本是不透明标识，不能当作配置修订号。账号页首次可见及内容版本变化时获取列表；其他标签只取摘要。切换标签、隐藏、编辑或提交可取消列表读取，迟到列表不能覆盖较新的摘要。
+`data` 和 `status` 共用状态摘要：运行状态、`online_count`、`online_version`、`online_error`、维护、恢复与隔离状态。`online` 才返回完整在线记录。内容版本是不透明标识，不能当作配置修订号。账号页首次可见及版本变化时取列表，迟到列表不能覆盖较新的摘要。轮询周期由[管理页](SERVER-UI.md)按页面和运行状态选择。
+
+`installation_pending` 指安装或网络初始化未完成；`maintenance_pending` 涵盖安装、升级和卸载，会禁止普通写入。`recovery_pending` 指普通事务待恢复或升级、卸载未结束；仅普通事务待恢复时仍允许进入后端恢复流程。三个标志也用于本机诊断。
+
+隔离处于 `pending` 时，`remaining_seconds` 是后端按单调时钟计算的非负剩余秒数，页面不解释设备内部截止时间。`guard-log` 返回 `retention_hours` 与 `max_entries`。后台提交收到 `internal_error`（HTTP 502）或其他无法确认结果的响应时保留操作 ID，只查回执，不重发写请求。
 
 在线快照与小摘要共用 5 秒有效期、内容版本和独立的失效代次。TTL 到期后重新查询，排序规范化后的记录完全相同时保留内容版本；记录变化或显式失效后重新建立版本。失效代次仍在每次刷新时变化，用于拒绝迟到写入。查询锁独立于配置锁，最多等待 5 秒复用另一请求的刷新；缓存或锁不可用时仍受原查询时限约束。摘要命中不解码完整会话列表，不执行 occtl，也不写文件。缓存格式 3 可丢弃，不迁移旧格式。
 

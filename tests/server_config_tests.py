@@ -6,9 +6,37 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / 'server/openwrt/luci-app-ocserv-easy'
+JS = APP / 'htdocs/luci-static/resources/ocserv-easy'
+SHARE = APP / 'native/root/usr/share'
 
 
 class ConfigTests(unittest.TestCase):
+    def test_all_native_settings_have_controls_and_field_errors(self):
+        source = (ROOT / 'server/native/settings.c').read_text(encoding='utf-8')
+        fields = source.split('static const Field fields[]={', 1)[1].split('};', 1)[0]
+        keys = set(re.findall(r'\{"(\w+)",', fields)) | {'dns', 'route_mode', 'routes'}
+        form = (JS / 'settings.js').read_text(encoding='utf-8')
+        controls = set(re.findall(r'(?:flag|textInput)\(\s*"(\w+)"', form))
+        controls.update(re.findall(r'inputs\.(\w+)\s*=', form))
+        self.assertEqual(keys, controls)
+        messages = (JS / 'messages.js').read_text(encoding='utf-8')
+        for error in re.findall(r'"(invalid_\w+)"', fields):
+            self.assertIn(error + ':', messages)
+
+    def test_rpc_menu_and_page_assets_match_dispatch(self):
+        menu = json.loads((SHARE / 'luci/menu.d/luci-app-ocserv-easy.json').read_text(encoding='utf-8'))
+        methods = {path.rsplit('/', 1)[1] for path in menu if path.startswith('admin/vpn/ocserv/')}
+        dispatch = (ROOT / 'server/native/rpc_dispatch.c').read_text(encoding='utf-8')
+        queries = re.search(r'query\[\]=\{([^}]+)\}', dispatch)[1]
+        self.assertEqual(methods, set(re.findall(r'"([a-z-]+)"', queries)) | {'action', 'operation'})
+        template = (SHARE / 'ucode/luci/template/ocserv-easy/index.ut').read_text(encoding='utf-8')
+        assets = re.findall(r"'([a-z_]+)'", re.search(r'const assets = \[([^\]]+)\]', template)[1])
+        self.assertCountEqual(assets, [path.stem for path in JS.glob('*.js')])
+        self.assertEqual(assets[-1], 'app')
+        scripts = '\n'.join((JS / (name + '.js')).read_text(encoding='utf-8') for name in assets)
+        for method in methods:
+            self.assertRegex(scripts, r'"' + re.escape(method) + r'(?:\?id=)?"')
+
     def test_server_workflow_and_recipe_default_to_ocserv_161(self):
         import importlib.util
         import sys

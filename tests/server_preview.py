@@ -94,6 +94,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class PreviewServer(ThreadingHTTPServer):
+    # Parallel script loads can overflow the default five-connection backlog on Windows.
+    request_queue_size = 64
+
     def __init__(self, port, probe, proxy):
         self.fixture = Fixture(probe, proxy)
         self.state_lock = Lock()

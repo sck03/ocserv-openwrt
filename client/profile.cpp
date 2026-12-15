@@ -447,7 +447,7 @@ bool ProfileStore::reserve_hotp(const std::string &id, const std::wstring &gatew
         error);
 }
 bool ProfileStore::import_connection(const std::filesystem::path &path, Profile &profile,
-                                     std::wstring &error) {
+                                     std::wstring &error, const std::vector<Protocol> &protocols) {
     std::string raw;
     if (!read_file(path, raw, error, lansyra::ConnectionFile::MaxBytes))
         return false;
@@ -460,6 +460,12 @@ bool ProfileStore::import_connection(const std::filesystem::path &path, Profile 
         connection = lansyra::ConnectionFile::parse(raw);
     } catch (...) {
         error = L"公共配置格式无效；请重新导出版本 1 的 .vpn 文件。 / Invalid version 1 public profile.";
+        return false;
+    }
+    if (std::none_of(protocols.begin(), protocols.end(), [&](const Protocol &protocol) {
+            return protocol.name == connection.protocol;
+        })) {
+        error = L"当前客户端不支持此 VPN 协议。 / Unsupported VPN protocol for this client.";
         return false;
     }
     Profile candidate;

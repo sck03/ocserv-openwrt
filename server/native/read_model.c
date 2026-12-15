@@ -22,8 +22,12 @@ static bool record_pending(const char *path) {
     struct stat st;
     return !lstat(path,&st) || errno!=ENOENT;
 }
-static bool recovery_pending(void) {
-    return record_pending(TRANSACTION_ROOT "/state.json") || record_pending(UPGRADE_PENDING) || record_pending(UNINSTALL_PENDING);
+static void project_maintenance(J *out) {
+    bool install=record_pending(INSTALL_PENDING) || record_pending(INSTALL_NETWORK);
+    bool maintenance=record_pending(UPGRADE_PENDING) || record_pending(UNINSTALL_PENDING);
+    put_bool(out,"installation_pending",install);
+    put_bool(out,"maintenance_pending",install || maintenance);
+    put_bool(out,"recovery_pending",maintenance || record_pending(TRANSACTION_ROOT "/state.json"));
 }
 static bool settings_supported(Snapshot *s) {
     return (!member(s->config,"auth") || field_eq(s->config,"auth","plain")) && !field_eq(s->config,"proxy_arp","1");
@@ -85,7 +89,7 @@ J *project_configuration(Snapshot *s,const BackendPermissions *permissions,const
     json_object_object_add(out,"offloading",offloading_status(&s->uci,field_eq(settings,"account_policy","1")));
     put_string(transport,"mptcp_kernel",observed->mptcp); json_object_object_add(out,"transport",transport);
     put_bool(out,"settings_supported",settings_supported(s));
-    put_bool(out,"autostart",observed->autostart); put_bool(out,"installation_pending",observed->installation_pending);
+    put_bool(out,"autostart",observed->autostart);
     put_string(profile,"cert_mode",string_member(s->config,"easy_cert_mode","pin"));
     put_string(profile,"platform",string_member(s->config,"easy_client_platform","windows"));
     json_object_object_add(out,"client_profile",profile); json_object_object_add(out,"client_targets",client_targets()); return out;
@@ -118,8 +122,7 @@ J *backend_diagnostics(Error *error) {
     J *proxy=proxy_diagnostics(&snapshot.uci,snapshot.config,NULL,&proxy_error);
     if(proxy) json_object_object_add(out,"proxy",proxy);
     else put_string(out,"proxy_status",proxy_error.code ? proxy_error.code : "unavailable");
-    put_bool(out,"installation_pending",record_pending(INSTALL_PENDING) || record_pending(INSTALL_NETWORK));
-    put_bool(out,"recovery_pending",recovery_pending());
+    project_maintenance(out);
     if(!snapshot_current(&snapshot,error)) { json_object_put(out); out=NULL; }
     snapshot_close(&snapshot); return out;
 }
@@ -150,11 +153,11 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
     const char *guard_peer=permissions && permissions->write && permissions->settings && permissions->guard ? peer : NULL;
     if(guard) return guard_status_query(guard_peer);
     if(online || summary) {
-        bool running=service_running(); J *out=online_status(running,false,summary ? ONLINE_SUMMARY : ONLINE_DETAILS,error);
+        bool running=service_running(); J *out=online_status(running,summary ? ONLINE_SUMMARY : ONLINE_DETAILS,error);
         if(out) {
             put_bool(out,"running",running);
             if(summary) {
-                put_bool(out,"recovery_pending",recovery_pending());
+                project_maintenance(out);
                 json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,false));
             }
         }
@@ -170,21 +173,20 @@ J *backend_query(const char *method,J *request,const BackendPermissions *permiss
         if(out && !snapshot_current(&snapshot,error)) { json_object_put(out); out=NULL; }
     }
     else {
-        bool running=service_running(); out=online_status(running,false,ONLINE_SUMMARY,error);
+        bool running=service_running(); out=online_status(running,ONLINE_SUMMARY,error);
         if(out) {
             put_bool(out,"running",running);
             Error ignored={0}; File kernel={0};
             char version[64],ui[65];
             ReadCapabilities observed={.version=service_version(version,&ignored) ? version : NULL,
                 .ui_version=read_package_version("/lib/apk/db/installed",ui) ? ui : NULL,
-                .terminate=occtl_supports_terminate(),.autostart=service_command("ocserv",1,"enabled",&ignored),
-                .installation_pending=record_pending(INSTALL_PENDING) || record_pending(INSTALL_NETWORK)};
+                .terminate=occtl_supports_terminate(),.autostart=service_command("ocserv",1,"enabled",&ignored)};
             file_read("/proc/sys/net/mptcp/enabled",16,&kernel,&ignored);
             observed.mptcp=mptcp_policy(kernel.data,kernel.length); file_free(&kernel);
             J *configuration=project_configuration(&snapshot,permissions,&observed);
             json_object_object_foreach(configuration,key,value) json_object_object_add(out,key,json_object_get(value));
             json_object_put(configuration);
-            put_bool(out,"recovery_pending",recovery_pending());
+            project_maintenance(out);
             json_object_object_add(out,"guard",guard_saved_status(GUARD_ROOT,guard_peer,monotonic_ms()/1000,false));
         }
     }

@@ -18,7 +18,7 @@ import dev.opentunnel.vpn.core.SpeedSnapshot
 import dev.opentunnel.vpn.data.*
 import dev.opentunnel.vpn.ui.components.OpenTunnelWorld
 import dev.opentunnel.vpn.ui.theme.ThemeMode
-import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -31,7 +31,7 @@ fun MainPagerScreen(
     profileActions: ProfileActions,
     settingsActions: SettingsActions,
     trafficActions: TrafficMonitorActions,
-    logs: List<LogLine>,
+    logs: Flow<List<LogLine>>,
     settings: AppSettings,
     onClearLogs: () -> Unit,
 ) {
@@ -95,8 +95,10 @@ fun MainPagerScreen(
                 )
                 1 -> AppTrafficMonitorScreen(
                     vpnStats = stats,
-                    summary = traffic.appTrafficSummary,
-                    entries = traffic.appTrafficEntries,
+                    summary = if (trafficPage) traffic.appTrafficSummary.collectAsStateWithLifecycle().value
+                        else traffic.appTrafficSummary.value,
+                    entries = if (trafficPage) traffic.appTrafficEntries.collectAsStateWithLifecycle().value
+                        else traffic.appTrafficEntries.value,
                     isPaused = traffic.appTrafficPaused,
                     sortBy = traffic.trafficSortBy,
                     sortDirection = traffic.trafficSortDirection,
@@ -119,7 +121,7 @@ fun MainPagerScreen(
                     },
                 )
                 2 -> LogScreen(
-                    logs = logs,
+                    logs = if (pagerState.settledPage == 2) logs.collectAsStateWithLifecycle(emptyList()).value else emptyList(),
                     appLanguage = settings.appLanguage,
                     hapticFeedbackEnabled = settings.hapticFeedbackEnabled,
                     onClear = onClearLogs,

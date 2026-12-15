@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TrafficWindowTest {
+    @Test fun expiresUidsMissingAcrossRebases() {
+        val window = TrafficWindow(100)
+        window.sample(1000) { _, _ -> mapOf(1 to UidTrafficBytes(1000, 0)) }
+        window.sample(1100) { _, _ -> emptyMap() }
+        window.sample(1200) { _, _ -> emptyMap() }
+        assertEquals(7L, window.sample(1210) { _, _ -> mapOf(1 to UidTrafficBytes(7, 0)) }!![1]!!.rxBytes)
+    }
     @Test fun rebasingPreservesCountersAndBoundsQueries() {
         val window = TrafficWindow(100)
         val ranges = mutableListOf<Long>()

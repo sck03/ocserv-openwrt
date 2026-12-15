@@ -2,6 +2,8 @@
 package dev.opentunnel.vpn.core
 
 import android.util.Log
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,9 +21,6 @@ object VpnBus {
     private const val MAX_LOG_LINES = 800
     private const val MAX_LOG_CHARACTERS = 256 * 1024
     private var logCharacters = 0
-    private var lastLogPublish = 0L
-    private var publishPending = false
-    private val publisher by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private val diagnostic = DiagnosticLog()
     fun remember(value: String?) = diagnostic.remember(value)
 
@@ -43,8 +42,12 @@ object VpnBus {
     fun setWidgetStatisticsPresent(present: Boolean) { _widgetStatisticsPresent.value = present }
 
     private val logDeque = ArrayDeque<LogLine>(MAX_LOG_LINES)
-    private val _logs = MutableStateFlow<List<LogLine>>(emptyList())
-    val logs: StateFlow<List<LogLine>> = _logs.asStateFlow()
+    // Conflate changes, not snapshots: no timers or list copies without a visible reader.
+    private val logRevision = MutableStateFlow(0L)
+    val logs = logRevision.transform {
+        emit(synchronized(logDeque) { logDeque.toList() })
+        delay(250L)
+    }
 
 
     fun setStage(stage: ConnectionStage, detail: String? = null) {
@@ -139,20 +142,7 @@ object VpnBus {
                 logCharacters -= logDeque.removeFirst().text.length
             logDeque.addLast(line)
             logCharacters += safe.length
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (now - lastLogPublish >= 250L) {
-                _logs.value = logDeque.toList()
-                lastLogPublish = now
-            } else if (!publishPending) {
-                publishPending = true
-                publisher.postDelayed({
-                    synchronized(logDeque) {
-                        _logs.value = logDeque.toList()
-                        lastLogPublish = android.os.SystemClock.elapsedRealtime()
-                        publishPending = false
-                    }
-                }, 250L)
-            }
+            logRevision.value++
         }
         // Core and authentication content is sanitized before either destination.
         if (level == LogLevel.ERROR) Log.e(TAG, safe) else Log.d(TAG, safe)
@@ -166,9 +156,7 @@ object VpnBus {
         synchronized(logDeque) {
             logDeque.clear()
             logCharacters = 0
-            publisher.removeCallbacksAndMessages(null)
-            publishPending = false
-            _logs.value = emptyList()
+            logRevision.value++
         }
     }
 }

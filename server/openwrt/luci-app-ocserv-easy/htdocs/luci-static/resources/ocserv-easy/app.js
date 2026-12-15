@@ -14,9 +14,11 @@
     messageBox,
     content,
     statusBox,
-    serviceButton;
+    serviceButton,
+    maintenanceNotice;
   var onlineLoadedVersion = null;
   var statusKey = null;
+  var syncTabControls = null;
   var element = window.OcservEasyDOM.element;
   var api = window.OcservEasyAPI(options),
     request = api.request,
@@ -42,20 +44,43 @@
     });
   }
   function writable() {
-    return !!state && state.permissions.write && state.supported;
+    return !!state && state.permissions.write && state.supported &&
+      !state.installation_pending && !state.maintenance_pending;
   }
   function mutationButton(label, handler, kind) {
     var b = button(label, handler, kind);
+    b.dataset.write = "general";
     b.disabled = !writable();
     return b;
   }
   function accountButton(label, handler, kind) {
     var b = mutationButton(label, handler, kind);
-    if (state.running && !state.capabilities.terminate) {
-      b.disabled = true;
-      b.title = t("暂无法确认会话撤销能力，请刷新重试。", "Session revocation is unavailable. Refresh and retry.");
-    }
+    b.dataset.write = "account";
+    syncWrite(b);
     return b;
+  }
+  function syncWrite(b) {
+    var unavailable = b.dataset.write === "account" && state.running && !state.capabilities.terminate;
+    b.disabled = !writable() || unavailable;
+    if (b.dataset.write === "account") b.title = unavailable
+      ? t("暂无法确认会话撤销能力，请刷新重试。", "Session revocation is unavailable. Refresh and retry.") : "";
+  }
+  function syncControls() {
+    root.querySelectorAll("[data-write]").forEach(syncWrite);
+    if (syncTabControls) syncTabControls();
+    maintenanceNotice.hidden = !state.maintenance_pending && !state.installation_pending;
+    maintenanceNotice.className = maintenanceNotice.hidden ? "" : "easy-notice error";
+    maintenanceNotice.textContent = state.installation_pending ? t(
+      "安装尚未完成。请在完整服务端套装目录重新运行 sh install.sh，完成证书和 VPN 网络初始化。",
+      "Installation is incomplete. Run sh install.sh again from the complete server bundle to finish certificate and VPN network initialization.",
+    ) : errors.maintenance_pending;
+  }
+  function drawResource(snapshot, container) {
+    var renderView = activeTab === "guard" ? renderGuard : renderExport;
+    syncTabControls = renderView(snapshot, container);
+  }
+  function resumeResource() {
+    if (!busy && !loadRead.pending) resources.resume(activeTab, state, content, drawResource);
   }
   function errorText(error) {
     return (
@@ -76,6 +101,8 @@
   }
   async function complete(payload, preserveDialog) {
     if (busy) throw { code: "busy" };
+    if (payload.action !== "resume_operation" && !writable())
+      throw { code: state.maintenance_pending || state.installation_pending ? "maintenance_pending" : "forbidden" };
     renderSettings.cancel();
     renderExport.cancel();
     busy = true;
@@ -84,7 +111,7 @@
     // One operation owns both the submission and its refreshed revision.
     ++loadGeneration;
     loadRead.cancel();
-    resources.cancel();
+    resources.suspend();
     statusRead.cancel();
     onlineRead.cancel();
     var controls = Array.from(
@@ -130,8 +157,9 @@
       controls.forEach(function (pair) {
         pair[0].disabled = pair[1];
       });
-      renderSettings.syncControls();
-      renderExport.syncControls();
+      syncControls();
+      resumeResource();
+      refreshOnline();
     }
   }
   var dialogs = window.OcservEasyDialogs({ root, element, button, t, errorText, isBusy: function () { return busy; }, close: closeModal });
@@ -209,8 +237,8 @@
   var editUser = window.OcservEasyAccounts({ t, element, field, showModal, complete, getSettings: function () { return state.settings; } });
   var accountViews = window.OcservEasyAccountViews({ t, element, array, accountButton, mutationButton, confirm, editUser, openSettings: function () { selectTab("settings"); } });
   var renderSettings = window.OcservEasySettings({ t, element, field, array, writable, isBusy: function () { return busy; }, errors, confirm, readSlot, notice, errorText, drafts });
-  var renderGuard = window.OcservEasyGuard({ t, element, array, errors, showReader, button, mutationButton, complete, notice, errorText, confirm, writable });
-  var renderExport = window.OcservEasyExport({ t, element, field, fetchDownload: api.download, isBusy: function () { return busy; }, mutationButton, button, complete, notice, errorText, drafts });
+  var renderGuard = window.OcservEasyGuard({ t, element, array, errors, showReader, button, complete, notice, errorText, confirm, writable, drafts });
+  var renderExport = window.OcservEasyExport({ t, element, field, fetchDownload: api.download, isBusy: function () { return busy; }, writable, mutationButton, button, complete, notice, errorText, drafts });
   function renderStatus() {
     var label = state.running
       ? t("停止服务", "Stop service")
@@ -248,12 +276,12 @@
     });
   }
   function renderTab() {
+    syncTabControls = null;
     updateEditState();
     accountViews.clear();
     content.replaceChildren();
     if (activeTab === "users") accountViews.render(state, content);
-    else if (activeTab === "settings") renderSettings(state, content);
-    else if (activeTab === "guard") resources.render("guard", state, content, renderGuard);
+    else if (activeTab === "settings") syncTabControls = renderSettings(state, content);
     else if (activeTab === "maintenance") {
       var restart = mutationButton(t("重启 VPN 服务", "Restart VPN service"), function () {
         confirm(t("重启 VPN 服务", "Restart VPN service"),
@@ -262,7 +290,7 @@
       });
       content.appendChild(element("section", {className: "easy-card"}, [restart]));
       content.appendChild(window.LansyraMaintenance(element, button, t));
-    } else resources.render("export", state, content, renderExport);
+    } else resources.render(activeTab, state, content, drawResource);
     root.querySelectorAll('[role="tab"]').forEach(function (b) {
       var selected = b.dataset.tab === activeTab;
       b.setAttribute("aria-selected", String(selected));
@@ -276,6 +304,7 @@
     renderSettings.cancel();
     renderExport.cancel();
     activeTab = tab;
+    schedulePoll();
     resources.cancel();
     onlineRead.cancel();
     renderTab();
@@ -283,6 +312,7 @@
   }
   function render() {
     removeModal();
+    syncTabControls = null;
     root.replaceChildren();
     accountViews.clear();
     serviceButton = mutationButton("", function () {
@@ -346,16 +376,9 @@
     statusKey = null;
     root.appendChild(statusBox);
     renderStatus();
-    if (state.installation_pending)
-      root.appendChild(
-        element("p", {
-          className: "easy-notice error",
-          text: t(
-            "安装尚未完成。请在完整服务端套装目录重新运行 sh install.sh，完成证书和 VPN 网络初始化。",
-            "Installation is incomplete. Run sh install.sh again from the complete server bundle to finish certificate and VPN network initialization.",
-          ),
-        }),
-      );
+    maintenanceNotice = element("p", { role: "status" });
+    root.appendChild(maintenanceNotice);
+    syncControls();
     if (state.recovery_pending) notice(errors.recovery_pending, true);
     if (!state.supported)
       notice(
@@ -433,6 +456,7 @@
     event.returnValue = "";
   });
   document.addEventListener("visibilitychange", function () {
+    schedulePoll(true);
     if (document.hidden) {
       statusRead.cancel();
       onlineRead.cancel();
@@ -441,21 +465,24 @@
   function load(preserveDialog) {
     renderSettings.cancel();
     renderExport.cancel();
-    resources.cancel();
+    resources.suspend();
     statusRead.cancel();
     onlineRead.cancel();
     return loadRead.run(function (data) {
       if (data.api_version !== api.version || !data.permissions) throw { code: "interface_mismatch" };
       backgroundRefresh = false;
+      resources.cancel();
       state = data;
+      schedulePoll();
       onlineLoadedVersion = null;
       if (preserveDialog && readerOpen) {
         renderStatus();
         renderTab();
+        syncControls();
       } else render();
       refreshOnline();
       return true;
-    });
+    }).finally(resumeResource);
   }
   // Initial load and explicit recovery share one coordinator. Mutation completion
   // uses load() directly so a refresh never resubmits or recursively resumes work.
@@ -481,8 +508,7 @@
   }
   async function refreshOnline(retry) {
     if (activeTab !== "users" || busy || document.hidden || !state || state.online_error ||
-        (modal && !readerOpen) || (onlineLoadedVersion === state.online_version &&
-          state.online_version !== "uncached")) return;
+        (modal && !readerOpen) || onlineLoadedVersion === state.online_version) return;
     var owner = state, generation = loadGeneration, expected = state.online_version;
     function current() {
       return state === owner && generation === loadGeneration && !busy && !document.hidden &&
@@ -511,7 +537,8 @@
     }
   }
   var statusPending = false;
-  setInterval(async function () {
+  var schedulePoll = window.OcservEasyPolling(poll, function () { return state; }, function () { return activeTab; });
+  async function poll() {
     if (
       !state ||
       busy ||
@@ -544,6 +571,10 @@
         return;
       }
       if (!current) return;
+      var accessChanged = state.running !== current.running ||
+        state.maintenance_pending !== current.maintenance_pending || state.installation_pending !== current.installation_pending;
+      state.maintenance_pending = current.maintenance_pending;
+      state.installation_pending = current.installation_pending;
       state.running = current.running;
       state.online_count = current.online_count;
       state.online_version = current.online_version;
@@ -568,6 +599,10 @@
           : current.guard;
       if (previous !== (state.guard && state.guard.phase))
         backgroundRefresh = true;
+      if (accessChanged || previous !== (state.guard && state.guard.phase)) {
+        syncControls();
+        schedulePoll();
+      } else if (activeTab === "guard" && syncTabControls) syncTabControls();
       renderStatus();
       // A slow details request must not hold the summary polling slot. Newer
       // summaries invalidate its result while the per-resource slot deduplicates.
@@ -583,6 +618,7 @@
         // confirms connectivity. No confirmation is sent after a failed request.
         if (!(await load(readerOpen))) return;
         if (
+          writable() && state.permissions.guard && !drafts.hasChanges() &&
           state.guard &&
           array(state.guard.allowed_actions).includes("confirm") &&
           state.guard.token
@@ -605,7 +641,7 @@
     } finally {
       statusPending = false;
     }
-  }, 3000);
+  }
   root.textContent = t("正在读取服务配置…", "Loading service settings…");
   refresh().catch(function (error) {
     root.replaceChildren(

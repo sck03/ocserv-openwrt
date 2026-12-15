@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, mutationButton, button, complete, notice, errorText, drafts }) {
-  var active = null, finishDownload = null, syncControls = function () {};
+window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, writable, mutationButton, button, complete, notice, errorText, drafts }) {
+  var active = null, finishDownload = null;
   function cancel() {
     var previous = active;
     active = null;
@@ -88,7 +88,7 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
         });
       },
     );
-    var readOnly = save.disabled, downloading = false;
+    var downloading = false;
     async function runDownload(kind, address, target) {
       if (downloading || isBusy()) return;
       downloading = true; updateDownload(); ca.disabled = true;
@@ -110,7 +110,7 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
       compatibility.textContent = reason ? errorText({code: reason}) : "";
       var option = trust.selectedOptions[0];
       profile.disabled = isBusy() || downloading || !!reason || !option || option.disabled;
-      save.disabled = readOnly || profile.disabled;
+      save.disabled = !writable() || profile.disabled;
     }
     function selectPlatform() {
       var target = targets.find(function (item) { return item.id === platform.value; });
@@ -189,10 +189,6 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
       runDownload("ca", "");
     });
     ca.disabled = !trustModes.profile.available;
-    syncControls = function () {
-      updateDownload();
-      ca.disabled = isBusy() || downloading || !trustModes.profile.available;
-    };
     if (trustModes.profile.error) ca.title = errorText({code: trustModes.profile.error});
     content.appendChild(
       element("section", { className: "easy-card" }, [
@@ -238,8 +234,11 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
         }),
       ]),
     );
+    return function () {
+      updateDownload();
+      ca.disabled = isBusy() || downloading || !trustModes.profile.available;
+    };
   }
   renderExport.cancel = cancel;
-  renderExport.syncControls = function () { syncControls(); };
   return renderExport;
 };

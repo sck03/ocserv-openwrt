@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-window.OcservEasyGuard = function ({ t, element, array, errors, showReader, button, mutationButton, complete, notice, errorText, confirm, writable }) {
+window.OcservEasyGuard = function ({ t, element, array, errors, showReader, button, complete, notice, errorText, confirm, writable, drafts }) {
   function showGuardLog() {
     var steps = {
       proxy_connect: t("VPN 代理接入", "VPN proxy connection"),
@@ -36,20 +36,17 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
       confirm: t("确认", "Confirm"),
       boot: t("开机恢复", "Boot recovery"),
     };
+    var retention = element("p", {className: "easy-muted"});
     showReader(
       t("VPN 专用上网服务日志", "VPN-only service log"),
-      [
-        element("p", {
-          className: "easy-muted",
-          text: t(
-            "仅保留最近 24 小时、最多 256 条日志；自动删除过期记录，设备重启后清空。记录操作步骤、退出码和常见错误类型，不保存账号、密码或订阅内容。",
-            "Keeps up to 256 entries for 24 hours, automatically expires them, and clears on router reboot. Records steps, exit codes and common error categories without accounts, passwords or subscriptions.",
-          ),
-        }),
-      ],
+      [retention],
       t("刷新日志", "Refresh log"),
       "guard-log",
       function (log) {
+        retention.textContent = t(
+          `仅保留最近 ${log.retention_hours} 小时、最多 ${log.max_entries} 条日志；设备重启后清空。`,
+          `Keeps up to ${log.max_entries} entries for ${log.retention_hours} hours. Cleared on router reboot.`,
+        );
         return (
           array(log.entries)
             .map(function (row) {
@@ -71,7 +68,7 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
               );
             })
             .join("\n") ||
-          t("最近 24 小时暂无日志。", "No logs in the last 24 hours.")
+          t("暂无日志。", "No log entries.")
         );
       },
     );
@@ -183,7 +180,7 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
     var action = g.enabled ? "disable" : "enable";
     var label = action === "enable" ? t("开启", "Enable") :
       ["queued", "pending"].includes(g.phase) ? t("取消并恢复", "Cancel and restore") : t("关闭并恢复", "Disable and restore");
-    var toggle = mutationButton(
+    var toggle = button(
       label,
       function () {
         if (action === "disable")
@@ -204,7 +201,19 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
       },
       g.enabled ? "cbi-button-reset" : "cbi-button-apply",
     );
-    toggle.disabled = !writable() || !state.permissions.guard || !array(g.allowed_actions).includes(action);
+    var countdown = element("p", {className: "easy-muted"});
+    var draftNotice = element("p", {className: "easy-notice", text: t(
+      "请先保存或放弃未保存的更改，再开启此功能。", "Save or discard unsaved changes before enabling VPN-only access.")});
+    function syncControls() {
+      var current = state.guard || {}, seconds = current.remaining_seconds;
+      draftNotice.hidden = action !== "enable" || !drafts.hasChanges();
+      toggle.disabled = !writable() || !state.permissions.guard || !draftNotice.hidden ||
+        !array(current.allowed_actions).includes(action);
+      countdown.hidden = current.phase !== "pending" || !Number.isInteger(seconds);
+      if (!countdown.hidden) countdown.textContent = t(
+        `若未确认，${seconds} 秒后自动恢复。`, `Automatic restore in ${seconds} seconds unless confirmed.`);
+    }
+    syncControls();
     if (!state.permissions.guard) toggle.title = errors.forbidden;
     var children = [
       element("div", { className: "easy-heading" }, [
@@ -233,6 +242,7 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
         ),
       }),
     ];
+    children.push(countdown, draftNotice);
     if (proxyName)
       children.push(
         element("p", { text: t("联动代理：", "Proxy: ") + proxyName }),
@@ -289,6 +299,7 @@ window.OcservEasyGuard = function ({ t, element, array, errors, showReader, butt
     content.appendChild(
       element("section", { className: "easy-card" }, children),
     );
+    return syncControls;
   }
   return renderGuard;
 };

@@ -100,6 +100,7 @@ jobs:
           python tests/server_package_tests.py
           python tests/ocserv_admission_tests.py
           node tests/server_operations_tests.js
+          node tests/server_polling_policy_tests.js
           node tests/server_drafts_tests.js
           python tests/server_config_tests.py
           python tests/server_native_install_tests.py

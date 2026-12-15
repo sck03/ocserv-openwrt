@@ -131,18 +131,17 @@ J *account_action_at(Snapshot *snapshot,J *request,const AccountRuntime *runtime
         file_free(&config);
         if(!standard) { fail(error,"custom_auth_file"); return NULL; }
     }
-    J *changed=users_change(snapshot->users,request,hash_password,error);
+    char *passwd=NULL;
+    J *changed=users_change(snapshot->users,request,hash_password,&passwd,error);
     if(!changed) return NULL;
     J *users=member(changed,"users"),*revoke_value=member(changed,"revoke");
     const char *revoke=string_value(revoke_value);
-    if(json_object_equal(users,snapshot->users)) { J *response=effect("unchanged"); json_object_put(changed); return response; }
-    if(running && revoke && !can_terminate(runtime)) { json_object_put(changed); fail(error,"upgrade_required"); return NULL; }
+    if(json_object_equal(users,snapshot->users)) { free(passwd); json_object_put(changed); return effect("unchanged"); }
+    if(running && revoke && !can_terminate(runtime)) { free(passwd); json_object_put(changed); fail(error,"upgrade_required"); return NULL; }
 
-    File old_passwd={0}; char *passwd=password_file(users,error);
-    if(!passwd || !file_read(password_path(runtime),FILE_LIMIT,&old_passwd,error)) {
-        free(passwd); file_free(&old_passwd); json_object_put(changed); return NULL;
-    }
-    if(!transaction_begin_checked_at(snapshot,running,false,backup_root(runtime),password_path(runtime),error)) {
+    File old_passwd={0};
+    if(!file_read(password_path(runtime),FILE_LIMIT,&old_passwd,error) ||
+       !transaction_begin_checked_at(snapshot,running,false,backup_root(runtime),password_path(runtime),error)) {
         free(passwd); file_free(&old_passwd); json_object_put(changed); return NULL;
     }
     bool ok=write_users(snapshot,users,error) && transaction_commit_config(snapshot,"ocserv",&snapshot->source,error);

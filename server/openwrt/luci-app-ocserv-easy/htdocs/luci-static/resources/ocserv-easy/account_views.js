@@ -125,7 +125,10 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
             );
           },
         );
-        if (user.needs_password || user.invalid_access || user.invalid_name || user.invalid_group) toggle.disabled = true;
+        if (user.needs_password || user.invalid_access || user.invalid_name || user.invalid_group) {
+          delete toggle.dataset.write;
+          toggle.disabled = true;
+        }
         var presence = element("span", { "data-account": user.name });
         renderPresence(presence);
         return element("tr", {}, [

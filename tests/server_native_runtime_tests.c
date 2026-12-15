@@ -172,7 +172,7 @@ static void transaction_tests(const char *root) {
     CHECK(file_read(path.data,FILE_LIMIT,&snapshot.firewall,&error));
     text_free(&path); text_format(&path,"%s/live/ocserv",root);
     CHECK(file_read(path.data,FILE_LIMIT,&snapshot.source,&error)); File next={.data="new",.length=3,.exists=true};
-    CHECK(transaction_begin_at(&snapshot,true,true,backup.data,NULL,&error) && transaction_commit(&snapshot,"ocserv",&next,&error));
+    CHECK(transaction_begin_at(&snapshot,true,true,backup.data,NULL,&error) && transaction_commit_from(&snapshot,"ocserv",&snapshot.source,&next,&error));
     Text backup_file_path={0}; text_format(&backup_file_path,"%s/ocserv.uci",backup.data); File backup_file={0};
     CHECK(file_read(backup_file_path.data,FILE_LIMIT,&backup_file,&error) && backup_file.exists && !strcmp(backup_file.data,"old")); file_free(&backup_file); text_free(&backup_file_path);
     text_format(&backup_file_path,"%s/firewall.uci",backup.data);

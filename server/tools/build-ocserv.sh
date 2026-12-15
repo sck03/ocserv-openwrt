@@ -63,6 +63,7 @@ cp -a "$feed/lansyra-backend/Makefile" "$backend/"
 cp "$feed/../native/"*.c "$feed/../native/"*.h "$feed/../native/CMakeLists.txt" "$backend/src/"
 app="$feed/luci-app-ocserv-easy"
 cp -a "$app/Makefile" "$app/htdocs" "$app/native/root" "$ui/"
+python3 "$feed/../tools/luci_assets.py" "$app" "$ui/root"
 chmod 0755 "$ui/root/etc/init.d/"* "$ui/root/usr/libexec/"* "$ui/root/usr/sbin/lansyra-uninstall"
 # Install only needed build recipes and their dependencies. Installing every
 # feed package introduces unrelated Kconfig/provider conflicts into an SDK.

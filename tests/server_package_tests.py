@@ -64,6 +64,7 @@ class ServerPackageTests(unittest.TestCase):
         self.ui_stage = self.sdk / "extracted/luci-app-ocserv-easy-0.4.1-r2"
         shutil.copytree(ui / "native/root", self.ui_stage)
         shutil.copytree(ui / "htdocs", self.ui_stage / "www")
+        (self.ui_stage / package.TEMPLATE).write_bytes(package.render_template(ui))
         self.backend_stage = self.sdk / "extracted/lansyra-backend-0.4.1-r5"
         self.write(self.backend_stage.relative_to(self.sdk) / "lib/apk/packages/lansyra-backend.list", b"/usr/libexec/lansyra-backend\n/usr/libexec/lansyra-maintenance\n")
         self.runtime_names = {"ocserv", "ocserv-render", "ocserv-access", "ocserv-certcheck", "ocserv-easy-operation",
@@ -237,6 +238,16 @@ class ServerPackageTests(unittest.TestCase):
         hashes = json.loads((audit / "ui-assets.json").read_text())
         for filename, checksum in hashes.items():
             self.assertEqual(checksum, package.sha256(self.ui_stage / "www/luci-static/resources/ocserv-easy" / filename))
+
+    def test_template_key_changes_with_assets_and_is_checked_in_the_apk(self):
+        app = self.root / 'server/openwrt/luci-app-ocserv-easy'
+        original = package.render_template(app)
+        self.assertNotIn(b'@LANSYRA_ASSETS@', original)
+        asset = app / 'htdocs' / package.UI_ASSETS / 'app.js'
+        asset.write_bytes(asset.read_bytes() + b'\n')
+        self.assertNotEqual(original, package.render_template(app))
+        with self.assertRaisesRegex(RuntimeError, 'index.ut'):
+            self.bundle()
 
     def test_recipe_source_excludes_untracked_backups_and_old_builds(self):
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)

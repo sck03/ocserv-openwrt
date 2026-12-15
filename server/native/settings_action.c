@@ -76,7 +76,7 @@ static int compare_key(const void *left,const void *right) {
     const char *const *a=left,*const *b=right; return strcmp(*a,*b);
 }
 void settings_impact_token(Snapshot *snapshot,bool running,bool changed,bool firewall_aligned,J *values,J *dns,J *routes,
-    const File proxies[3],J *proxy_plan_value,char output[25]) {
+    const File proxies[MANAGED_PROXY_COUNT],J *proxy_plan_value,char output[25]) {
     uint32_t hash[3]={1,7,0};
     signature_part(hash,snapshot->revision);
     signature_part(hash,running ? "true" : "false");
@@ -94,7 +94,7 @@ void settings_impact_token(Snapshot *snapshot,bool running,bool changed,bool fir
     for(size_t i=0;i<json_object_array_length(routes);i++) {
         J *row=json_object_array_get_idx(routes,i); signature_field(hash,string_member(row,"ip","")); signature_field(hash,string_member(row,"netmask",""));
     }
-    for(size_t i=0;i<3;i++) if(proxies[i].exists) revision_update(hash,proxies[i].data,proxies[i].length);
+    for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) if(proxies[i].exists) revision_update(hash,proxies[i].data,proxies[i].length);
     J *file=member(proxy_plan_value,"file"); const char *before=string_value(member(file,"before"));
     if(before) signature_part(hash,before);
     revision_text(hash,output);
@@ -146,7 +146,7 @@ static bool restart_service(Snapshot *snapshot,Error *error) {
     return true;
 }
 static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *impact,J *proxy_plan_value,
-    const File proxies[3],const char *proxy_name,bool proxy_changed,bool proxy_enabled,bool running,Error *error) {
+    const File *proxy_before,const char *proxy_name,bool proxy_changed,bool proxy_enabled,bool running,Error *error) {
     bool account_changed=flag(impact,"account_rules"),reload=flag(impact,"firewall_reload");
     if(account_changed&&running) {
         if(!transaction_mark_service(snapshot,error)) return false;
@@ -161,14 +161,13 @@ static bool apply_transaction(Snapshot *snapshot,J *values,J *dns,J *routes,J *i
     if(!transaction_commit_config(snapshot,"ocserv",&snapshot->source,error)) return false;
     if(proxy_changed&&proxy_name) {
         if(!journal_mark(&snapshot->journal,"proxy",proxy_name,error)||!proxy_apply(&snapshot->uci,proxy_plan_value,error)) return false;
-        size_t index=!strcmp(proxy_name,proxy_providers[0].name) ? 0 : !strcmp(proxy_name,proxy_providers[1].name) ? 1 : 2;
-        if(!transaction_commit_config(snapshot,proxy_name,&proxies[index],error)) return false;
+        if(!transaction_commit_config(snapshot,proxy_name,proxy_before,error)) return false;
         J *file=member(proxy_plan_value,"file"); const char *before=string_value(member(file,"before")),*after=string_value(member(file,"after"));
         if(before&&after) {
             const char *suffix=!strcmp(proxy_name,"nikki") ? "nikki_template" : "momo_template";
-            Text name={0}; text_add(&name,suffix); File prior={.data=(char *)before,.length=strlen(before),.exists=true};
+            File prior={.data=(char *)before,.length=strlen(before),.exists=true};
             File next={.data=(char *)after,.length=strlen(after),.exists=true};
-            bool ok=transaction_commit_from(snapshot,name.data,&prior,&next,error); text_free(&name); if(!ok) return false;
+            if(!transaction_commit_from(snapshot,suffix,&prior,&next,error)) return false;
         }
     }
     if(account_changed) {
@@ -196,28 +195,31 @@ bool settings_commit_firewall_repair(Snapshot *snapshot,J *settings,const char *
 J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     if(!snapshot||!request||(!effect_is(request,"settings")&&!effect_is(request,"settings_plan"))) { fail(error,"bad_request"); return NULL; }
     J *validated=NULL,*previous=NULL,*proposed=NULL,*impact=NULL,*flow=NULL,*proxy_plan_value=NULL,*response=NULL;
-    J *values=NULL,*dns=NULL,*routes=NULL,*capacity=NULL,*bandwidth=NULL; File proxies[3]={0}; bool running=false,firewall_aligned=false,changed=false;
+    J *values=NULL,*dns=NULL,*routes=NULL,*plan=effect_is(request,"settings_plan") ? effect("settings_plan") : NULL;
+    File proxies[MANAGED_PROXY_COUNT]={0}; const File *proxy_before=NULL;
+    bool running=false,firewall_aligned=false,changed=false;
     const char *proxy_name=NULL; bool proxy_enabled=false,proxy_changed=false; char token[25]={0};
-    validated=settings_validate(member(request,"settings"),error); if(!validated) goto done;
+    validated=settings_validate_plan(member(request,"settings"),plan,error); if(!validated) goto done;
     values=member(validated,"settings"); dns=member(validated,"dns"); routes=member(validated,"routes");
     if(managed_override(&snapshot->extra)) { fail(error,"custom_override"); goto done; }
     previous=settings_read(snapshot->config,snapshot->dns,snapshot->routes);
     proposed=settings_proposed(previous,values,dns,routes);
     if(!config_pending("ocserv",error)||!config_pending("firewall",error)) goto done;
-    for(size_t i=0;i<3;i++) {
+    for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) {
         if(!config_pending(proxy_providers[i].name,error)||!read_proxy(proxy_providers[i].name,&proxies[i],error)) goto done;
         if(proxies[i].exists&&!config_import(&snapshot->uci,proxy_providers[i].name,&proxies[i],error)) goto done;
     }
     proxy_plan_value=proxy_plan(&snapshot->uci,values,read_file,NULL,error);
     if(error->code) goto done;
     proxy_name=string_member(proxy_plan_value,"name",NULL);
-    for(size_t i=0;i<3;i++) if(!proxy_unchanged(proxy_providers[i].name,&proxies[i],error)) goto done;
+    for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) if(!proxy_unchanged(proxy_providers[i].name,&proxies[i],error)) goto done;
     proxy_changed=!proxy_matches(&snapshot->uci,proxy_plan_value);
     if(proxy_name) {
-        size_t index=!strcmp(proxy_name,proxy_providers[0].name) ? 0 : !strcmp(proxy_name,proxy_providers[1].name) ? 1 : 2;
-        if(!proxies[index].exists) { fail(error,"access_requires_proxy"); goto done; }
-        const char *option=proxy_providers[index].enabled_option;
-        proxy_enabled=str_eq(config_get(&snapshot->uci,proxy_name,"config",option,""),"1");
+        const ProxyProvider *provider=proxy_provider(proxy_name);
+        if(!provider || provider>=proxy_providers+MANAGED_PROXY_COUNT) { fail(error,"access_requires_proxy"); goto done; }
+        proxy_before=&proxies[provider-proxy_providers];
+        if(!proxy_before->exists) { fail(error,"access_requires_proxy"); goto done; }
+        proxy_enabled=str_eq(config_get(&snapshot->uci,proxy_name,"config",provider->enabled_option,""),"1");
     }
     if(field_eq(values,"account_policy","1")) {
         if(!field_eq(values,"proxy_mode","gateway")) {
@@ -235,12 +237,10 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     if(!impact) goto done;
     if(proxy_changed&&proxy_name) put_string(impact,"proxy_restart",proxy_name);
     settings_impact_token(snapshot,running,changed,firewall_aligned,values,dns,routes,proxies,proxy_plan_value,token);
-    if(effect_is(request,"settings_plan")) {
-        capacity=capacity_describe(values,error); bandwidth=bandwidth_plan(values,error);
-        if(!capacity||!bandwidth) goto done;
-        response=effect("settings_plan"); json_object_object_add(response,"impact",json_clone(impact));
-        put_string(response,"impact_token",token); json_object_object_add(response,"capacity",capacity); capacity=NULL;
-        json_object_object_add(response,"bandwidth",bandwidth); bandwidth=NULL; goto done;
+    if(plan) {
+        response=plan; plan=NULL;
+        json_object_object_add(response,"impact",impact); impact=NULL;
+        put_string(response,"impact_token",token); goto done;
     }
     J *impact_token_value=member(request,"impact_token");
     if(impact_token_value&&(!json_object_is_type(impact_token_value,json_type_boolean)||json_object_get_boolean(impact_token_value))) {
@@ -283,7 +283,7 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
     free(candidate); free(passwd); if(!ready) goto done;
     if(!snapshot->firewall.exists) { fail(error,"firewall_unavailable"); goto done; }
     if(!transaction_begin_checked(snapshot,running,flag(impact,"firewall_reload"),error)) goto done;
-    if(!apply_transaction(snapshot,values,dns,routes,impact,proxy_plan_value,proxies,proxy_name,proxy_changed,proxy_enabled,running,error)) {
+    if(!apply_transaction(snapshot,values,dns,routes,impact,proxy_plan_value,proxy_before,proxy_name,proxy_changed,proxy_enabled,running,error)) {
         transaction_abort(snapshot,error); goto done;
     }
     if(!transaction_finish(snapshot,error)) goto done;
@@ -291,7 +291,7 @@ J *settings_action(Snapshot *snapshot,J *request,Error *error) {
 done:
     if(error->code) { json_object_put(response); response=NULL; }
     json_object_put(validated); json_object_put(previous); json_object_put(proposed); json_object_put(impact); json_object_put(flow);
-    json_object_put(proxy_plan_value); json_object_put(capacity); json_object_put(bandwidth);
-    for(size_t i=0;i<3;i++) file_free(&proxies[i]);
+    json_object_put(proxy_plan_value); json_object_put(plan);
+    for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) file_free(&proxies[i]);
     return response;
 }

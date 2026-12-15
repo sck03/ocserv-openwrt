@@ -43,7 +43,7 @@ with sync_playwright() as pw:
     checks.append('initial configuration contains only a summary and the visible account page fetches its first list')
     for _ in range(5):
         with page.expect_response('**/easy/status'):
-            page.clock.run_for(3000)
+            page.clock.run_for(5000)
     assert not requests
     checks.append('unchanged summary versions do not transfer online rows again')
     expect(page.locator('.easy-presence').first).to_have_text('在线')
@@ -54,7 +54,7 @@ with sync_playwright() as pw:
     checks.append('unchanged list reuse preserves online badges after a tab round trip')
 
     rows[0]['ip'] = '192.0.2.2'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(page.get_by_role('cell', name='192.0.2.2', exact=True)).to_be_visible()
     assert len(requests) == 1
     checks.append('a new summary fetches one owned online snapshot')
@@ -63,7 +63,7 @@ with sync_playwright() as pw:
     rows[0]['ip'] = '192.0.2.3'
     for _ in range(3):
         with page.expect_response('**/easy/status'):
-            page.clock.run_for(3000)
+            page.clock.run_for(12000)
     assert len(requests) == 1
     page.get_by_role('tab', name='账号与在线用户', exact=True).click()
     expect(page.get_by_role('cell', name='192.0.2.3', exact=True)).to_be_visible()
@@ -84,7 +84,7 @@ with sync_playwright() as pw:
     rows[0]['ip'] = '192.0.2.4'
     old = online_payload(status)
     old = json.loads(json.dumps(old))
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     page.wait_for_function('onlineReads.length === 1')
     page.get_by_role('tab', name='服务设置', exact=True).click()
     assert page.evaluate('onlineReads[0].signal.aborted')
@@ -100,13 +100,13 @@ with sync_playwright() as pw:
     page.get_by_role('tab', name='服务设置', exact=True).click()
     rows[0]['ip'] = '192.0.2.6'
     with page.expect_response('**/easy/status'):
-        page.clock.run_for(3000)
+        page.clock.run_for(5000)
     stale = json.loads(json.dumps(online_payload(status)))
     page.get_by_role('tab', name='账号与在线用户', exact=True).click()
     page.wait_for_function('onlineReads.length === 3')
     rows[0]['ip'] = '192.0.2.7'
     with page.expect_response('**/easy/status'):
-        page.clock.run_for(3000)
+        page.clock.run_for(5000)
     resolve(2, stale)
     page.wait_for_function('onlineReads.length === 4')
     expect(page.get_by_role('cell', name='192.0.2.6', exact=True)).to_have_count(0)
@@ -115,13 +115,13 @@ with sync_playwright() as pw:
     checks.append('an older list cannot roll back a newer summary and one refetch reconciles it')
 
     rows[0]['ip'] = '192.0.2.8'
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     page.wait_for_function('onlineReads.length === 5')
     page.evaluate('onlineReads[4].reject(new Error("fixture unavailable"))')
     expect(page.locator('.easy-online-error')).to_be_visible()
     expect(page.locator('#easy-online tbody button')).to_have_count(0)
     page.evaluate('window.fetch = normalFetch')
-    page.clock.run_for(3000)
+    page.clock.run_for(5000)
     expect(page.get_by_role('cell', name='192.0.2.8', exact=True)).to_be_visible()
     checks.append('failed list requests remove stale actions and recover from the next summary')
     assert not errors, errors

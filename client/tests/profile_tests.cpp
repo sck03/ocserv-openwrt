@@ -18,6 +18,7 @@ void check(bool result, const char *message) {
 }
 } // namespace
 int main(int argc, char **argv) {
+    const std::vector<Protocol> protocols{{"anyconnect", L"AnyConnect"}};
     if (argc == 3 && std::string(argv[1]) == "--probe-ca-lease") {
         const auto path = wide(argv[2]);
         const bool blocked = !DeleteFileW(path.c_str()) && GetLastError() == ERROR_SHARING_VIOLATION;
@@ -37,22 +38,24 @@ int main(int argc, char **argv) {
             ProfileStore imports(root / L"corpus");
             Profile imported;
             const std::filesystem::path corpus(argv[2]);
-            check(imports.import_connection(corpus / "pinned.vpn.fixture", imported, error) &&
+            check(!imports.import_connection(corpus / "pinned.vpn.fixture", imported, error, {{"gp", L"GP"}}),
+                  "reject unsupported protocol before storing a profile");
+            check(imports.import_connection(corpus / "pinned.vpn.fixture", imported, error, protocols) &&
                       imported.fixed_pin,
                   "shared pinned profile");
-            check(imports.import_connection(corpus / "prompt.vpn.fixture", imported, error) &&
+            check(imports.import_connection(corpus / "prompt.vpn.fixture", imported, error, protocols) &&
                       imported.server_pin.empty(),
                   "shared first-connection profile");
-            check(!imports.import_connection(corpus / "ambiguous.vpn.fixture", imported, error),
+            check(!imports.import_connection(corpus / "ambiguous.vpn.fixture", imported, error, protocols),
                   "shared ambiguous policy");
             for (const char *name : {"ca", "ca-chain", "ca-der", "ca-junk", "ca-private", "ca-broken"}) {
-                bool accepted = imports.import_connection(corpus / (std::string(name)+".vpn.fixture"), imported, error);
+                bool accepted = imports.import_connection(corpus / (std::string(name)+".vpn.fixture"), imported, error, protocols);
                 check(accepted == (std::string(name)=="ca" || std::string(name)=="ca-chain"), "shared CA corpus");
                 if (accepted) {
                     check(imports.export_connection(root / L"ca-roundtrip.vpn", imported, error), "CA export roundtrip");
                     Profile roundtrip;
                     ProfileStore destination(root / wide(std::string("roundtrip-")+name));
-                    check(destination.import_connection(root / L"ca-roundtrip.vpn", roundtrip, error), "CA import roundtrip");
+                    check(destination.import_connection(root / L"ca-roundtrip.vpn", roundtrip, error, protocols), "CA import roundtrip");
                 }
             }
             const auto leased = root / L"leased-ca.pem";
@@ -291,7 +294,7 @@ int main(int argc, char **argv) {
               "export excludes credentials");
         ProfileStore imported(root / L"imported");
         Profile imported_profile;
-        check(imported.import_connection(root / L"fixture.vpn", imported_profile, error) &&
+        check(imported.import_connection(root / L"fixture.vpn", imported_profile, error, protocols) &&
                   imported_profile.gateway == L"https://127.0.0.1:10443",
               "public vpn import");
         ProfileStore concurrent(root / L"concurrent-import");
@@ -330,7 +333,7 @@ int main(int argc, char **argv) {
         std::wstring import_error;
         std::thread importer([&] {
             SetEvent(entered.get());
-            import_ok = concurrent.import_connection(ca_import, imported_ca, import_error);
+            import_ok = concurrent.import_connection(ca_import, imported_ca, import_error, protocols);
         });
         WaitForSingleObject(entered.get(), 2000);
         // Let an unlocked import stage its CA, then run the competing collector.
@@ -341,7 +344,7 @@ int main(int argc, char **argv) {
         check(saved && import_ok && std::filesystem::exists(imported_ca.ca_file),
               "a concurrent save collected the CA of a successful import");
         Profile rejected_import;
-        const bool rejected = !concurrent.import_connection(ca_import, rejected_import, error);
+        const bool rejected = !concurrent.import_connection(ca_import, rejected_import, error, protocols);
         size_t certificate_count = 0;
         for (const auto &entry :
              std::filesystem::directory_iterator(concurrent.directory() / L"certificates"))

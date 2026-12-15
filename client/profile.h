@@ -4,6 +4,10 @@
 #include <utility>
 
 namespace vpn {
+struct Protocol {
+    std::string name;
+    std::wstring label;
+};
 // Keep credential ownership separate so adding an ordinary Profile field does
 // not require maintaining a hand-written list of copy/move operations.
 struct ProfileSecrets {
@@ -110,7 +114,8 @@ public:
                         const std::function<void(Profile &)> &change, std::wstring &error);
     bool reserve_hotp(const std::string &id, const std::wstring &gateway, const std::string &expected,
                       const std::string &next, std::wstring &error);
-    bool import_connection(const std::filesystem::path &path, Profile &profile, std::wstring &error);
+    bool import_connection(const std::filesystem::path &path, Profile &profile, std::wstring &error,
+                           const std::vector<Protocol> &protocols);
     bool export_connection(const std::filesystem::path &path, const Profile &profile,
                            std::wstring &error) const;
 

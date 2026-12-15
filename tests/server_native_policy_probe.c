@@ -37,7 +37,7 @@ int main(void) {
             else if(!strcmp(method,"capacity")) data=capacity_describe(input,&error);
             else if(!strcmp(method,"bandwidth")) data=bandwidth_plan(input,&error);
             else if(!strcmp(method,"url")) { char host[254];char *value=server_url(string_value(input),host,true,&error);if(value) { data=json_object_new_array();json_object_array_add(data,json_object_new_string(value));json_object_array_add(data,json_object_new_string(host));free(value); } }
-            else if(!strcmp(method,"change_user")) data=users_change(member(input,"users"),member(input,"request"),fixture_hash,&error);
+            else if(!strcmp(method,"change_user")) data=users_change(member(input,"users"),member(input,"request"),fixture_hash,NULL,&error);
             else if(!strcmp(method,"firewall")) data=firewall_sections(input,&error);
             else if(!strcmp(method,"standard_auth")) data=json_object_new_boolean(standard_auth(string_member(input,"runtime","")));
             else if(!strcmp(method,"render") || !strcmp(method,"profile") || !strcmp(method,"nft")) {
