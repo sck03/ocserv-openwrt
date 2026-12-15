@@ -108,8 +108,7 @@ bool guard_state_validate(J *state,Error *error) {
     J *token=member(state,"token");
     if((p==ENABLED && token) || ((p==QUEUED || p==APPLYING || p==PENDING || token) && !token_valid(string_value(token))))
         return fail(error,"guard_state_invalid");
-    J *owner=member(state,"nft_owner");
-    if(owner && !guard_nft_owner_valid(string_value(owner))) return fail(error,"guard_state_invalid");
+    if(!guard_nft_owner_valid(string_value(member(state,"nft_owner")))) return fail(error,"guard_state_invalid");
     if(!json_object_is_type(before,json_type_object) || (size_t)json_object_object_length(before)!=GUARD_PACKAGE_COUNT)
         return fail(error,"guard_state_invalid");
     for(size_t i=0;i<GUARD_PACKAGE_COUNT;i++) if(!saved_file(member(before,guard_packages[i]))) return fail(error,"guard_state_invalid");

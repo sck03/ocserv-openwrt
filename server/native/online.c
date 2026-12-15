@@ -44,32 +44,51 @@ static J *summary(int64_t count,bool failed,const char *version) {
     J *out=json_object_new_object(); put_int(out,"online_count",count);
     put_bool(out,"online_error",failed); put_string(out,"online_version",version); return out;
 }
-static J *cache_read(OnlineCache *cache,const char *generation,unsigned ttl,OnlineView view) {
-    char *path=cache_path(cache,view==ONLINE_SUMMARY ? SUMMARY_FILE : DETAILS_FILE); Error ignored={0};
-    J *entry=file_json_read(path,view==ONLINE_SUMMARY ? SUMMARY_LIMIT : ONLINE_LIMIT,&ignored); free(path);
+static J *read_entry(OnlineCache *cache,const char *suffix,size_t limit) {
+    char *path=cache_path(cache,suffix); Error ignored={0};
+    J *entry=file_json_read(path,limit,&ignored); free(path); return entry;
+}
+static J *cache_read(OnlineCache *cache,const char *generation,OnlineView view) {
+    // The small summary leases the matching immutable details for another TTL.
+    J *entry=read_entry(cache,SUMMARY_FILE,SUMMARY_LIMIT);
     J *stamp=member(entry,"time"),*value=member(entry,"value"); uint64_t now=cache_now(cache);
     J *count=member(value,"online_count"),*rows=member(value,"online");
     int64_t n=json_object_get_int64(count);
     if(!json_object_is_type(stamp,json_type_int) || json_object_get_int64(stamp)<0 || json_object_get_uint64(stamp)>now ||
-       now-json_object_get_uint64(stamp)>=(uint64_t)ttl*1000 || !field_eq(entry,"generation",generation) ||
+       now-json_object_get_uint64(stamp)>=ONLINE_TTL*1000 || !field_eq(entry,"generation",generation) ||
        !valid_hex(string_value(member(value,"online_version"))) || !json_object_is_type(count,json_type_int) ||
        n<0 || n>4096 || !json_object_is_type(member(value,"online_error"),json_type_boolean) ||
-       (view==ONLINE_SUMMARY ? rows!=NULL : !array_limit(rows,4096) || json_object_array_length(rows)!=(size_t)n)) value=NULL;
+       rows!=NULL) value=NULL;
+    if(value && view==ONLINE_DETAILS) {
+        J *details=read_entry(cache,DETAILS_FILE,ONLINE_LIMIT),*list=member(details,"online");
+        if(!field_eq(details,"generation",generation) || !field_eq(details,"online_version",string_value(member(value,"online_version"))) ||
+           !array_limit(list,4096) || json_object_array_length(list)!=(size_t)n) value=NULL;
+        else json_object_object_add(value,"online",json_object_get(list));
+        json_object_put(details);
+    }
     char current[33];
     if(value && (!generation_read(cache,current) || strcmp(generation,current))) value=NULL;
     json_object_get(value); json_object_put(entry); return value;
 }
-static void cache_write(OnlineCache *cache,const char *generation,J *value,J *rows) {
+static void cache_write(OnlineCache *cache,const char *generation,J *value,J *rows,OnlineView view) {
     char current[33];
     if(!generation_read(cache,current) || strcmp(generation,current)) return;
+    J *prior=view==ONLINE_SUMMARY ? read_entry(cache,SUMMARY_FILE,SUMMARY_LIMIT) : NULL;
+    bool reuse=field_eq(prior,"generation",generation) && json_object_equal(member(prior,"value"),value);
+    json_object_put(prior);
+    Error ignored={0};
+    if(!reuse) {
+        J *details=json_object_new_object(); put_string(details,"generation",generation);
+        put_string(details,"online_version",string_value(member(value,"online_version")));
+        json_object_object_add(details,"online",json_object_get(rows));
+        char *path=cache_path(cache,DETAILS_FILE);
+        (void)file_json_write(path,details,ONLINE_LIMIT,&ignored); free(path); json_object_put(details);
+    }
     J *entry=json_object_new_object(); put_int(entry,"time",(int64_t)cache_now(cache)); put_string(entry,"generation",generation);
     json_object_object_add(entry,"value",json_object_get(value));
-    Error ignored={0}; char *path=cache_path(cache,SUMMARY_FILE);
+    ignored.code=NULL; char *path=cache_path(cache,SUMMARY_FILE);
     (void)file_json_write(path,entry,SUMMARY_LIMIT,&ignored); free(path);
-    ignored.code=NULL; path=cache_path(cache,DETAILS_FILE);
-    json_object_object_add(value,"online",json_object_get(rows));
-    (void)file_json_write(path,entry,ONLINE_LIMIT,&ignored); free(path);
-    json_object_object_del(value,"online"); json_object_put(entry);
+    json_object_put(entry);
 }
 static void cache_remove(OnlineCache *cache,const char *suffix) {
     char *path=cache_path(cache,suffix); (void)unlink(path); free(path);
@@ -81,16 +100,15 @@ bool online_cache_invalidate(OnlineCache *cache) {
     cache_remove(cache,SUMMARY_FILE); cache_remove(cache,DETAILS_FILE);
     return ok;
 }
-J *online_cache_status(OnlineCache *cache,bool running,bool fresh,OnlineView view,Error *error) {
+J *online_cache_status(OnlineCache *cache,bool running,OnlineView view,Error *error) {
     if(!running) {
         J *out=summary(0,false,"stopped");
         if(view==ONLINE_DETAILS) json_object_object_add(out,"online",json_object_new_array());
         return out;
     }
     if(!cache || !cache->root || !cache->query) { fail(error,"internal_error"); return NULL; }
-    unsigned ttl=cache->ttl_seconds ? cache->ttl_seconds : ONLINE_TTL;
     char generation[33]; bool cacheable=ensure_generation(cache,generation);
-    J *result=cacheable && !fresh ? cache_read(cache,generation,ttl,view) : NULL;
+    J *result=cacheable ? cache_read(cache,generation,view) : NULL;
     if(result) return result;
 
     int lock=-1;
@@ -99,8 +117,8 @@ J *online_cache_status(OnlineCache *cache,bool running,bool fresh,OnlineView vie
         lock=lease_acquire(path,101,50,&ignored); free(path);
     }
     if(lock>=0) {
-        cacheable=(!fresh || online_cache_invalidate(cache)) && ensure_generation(cache,generation);
-        if(cacheable && !fresh) result=cache_read(cache,generation,ttl,view);
+        cacheable=ensure_generation(cache,generation);
+        if(cacheable) result=cache_read(cache,generation,view);
     } else cacheable=false;
 
     if(!result) {
@@ -108,7 +126,7 @@ J *online_cache_status(OnlineCache *cache,bool running,bool fresh,OnlineView vie
         if(array_limit(rows,4096)) {
             char version[33]; fingerprint(value,version);
             result=summary((int64_t)json_object_array_length(rows),flag(value,"online_error"),version);
-            if(cacheable) cache_write(cache,generation,result,rows);
+            if(cacheable) cache_write(cache,generation,result,rows,view);
             if(view==ONLINE_DETAILS) json_object_object_add(result,"online",json_object_get(rows));
         } else fail(error,"online_query_failed");
         json_object_put(value);
@@ -119,7 +137,7 @@ J *online_cache_status(OnlineCache *cache,bool running,bool fresh,OnlineView vie
 static J *live_online(void *context) { (void)context; return occtl_online(); }
 J *online_status(bool running,OnlineView view,Error *error) {
     OnlineCache cache={.root=WORK_ROOT,.query=live_online};
-    return online_cache_status(&cache,running,false,view,error);
+    return online_cache_status(&cache,running,view,error);
 }
 void online_invalidate(void) {
     OnlineCache cache={.root=WORK_ROOT}; (void)online_cache_invalidate(&cache);

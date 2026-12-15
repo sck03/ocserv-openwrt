@@ -4,7 +4,6 @@
 #include "guard_runtime.h"
 #include "guard_state.h"
 #include "maintenance_network.h"
-#include "proxy_config.h"
 #include "service.h"
 #include <errno.h>
 #include <sys/stat.h>
@@ -33,10 +32,8 @@ J *backend_action(J *request,const char *admin,Error *error) {
     if(!field_eq(request,"revision",snapshot.revision)) { fail(error,"stale_revision"); goto done; }
     if(!service_version(version,error)) goto done;
     if(!service_version_supported(version)) { fail(error,"upgrade_required"); goto done; }
-    if(!config_pending("ocserv",error)) goto done;
+    if(!settings && !config_pending("ocserv",error)) goto done;
     if(settings) {
-        if(!config_pending("firewall",error)) goto done;
-        for(size_t i=0;i<MANAGED_PROXY_COUNT;i++) if(!config_pending(proxy_providers[i].name,error)) goto done;
         if(guard_clear(error)) result=settings_action(&snapshot,request,error);
     } else if(guard) result=guard_action_locked(&snapshot,request,admin,error);
     else if(account) result=account_action(&snapshot,request,error);

@@ -27,7 +27,7 @@ public:
     bool flush(std::wstring &error);
     void stop();
     bool ready() const;
-    bool pending() const;
+    bool pending(bool include_result = false) const;
     std::optional<Result> take_result();
 
 private:

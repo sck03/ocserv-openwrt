@@ -52,7 +52,6 @@ private:
     void stop_network_watch();
     void drain_network_change();
     void consume_event(Event event);
-    void drain_events();
     void show_statistics(const Statistics &stats);
     bool claim_instance();
     ProfileStore store_;

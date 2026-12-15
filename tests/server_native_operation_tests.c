@@ -79,7 +79,7 @@ int main(void) {
     CHECK(!submit(&fixture,A,"save_user",A,&launch,&error) && !launch && str_eq(error.code,"bad_request"));
     CHECK(!submit(&fixture,A,"service",zero,&launch,&error) && !launch && str_eq(error.code,"forbidden"));
     J *request=request_for(A,"settings"),*settings=json_object_new_object(),*routes=json_object_new_array();
-    put_string(settings,"route_mode","all"); json_object_array_add(routes,json_object_new_object());
+    put_string(settings,"route_mode","split"); json_object_array_add(routes,json_object_new_object());
     json_object_object_add(settings,"routes",routes); json_object_object_add(request,"settings",settings);
     error=(Error){0}; CHECK(!operation_submit(&fixture.op,request,A,&launch,&error) && str_eq(error.code,"invalid_settings") && !launch);
     json_object_object_del(settings,"routes"); put_string(settings,"password","never-record-this");
@@ -132,8 +132,14 @@ int main(void) {
     status(&fixture,A,A,NULL,"operation_unknown"); status(&fixture,recent,A,"failed","service_failed");
     fixture.now+=1800; status(&fixture,recent,A,"failed","service_failed");
     fixture.now++; status(&fixture,recent,A,NULL,"operation_unknown");
-    expect(submit(&fixture,recent,"service",A,&launch,&error),"queued",NULL); CHECK(launch);
+    request=request_for(recent,"settings"); settings=json_object_new_object(); routes=json_object_new_array();
+    put_string(settings,"route_mode","all");
+    for(int i=0;i<=SETTINGS_ROUTE_LIMIT;i++) json_object_array_add(routes,json_object_new_string("192.0.2.0/24"));
+    json_object_object_add(settings,"routes",routes); json_object_object_add(request,"settings",settings);
+    error=(Error){0}; expect(operation_submit(&fixture.op,request,A,&launch,&error),"queued",NULL); CHECK(launch);
+    json_object_put(request);
     ledger=file_json_read(fixture.file,FILE_LIMIT,&error);
+    CHECK(array_limit(member(member(member(member(ledger,"active"),"request"),"settings"),"routes"),0));
     CHECK(ledger && !json_object_array_length(member(ledger,"completed"))); json_object_put(ledger);
 
     const char invalid[]="{\"schema\":1,\"completed\":{},\"completed\":[]}";

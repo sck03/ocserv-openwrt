@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = os.environ.get('LANSYRA_FIXTURE_SH', shutil.which('sh'))
-OLD = ('ocserv-1.6.1-r4', 'luci-app-ocserv-easy-0.16.0-r1')
+OLD = ('ocserv-1.6.1-r4', 'luci-app-ocserv-easy-0.18.0-r1', 'lansyra-backend-0.18.0-r1')
 NEW = ('lansyra-backend-0.18.0-r2', 'luci-app-ocserv-easy-0.18.0-r2', 'ocserv-1.6.1-r6')
 
 
@@ -50,7 +50,6 @@ case "$1" in
         for item; do [ "$item" != --simulate ] || exit 0; done
         while [ "$#" -gt 0 ]; do
             case "$1" in
-                --virtual) touch "$state/$2"; exit 0 ;;
                 --*) ;;
                 *.apk)
                     base=${1##*/}; base=${base%.apk}
@@ -165,7 +164,7 @@ esac
         self.assertEqual(self.version('ocserv'), '1.6.1-r4')
         self.assertTrue((self.root / 'state/ocserv-easy-guard.running').exists())
         self.assertFalse((self.root / 'state/ocserv-easy-guard.enabled').exists())
-        self.assertFalse((self.root / 'state/lansyra-backend').exists())
+        self.assertEqual(self.version('lansyra-backend'), '0.18.0-r1')
         self.assertFalse(self.record.exists())
         self.assertEqual(self.config.read_bytes(), b'account and settings fixture\n')
 
@@ -175,7 +174,7 @@ esac
         self.invoke('--commit-upgrade')
         self.assertFalse((self.root / 'state/ocserv.running').exists())
         self.assertTrue(list((self.root / 'root').glob('*/previous-apks/ocserv-1.6.1-r4.apk')))
-        self.assertFalse((self.root / 'state/.lansyra-rollback-runtime').exists())
+        self.assertTrue(list((self.root / 'root').glob('*/previous-apks/lansyra-backend-0.18.0-r1.apk')))
         self.assertFalse(self.record.exists())
 
     def test_recovery_does_not_overwrite_a_later_admin_edit(self):
@@ -192,8 +191,15 @@ esac
         self.assertEqual(self.version('ocserv'), '1.6.1-r4')
         self.assertFalse(self.record.exists())
 
+    def test_upgrade_requires_native_backend_before_any_changes(self):
+        (self.root / 'state/lansyra-backend').unlink()
+        self.stage(ok=False)
+        self.assertFalse(self.record.exists())
+        self.assertTrue((self.root / 'state/ocserv.running').exists())
+        self.assertEqual(self.version('ocserv'), '1.6.1-r4')
+
     def test_fresh_install_initializes_firewall_but_does_not_start_vpn(self):
-        for name in ('ocserv', 'ocserv.running', 'luci-app-ocserv-easy'):
+        for name in ('ocserv', 'ocserv.running', 'luci-app-ocserv-easy', 'lansyra-backend'):
             (self.root / 'state' / name).unlink()
         self.config.unlink()
         firewall = self.root / 'etc/config/firewall'

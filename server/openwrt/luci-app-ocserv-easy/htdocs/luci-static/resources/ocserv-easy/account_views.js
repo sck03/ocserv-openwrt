@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mutationButton, confirm, editUser, openSettings }) {
-  var state, content, accountList = null, onlineList = null, onlineError = null;
+  var state, content, accountList = null, onlineList = null, onlineError = null, updating = null;
   var listViews = { users: { query: "", page: 0 }, online: { query: "", page: 0 } };
   var onlineCounts = Object.create(null);
   function createList(view, headers, searchLabel, searchText, renderRow) {
@@ -41,17 +41,18 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
       },
     });
   }
-  var presenceRows = null, presenceError = null;
+  var presenceRows = null, presenceUnknown = null;
   function updateOnlinePresence() {
-    if (presenceRows !== state.online || presenceError !== state.online_error) {
+    var unknown = state.online_error || state.online_pending || state.online === undefined;
+    if (presenceRows === state.online && presenceUnknown === unknown) return;
+    presenceUnknown = unknown;
+    if (presenceRows !== state.online) {
       presenceRows = state.online;
-      presenceError = state.online_error;
       onlineCounts = Object.create(null);
-      if (!state.online_error)
-        array(state.online).forEach(function (row) {
-          if (typeof row.name !== "string" || !row.name) return;
-          onlineCounts[row.name] = (onlineCounts[row.name] || 0) + 1;
-        });
+      array(state.online).forEach(function (row) {
+        if (typeof row.name !== "string" || !row.name) return;
+        onlineCounts[row.name] = (onlineCounts[row.name] || 0) + 1;
+      });
     }
     // Update only visible badges; account actions keep their DOM and focus.
     if (accountList)
@@ -61,14 +62,14 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
   }
   function renderPresence(badge) {
     var count = onlineCounts[badge.dataset.account] || 0;
-    var text = state.online_error || state.online === undefined
+    var text = presenceUnknown
       ? t("未知", "Unknown")
       : count
         ? t("在线", "Online") + (count > 1 ? " (" + count + ")" : "")
         : t("离线", "Offline");
     var className =
       "easy-presence " +
-      (!state.online_error && count ? "easy-good" : "easy-muted");
+      (!presenceUnknown && count ? "easy-good" : "easy-muted");
     if (badge.textContent !== text) badge.textContent = text;
     if (badge.className !== className) badge.className = className;
   }
@@ -237,9 +238,10 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
           element("td", { text: row.name }),
           element("td", { text: row.ip }),
           element("td", { text: row.vpn_ip }),
-          element("td", { text: row.since || row.state }),
+          element("td", { text: [row.since, row.state].filter(Boolean).join(" · ") }),
           element("td", {}, [
             mutationButton(t("断开", "Disconnect"), function () {
+              if (state.online_pending || state.online_error) return;
               confirm(
                 t("断开连接", "Disconnect"),
                 row.name +
@@ -255,6 +257,8 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
         ]);
       },
     );
+    updating = element("p", {className: "easy-muted", role: "status", hidden: true,
+      text: t("正在更新在线连接…", "Updating connections…")});
     onlineError = element("p", {
       className: "easy-online-error easy-bad",
       role: "status",
@@ -268,6 +272,7 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
       element("section", { className: "easy-card", id: "easy-online" }, [
         element("h3", { text: t("在线连接", "Online connections") }),
         onlineError,
+        updating,
         onlineList.element,
       ]),
     );
@@ -275,12 +280,17 @@ window.OcservEasyAccountViews = function ({ t, element, array, accountButton, mu
   }
   function renderOnline() {
     if (!onlineList) return;
-    onlineList.update(state.online_error ? [] : array(state.online));
-    onlineError.hidden = !state.online_error;
+    onlineList.update(array(state.online));
+    if (onlineError.hidden !== !state.online_error) onlineError.hidden = !state.online_error;
+    if (updating.hidden === !state.online_pending) return;
+    updating.hidden = !state.online_pending;
+    onlineList.element.setAttribute("aria-busy", String(state.online_pending));
+    // Cover filtered and paged rows without blurring a focused action.
+    onlineList.element.querySelector("tbody").setAttribute("aria-disabled", String(state.online_pending));
   }
   function clear() {
-    state = content = accountList = onlineList = onlineError = null;
-    presenceRows = presenceError = null;
+    state = content = accountList = onlineList = onlineError = updating = null;
+    presenceRows = presenceUnknown = null;
     onlineCounts = Object.create(null);
   }
   return {

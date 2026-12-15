@@ -9,7 +9,7 @@
 		apiVersion: 10
 	};
 	const assets = ['table', 'maintenance', 'dom', 'accounts', 'account_views', 'settings', 'guard', 'export', 'messages',
-		'api', 'resources', 'dialogs', 'drafts', 'operations', 'polling', 'app'];
+		'api', 'resources', 'dialogs', 'drafts', 'operations', 'polling', 'online', 'app'];
 	include('header');
 %}
 <link rel="stylesheet" href="{{ entityencode(url + 'style.css?v=' + assetVersion) }}" />

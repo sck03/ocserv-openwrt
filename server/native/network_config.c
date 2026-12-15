@@ -87,16 +87,15 @@ static bool compatible(J *actual,J *expected) {
     return !actual || (json_object_equal(member(actual,".type"),member(expected,".type")) &&
         (!member(actual,"name") || !member(expected,"name") || json_object_equal(member(actual,"name"),member(expected,"name"))));
 }
-bool firewall_matches(Config *config,J *settings,Error *error) {
+bool firewall_matches(Config *config,J *settings,J *flow,Error *error) {
     J *sections=firewall_sections(settings,error); if(!sections) return false;
     bool matches=true;
     json_object_object_foreach(sections,id,expected) { J *actual=config_section(config,"firewall",id); if(!section_equal(actual,expected)) matches=false; json_object_put(actual); }
     if(!field_eq(settings,"udp","1") && config_get(config,"firewall","ocserv_vpn_entry_udp",NULL,NULL)) matches=false;
     if(!field_eq(settings,"account_policy","1") && config_get(config,"firewall","ocserv_account_policy",NULL,NULL)) matches=false;
-    J *plan=offloading_plan(config,field_eq(settings,"account_policy","1"),error); if(!plan || flag(plan,"changed")) matches=false;
-    json_object_put(plan); json_object_put(sections); return matches;
+    json_object_put(sections); return matches && flow && !flag(flow,"changed");
 }
-bool firewall_apply(Config *config,J *settings,bool *records_changed,Error *error) {
+bool firewall_apply(Config *config,J *settings,J *flow,bool *records_changed,Error *error) {
     J *sections=firewall_sections(settings,error); if(!sections) return false;
     bool ok=true;
     json_object_object_foreach(sections,id,expected) { J *actual=config_section(config,"firewall",id); if(!compatible(actual,expected)) ok=fail(error,"firewall_section_conflict"); json_object_put(actual); }
@@ -110,7 +109,7 @@ bool firewall_apply(Config *config,J *settings,bool *records_changed,Error *erro
         }
         json_object_put(actual);
     }
-    J *plan=ok ? offloading_plan(config,field_eq(settings,"account_policy","1"),error) : NULL;
+    J *plan=flow ? json_object_get(flow) : ok ? offloading_plan(config,field_eq(settings,"account_policy","1"),error) : NULL;
     if(ok) ok=plan && offloading_apply(config,plan,error);
     json_object_object_foreach(sections,write_id,write_value) { if(ok) ok=config_replace(config,"firewall",write_id,write_value,error); }
     if(records_changed) *records_changed=ok &&

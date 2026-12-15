@@ -49,7 +49,18 @@ class AppTrafficCollector(
             return (value - baseline).coerceAtLeast(0)
         }
     }
-    private class Tracker(var apps: List<AppMetadata>, bytes: UidTrafficBytes?, val firstSeen: Long) {
+    private class Tracker(members: List<AppMetadata>, bytes: UidTrafficBytes?, val firstSeen: Long) {
+        var label = members.joinToString(" / ") { it.label }
+            private set
+        var packageNames = members.map { it.packageName }
+            private set
+        var apps = members
+            set(value) {
+                if (field == value) return
+                field = value
+                label = value.joinToString(" / ") { it.label }
+                packageNames = value.map { it.packageName }
+            }
         val rx = Counter(bytes?.rxBytes ?: 0)
         val tx = Counter(bytes?.txBytes ?: 0)
         var hasBaseline = bytes != null
@@ -162,11 +173,11 @@ class AppTrafficCollector(
                 rxRate += tracker.rx.rate; txRate += tracker.tx.rate
                 // Android applies per-app allow/deny lists to UIDs. One selected
                 // package selects the whole shared UID in either list mode.
-                val selected = tracker.apps.any { it.packageName in currentSettings.selectedPackages }
                 val routed = !currentSettings.splitTunnelEnabled ||
-                    (selected == (currentSettings.splitTunnelMode == SplitTunnelMode.INCLUDE_SELECTED))
-                AppTrafficEntry(packageName = app.packageName, uid = app.uid, label = tracker.apps.joinToString(" / ") { it.label }, isSystem = false,
-                    packageNames = tracker.apps.map { it.packageName },
+                    (tracker.packageNames.any { it in currentSettings.selectedPackages } ==
+                        (currentSettings.splitTunnelMode == SplitTunnelMode.INCLUDE_SELECTED))
+                AppTrafficEntry(packageName = app.packageName, uid = app.uid, label = tracker.label, isSystem = false,
+                    packageNames = tracker.packageNames,
                     isVpnRouted = routed, rxBytes = rx, txBytes = tx, totalBytes = rx + tx,
                     rxRate = tracker.rx.rate, txRate = tracker.tx.rate, totalRate = tracker.rx.rate + tracker.tx.rate,
                     trafficSharePercent = 0f, firstSeenTime = tracker.firstSeen, lastActiveTime = tracker.lastActive, isActive = active)

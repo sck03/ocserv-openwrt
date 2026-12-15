@@ -30,9 +30,16 @@ static void restart_confirmation(void) {
 static void validated_plan(void) {
     Error error={0}; J *input=settings_defaults(),*details=json_object_new_object();
     put_string(input,"route_mode","all"); json_object_object_add(input,"dns",object("[\"10.77.0.1\"]"));
+    put_string(input,"easy_public_url","vpn.example.com:10443/");
+    J *routes=json_object_new_array(); json_object_object_add(input,"routes",routes);
+    for(int i=0;i<=SETTINGS_ROUTE_LIMIT;i++) json_object_array_add(routes,json_object_new_string("192.0.2.0/24"));
     J *result=settings_validate_plan(input,details,&error);
     CHECK(result && !error.code && !member(result,"capacity") && !member(result,"bandwidth"));
     J *values=member(result,"settings"),*capacity=capacity_describe(values,&error),*bandwidth=bandwidth_plan(values,&error);
+    CHECK(field_eq(values,"easy_public_url","https://vpn.example.com:10443"));
+    CHECK(json_object_array_length(member(result,"routes"))==0);
+    put_string(input,"route_mode","split");
+    CHECK(!settings_validate(input,&error) && str_eq(error.code,"invalid_routes"));
     CHECK(json_object_equal(capacity,member(details,"capacity")) && json_object_equal(bandwidth,member(details,"bandwidth")));
     json_object_put(capacity); json_object_put(bandwidth); json_object_put(details); json_object_put(result); json_object_put(input);
 }

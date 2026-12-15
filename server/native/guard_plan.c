@@ -218,17 +218,14 @@ static char *firewall_rules(const char *source,const GuardInfo *info,const char 
     if(ok) text_add(&out,next);
     text_free(&pools); text_free(&admins);
     if(!ok || out.length>FILE_LIMIT || seen!=(1u<<(sizeof(keys)/sizeof(keys[0])))-1) { text_free(&out); fail(error,"guard_state_invalid"); return NULL; }
-    if(owner) {
-        /* If a firewall reload reconstructs the table, retain its marker. */
-        static const char start[]="\ntable inet " GUARD_TABLE " {\n";
-        const char *line=strstr(out.data,start);
-        if(!line || strstr(line+sizeof(start)-1,start)) { text_free(&out); fail(error,"guard_state_invalid"); return NULL; }
-        const char *tail=line+sizeof(start)-1;
-        Text marked={0};
-        text_format(&marked,"%.*s    comment \"%s%s\";\n%s",(int)(tail-out.data),out.data,GUARD_OWNER_PREFIX,owner,tail);
-        text_free(&out); out=marked;
-    }
-    return text_take(&out);
+    /* Retain the marker if a firewall reload reconstructs the table. */
+    static const char start[]="\ntable inet " GUARD_TABLE " {\n";
+    const char *line=strstr(out.data,start);
+    if(!line || strstr(line+sizeof(start)-1,start)) { text_free(&out); fail(error,"guard_state_invalid"); return NULL; }
+    const char *tail=line+sizeof(start)-1;
+    Text marked={0};
+    text_format(&marked,"%.*s    comment \"%s%s\";\n%s",(int)(tail-out.data),out.data,GUARD_OWNER_PREFIX,owner,tail);
+    text_free(&out); return text_take(&marked);
 }
 static bool text_source(const File *value) {
     return !value->exists || (value->data && value->length<=FILE_LIMIT && strnlen(value->data,value->length+1)==value->length);
@@ -240,7 +237,7 @@ J *guard_make_plan(const GuardPlanSource *source,const GuardInfo *info,const cha
     if(!source->was_running) { fail(error,"guard_requires_ocserv"); return NULL; }
     if(source->rule_exists || !source->rule_template.exists) { fail(error,"guard_section_conflict"); return NULL; }
     if(!info->proxy || !info->proxy->enabled_option || !rule_values(info) || now>INT64_MAX-240u ||
-        (source->nft_owner && !guard_nft_owner_valid(source->nft_owner)) ||
+        !guard_nft_owner_valid(source->nft_owner) ||
         !text_source(&source->local) || !text_source(&source->rule_template) || !text_source(&source->proxy_template)) {
         fail(error,"guard_state_invalid"); return NULL;
     }
@@ -248,7 +245,7 @@ J *guard_make_plan(const GuardPlanSource *source,const GuardInfo *info,const cha
     Plan plan={.uci=source->uci,.ops=json_object_new_array()};
     put_int(state,"version",5); put_string(state,"phase","queued"); put_bool(state,"started",false); put_bool(state,"was_running",true);
     put_string(state,"token",token); put_int(state,"deadline",(int64_t)(now+240));
-    if(source->nft_owner) put_string(state,"nft_owner",source->nft_owner);
+    put_string(state,"nft_owner",source->nft_owner);
     json_object_object_add(state,"info",details); json_object_object_add(state,"before",json_clone(source->before));
     json_object_object_add(state,"ops",plan.ops); json_object_object_add(state,"files",files);
     put_string(details,"proxy",info->proxy->name); put_string(details,"lan",info->lan); put_string(details,"admin",info->admin);

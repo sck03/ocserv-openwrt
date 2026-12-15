@@ -16,7 +16,6 @@
     statusBox,
     serviceButton,
     maintenanceNotice;
-  var onlineLoadedVersion = null;
   var statusKey = null;
   var syncTabControls = null;
   var element = window.OcservEasyDOM.element;
@@ -24,7 +23,7 @@
     request = api.request,
     readSlot = api.readSlot;
   var operations = window.OcservEasyOperations(request, options);
-  var drafts = window.OcservEasyDrafts();
+  var drafts = window.OcservEasyDrafts(element, t);
   var messages = window.OcservEasyMessages(t),
     errors = messages.errors,
     effects = messages.effects;
@@ -78,6 +77,7 @@
   function drawResource(snapshot, container) {
     var renderView = activeTab === "guard" ? renderGuard : renderExport;
     syncTabControls = renderView(snapshot, container);
+    updateEditState();
   }
   function resumeResource() {
     if (!busy && !loadRead.pending) resources.resume(activeTab, state, content, drawResource);
@@ -128,7 +128,11 @@
       if (payload.action === "client_profile") drafts.clear("export");
       updateEditState();
       try {
-        if (!(await load(preserveDialog))) return;
+        if (payload.action === "disconnect") {
+          // The modal's close resumes details; no configuration revision changed.
+          onlineRead.reset(state);
+          renderStatus();
+        } else if (!(await load(preserveDialog))) return;
       } catch (_) {
         // The write succeeded. Do not present a retryable save failure.
         notice(
@@ -159,7 +163,7 @@
       });
       syncControls();
       resumeResource();
-      refreshOnline();
+      onlineRead.refresh();
     }
   }
   var dialogs = window.OcservEasyDialogs({ root, element, button, t, errorText, isBusy: function () { return busy; }, close: closeModal });
@@ -173,6 +177,7 @@
       var refresh = readerOpen;
       removeModal();
       if (refresh) renderTab();
+      onlineRead.refresh();
     }
   }
   function showModal(title, children, submit, label, cleanup) {
@@ -291,6 +296,7 @@
       content.appendChild(element("section", {className: "easy-card"}, [restart]));
       content.appendChild(window.LansyraMaintenance(element, button, t));
     } else resources.render(activeTab, state, content, drawResource);
+    updateEditState();
     root.querySelectorAll('[role="tab"]').forEach(function (b) {
       var selected = b.dataset.tab === activeTab;
       b.setAttribute("aria-selected", String(selected));
@@ -308,7 +314,7 @@
     resources.cancel();
     onlineRead.cancel();
     renderTab();
-    if (tab === "users") refreshOnline();
+    if (tab === "users") onlineRead.refresh();
   }
   function render() {
     removeModal();
@@ -435,7 +441,9 @@
   }
   var loadRead = readSlot("data"),
     statusRead = readSlot("status"),
-    onlineRead = readSlot("online"),
+    onlineRead = window.OcservEasyOnline(readSlot("online"), function () {
+      return activeTab === "users" && !busy && !loadRead.pending && !document.hidden && (!modal || readerOpen) ? state : null;
+    }, renderStatus),
     loadGeneration = 0,
     formEdited = false,
     backgroundRefresh = false;
@@ -474,15 +482,14 @@
       resources.cancel();
       state = data;
       schedulePoll();
-      onlineLoadedVersion = null;
+      onlineRead.reset(state);
       if (preserveDialog && readerOpen) {
         renderStatus();
         renderTab();
         syncControls();
       } else render();
-      refreshOnline();
       return true;
-    }).finally(resumeResource);
+    }).finally(function () { resumeResource(); onlineRead.refresh(); });
   }
   // Initial load and explicit recovery share one coordinator. Mutation completion
   // uses load() directly so a refresh never resubmits or recursively resumes work.
@@ -496,8 +503,12 @@
   }
   function reload() {
     if (drafts.hasChanges()) {
-      showModal(t("放弃未保存的更改？", "Discard unsaved changes?"),
-        [element("p", {text: t("刷新将放弃服务设置和客户端配置中的未保存更改。", "Refreshing discards unsaved service settings and client profile changes.")})],
+      showModal(t("刷新时如何处理未保存的更改？", "Refresh with unsaved changes?"),
+        [element("p", {text: t("合并会保留本页修改，冲突字段需要确认。放弃会清除两个表单的草稿。", "Merge keeps edits and flags conflicting fields. Discard clears both drafts.")}),
+          button(t("保留修改并合并", "Refresh and merge"), function () {
+            closeModal();
+            refresh().catch(function (error) { notice(errorText(error), true); });
+          })],
         function () {
           drafts.clear(); updateEditState(); closeModal();
           refresh().catch(function (error) { notice(errorText(error), true); });
@@ -505,36 +516,6 @@
       return;
     }
     return refresh().catch(function (error) { notice(errorText(error), true); });
-  }
-  async function refreshOnline(retry) {
-    if (activeTab !== "users" || busy || document.hidden || !state || state.online_error ||
-        (modal && !readerOpen) || onlineLoadedVersion === state.online_version) return;
-    var owner = state, generation = loadGeneration, expected = state.online_version;
-    function current() {
-      return state === owner && generation === loadGeneration && !busy && !document.hidden &&
-        activeTab === "users" && !(modal && !readerOpen);
-    }
-    try {
-      var consumed = await onlineRead.run(function (data) {
-        if (!current()) return false;
-        if (state.online_version !== expected && data.online_version !== state.online_version) return false;
-        state.online = data.online;
-        state.online_count = data.online_count;
-        state.online_version = data.online_version;
-        state.online_error = data.online_error;
-        onlineLoadedVersion = data.online_error ? null : data.online_version;
-        renderStatus();
-        return true;
-      });
-      if (consumed === false && !retry && current() && state.online_version !== expected)
-        await refreshOnline(true);
-    } catch (_) {
-      if (current()) {
-        state.online_error = true;
-        onlineLoadedVersion = null;
-        renderStatus();
-      }
-    }
   }
   var statusPending = false;
   var schedulePoll = window.OcservEasyPolling(poll, function () { return state; }, function () { return activeTab; });
@@ -566,7 +547,7 @@
       )
         return;
       if (statusFailed) {
-        state.online_error = true;
+        onlineRead.fail(state);
         renderStatus();
         return;
       }
@@ -576,37 +557,32 @@
       state.maintenance_pending = current.maintenance_pending;
       state.installation_pending = current.installation_pending;
       state.running = current.running;
-      state.online_count = current.online_count;
-      state.online_version = current.online_version;
-      state.online_error = current.online_error;
-      if (!current.running) {
-        state.online = [];
-        onlineLoadedVersion = current.online_version;
-      }
+      onlineRead.summary(state, current);
       if (state.recovery_pending !== current.recovery_pending) {
         state.recovery_pending = current.recovery_pending;
         if (state.recovery_pending) notice(errors.recovery_pending, true);
         else if (messageBox.textContent === errors.recovery_pending) notice("");
       }
       var previous = state.guard && state.guard.phase;
-      // Lightweight disabled status omits topology. Retain the last full
-      // probe until refresh; enabling always validates it again on the router.
+      // Only a full probe has topology. Its eligibility depends on service state.
       state.guard =
-        previous === "disabled" &&
+        !accessChanged && previous === "disabled" &&
         current.guard &&
         current.guard.phase === "disabled"
           ? state.guard
           : current.guard;
-      if (previous !== (state.guard && state.guard.phase))
+      var phaseChanged = previous !== (state.guard && state.guard.phase);
+      if (phaseChanged || accessChanged) resources.invalidate("guard", state);
+      if (phaseChanged)
         backgroundRefresh = true;
-      if (accessChanged || previous !== (state.guard && state.guard.phase)) {
+      if (accessChanged || phaseChanged) {
         syncControls();
         schedulePoll();
       } else if (activeTab === "guard" && syncTabControls) syncTabControls();
       renderStatus();
       // A slow details request must not hold the summary polling slot. Newer
       // summaries invalidate its result while the per-resource slot deduplicates.
-      refreshOnline();
+      onlineRead.refresh();
       if (
         !formEdited &&
         state.guard &&
@@ -630,7 +606,7 @@
           };
           await complete(confirmation, readerOpen);
         }
-      } else if (previous !== (state.guard && state.guard.phase) && !modal) {
+      } else if ((phaseChanged || accessChanged) && !modal) {
         if (activeTab === "guard") renderTab();
       }
       // Preserve both unsaved fields and their revision. Refresh once the

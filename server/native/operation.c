@@ -47,7 +47,11 @@ static J *settings_capture(J *settings) {
     if(!json_object_is_type(settings,json_type_object)) return NULL;
     J *allowed=settings_defaults(),*out=json_object_new_object();
     json_object_object_foreach(settings,key,value) {
-        size_t limit=!strcmp(key,"routes") ? 128 : !strcmp(key,"dns") ? 3 : 0;
+        if(!strcmp(key,"routes") && field_eq(settings,"route_mode","all")) {
+            json_object_object_add(out,key,json_object_new_array());
+            continue;
+        }
+        size_t limit=!strcmp(key,"routes") ? SETTINGS_ROUTE_LIMIT : !strcmp(key,"dns") ? SETTINGS_DNS_LIMIT : 0;
         if(limit) {
             if(!array_limit(value,limit)) goto invalid;
             for(size_t i=0;i<json_object_array_length(value);i++)

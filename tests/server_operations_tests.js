@@ -9,11 +9,11 @@ function transport(fetch) {
   vm.runInNewContext(apiSource, scope);
   return scope.window.OcservEasyAPI({ base: "/easy", token: "fixture", apiVersion: 10 });
 }
-function client(request, saved, storage) {
+function client(request, saved, storage, delays = []) {
   const values = saved || new Map();
   const context = { window: {}, Uint8Array, crypto: require("node:crypto").webcrypto,
     sessionStorage: storage || { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) },
-    setTimeout: fn => queueMicrotask(fn) };
+    setTimeout: (fn, ms) => { delays.push(ms); queueMicrotask(fn); } };
   vm.runInNewContext(source, context);
   return context.window.OcservEasyOperations(request, { base: "/easy" });
 }
@@ -113,6 +113,18 @@ async function main() {
     assert.equal((await interrupted.resume()).effect, "done");
     assert.equal(posts, 1);
   }
-  console.log(JSON.stringify({ passed: 16, boundary: "Actual v10 frontend fetch and receipt client; no network writes" }));
+  for (const permanent of [true, false]) {
+    const delays = [], code = permanent ? 'operation_state_invalid' : 'network_error';
+    let writes = 0;
+    const broken = client(async (_, payload) => {
+      if (payload) { writes++; return {id: payload.operation_id, phase: 'running'}; }
+      throw {code, uncertain: !permanent};
+    }, null, null, delays);
+    await assert.rejects(broken.mutate({action: 'settings'}), e => e.code === code);
+    assert.equal(writes, 1);
+    assert.deepEqual(delays, permanent ? [1500] : [1500, 3000, 6000, 10000]);
+    assert.equal(!!broken.pending(), !permanent);
+  }
+  console.log(JSON.stringify({ passed: 18, boundary: "Actual v10 frontend fetch and receipt client; no network writes" }));
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

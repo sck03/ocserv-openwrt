@@ -734,6 +734,60 @@ with sync_playwright() as pw:
     assert page.evaluate('window.downloadSignal.aborted')
     page.evaluate('window.restoreFetch()')
     checks.append('exports survive 20-second validation, time out at 30 seconds and cancel when leaving the page')
+    page.goto(args.url, wait_until='networkidle')
+    def tab(name):
+        page.get_by_role('tab', name=name, exact=True).click()
+
+    def save_address(host):
+        tab('客户端配置')
+        page.get_by_label('客户端实际连接的服务器地址', exact=True).fill(host)
+        page.get_by_role('button', name='保存客户端设置', exact=True).click()
+        expect(page.get_by_label('客户端实际连接的服务器地址', exact=True)).to_have_value('https://' + host)
+        tab('服务设置')
+
+    tab('服务设置')
+    dpd = page.get_by_label('断线检测间隔（秒）', exact=True)
+    dpd.fill('90')
+    save_address('merged.example.com:10443')
+    expect(dpd).to_have_value('90')
+    address = page.get_by_label('员工连接地址', exact=True)
+    expect(address).to_have_value('https://merged.example.com:10443')
+    mode = page.get_by_label('流量路由方式', exact=True)
+    mode.select_option('split')
+    page.get_by_label('VPN 路由', exact=True).fill('\n'.join(f'10.60.{n}.0/24' for n in range(129)))
+    mode.select_option('all')
+    save = page.get_by_role('button', name='保存并应用', exact=True)
+    with page.expect_request('**/easy/action') as planned:
+        save.click()
+    values = json.loads(parse_qs(planned.value.post_data)['payload'][0])['settings']
+    assert values['routes'] == [] and values['dpd'] == '90'
+    with page.expect_response('**/easy/data'):
+        page.get_by_role('dialog').get_by_role('button', name='确认', exact=True).click()
+    expect(dpd).to_have_value('90')
+    checks.append('cross-tab save merges disjoint edits and full mode drops hidden split routes before preview and apply')
+    address.locator('xpath=ancestor::details').locator('summary').click()
+    address.fill('local.example.com:10443')
+    save_address('saved.example.com:10443')
+    expect(save).to_be_disabled()
+    page.get_by_role('button', name='使用已保存的值', exact=True).click()
+    expect(address).to_have_value('https://saved.example.com:10443')
+    expect(save).to_be_enabled()
+    checks.append('an edit to a shared field needs explicit conflict resolution')
+
+    tab('VPN 专用上网')
+    enable = page.get_by_role('button', name='开启', exact=True)
+    expect(enable).to_be_enabled()
+    summary = page.request.get(args.url + 'easy/status').json()
+    guard = page.request.get(args.url + 'easy/guard-status').json()
+    page.route('**/easy/status', lambda route: route.fulfill(json=summary))
+    page.route('**/easy/guard-status', lambda route: route.fulfill(json=guard))
+    for running in (False, True):
+        summary['data']['running'] = running
+        guard['data'].update(available=running, allowed_actions=['enable'] if running else [])
+        with page.expect_response('**/easy/guard-status'):
+            page.clock.run_for(3000)
+        expect(enable).to_be_enabled(enabled=running)
+    checks.append('disabled Guard eligibility refreshes in both directions when service status changes')
     assert not errors, errors
     browser.close()
 report = {'passed': len(checks), 'checks': checks, 'browser_errors': errors}

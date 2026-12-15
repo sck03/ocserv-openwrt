@@ -1,4 +1,4 @@
-"""Exercise v4 summary/list demand and stale-response ownership in a real browser."""
+"""Exercise summary/list demand and stale-response ownership in a real browser."""
 import argparse
 import json
 from pathlib import Path
@@ -110,20 +110,60 @@ with sync_playwright() as pw:
     resolve(2, stale)
     page.wait_for_function('onlineReads.length === 4')
     expect(page.get_by_role('cell', name='192.0.2.6', exact=True)).to_have_count(0)
+    rows.extend(dict(rows[0], id=str(i), name=f'guest{i}', ip=f'198.51.100.{i}') for i in range(10, 60))
     resolve(3, online_payload(status))
     expect(page.get_by_role('cell', name='192.0.2.7', exact=True)).to_be_visible()
     checks.append('an older list cannot roll back a newer summary and one refetch reconciles it')
 
+    actions = page.locator('#easy-online tbody button')
+    actions.first.focus()
     rows[0]['ip'] = '192.0.2.8'
     page.clock.run_for(5000)
     page.wait_for_function('onlineReads.length === 5')
+    expect(actions.first).to_be_focused()
+    expect(actions.first).to_be_disabled()
+    expect(page.locator('.easy-presence').first).to_have_text('未知')
+    page.locator('#easy-online tbody button').first.evaluate('b => b.click()')
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    checks.append('late details retain row focus but block old connection actions')
+    page.locator('#easy-online').get_by_role('button', name='下一页').click()
+    expect(actions).to_have_count(1)
+    expect(actions.first).to_be_disabled()
+    search = page.get_by_label('搜索在线账号或 IP')
+    search.fill('guest13')
+    expect(actions.first).to_be_disabled()
+    actions.first.evaluate('b => b.click()')
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    search.fill('')
+    checks.append('paging and filtering cannot re-enable actions from a superseded snapshot')
     page.evaluate('onlineReads[4].reject(new Error("fixture unavailable"))')
     expect(page.locator('.easy-online-error')).to_be_visible()
     expect(page.locator('#easy-online tbody button')).to_have_count(0)
     page.evaluate('window.fetch = normalFetch')
     page.clock.run_for(5000)
     expect(page.get_by_role('cell', name='192.0.2.8', exact=True)).to_be_visible()
+    expect(actions.first).to_be_enabled()
     checks.append('failed list requests remove stale actions and recover from the next summary')
+    search.fill('guest13')
+    page.evaluate('window.retainedSearch = document.querySelector("#easy-online input")')
+    actions.first.click()
+    rows[:] = [row for row in rows if row['name'] != 'guest13']
+    requests.clear()
+    page.get_by_role('dialog').get_by_role('button', name='确认').click()
+    expect(page.get_by_role('dialog')).to_have_count(0)
+    expect(actions).to_have_count(0)
+    expect(search).to_have_value('guest13')
+    assert len(requests) == 1 and page.evaluate('retainedSearch.isConnected')
+    search.fill('')
+    expect(actions).to_have_count(50)
+    checks.append('disconnect reloads details once and preserves the current account panel and filter')
+    rows.clear()
+    requests.clear()
+    page.clock.run_for(5000)
+    expect(page.locator('#easy-online tbody button')).to_have_count(0)
+    expect(page.locator('.easy-presence').first).to_have_text('离线')
+    assert not requests
+    checks.append('zero-count summary clears old actions and badges without fetching details')
     assert not errors, errors
     browser.close()
 

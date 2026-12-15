@@ -238,6 +238,7 @@ const Profile *Application::selected() const {
 bool Application::reload(const std::string &id) {
     if (storage_pending()) {
         reload_pending_ = true;
+        update_timer();
         return false;
     }
     reload_pending_ = false;
@@ -326,13 +327,13 @@ void Application::update_controls() {
 void Application::watch_network() {
     network_watch_.window = window_;
     network_watch_.message_pending.store(false);
-    ULONG results[] = {
+    const NETIO_STATUS results[] = {
         NotifyIpInterfaceChange(AF_UNSPEC, interface_changed, &network_watch_, FALSE,
                                 &network_notifications_[0]),
         NotifyUnicastIpAddressChange(AF_UNSPEC, address_changed, &network_watch_, FALSE,
                                      &network_notifications_[1]),
         NotifyRouteChange2(AF_UNSPEC, route_changed, &network_watch_, FALSE, &network_notifications_[2])};
-    for (ULONG result : results)
+    for (const auto result : results)
         if (result != NO_ERROR) {
             log_.append(t(L"网络变化通知不可用：", L"Network change notifications unavailable: ") +
                         system_error(result));
@@ -380,6 +381,11 @@ void Application::minimize() {
 }
 void Application::update_timer() {
     if (!window_) return;
+    if (!connection_.active() && !preferences_writer_.pending(true) && !reload_pending_ && !network_change_at_) {
+        if (timer_interval_) KillTimer(window_, 1);
+        timer_interval_ = 0;
+        return;
+    }
     const UINT interval = connection_.active() && IsWindowVisible(window_) && !IsIconic(window_) ? 250 : 1000;
     if (interval != timer_interval_ && SetTimer(window_, 1, interval, nullptr))
         timer_interval_ = interval;
@@ -440,9 +446,6 @@ void Application::show_statistics(const Statistics &stats) {
     for (int i = 0; i < 7; ++i)
         label(InfoValue + i, values[i]);
 }
-void Application::drain_events() {
-    connection_.drain([this](Event event) { consume_event(std::move(event)); });
-}
 void Application::consume_event(Event event) {
     auto prefix =
         L"[session " + std::to_wstring(event.session_id) + L"/" + std::to_wstring(event.generation) + L"] ";
@@ -485,12 +488,9 @@ LRESULT Application::message(UINT message, WPARAM wparam, LPARAM lparam) {
         create_controls();
         return 0;
     }
-    if (message == SessionMessage) {
-        drain_events();
-        return 0;
-    }
     if (message == PreferencesSavedMessage) {
         preferences_saved();
+        update_timer();
         return 0;
     }
     if (message == NetworkMessage) {
@@ -526,7 +526,7 @@ LRESULT Application::message(UINT message, WPARAM wparam, LPARAM lparam) {
         }
         return 0;
     }
-    if (message == WM_TIMER) {
+    if (message == SessionMessage || (message == WM_TIMER && wparam == 1)) {
         if (connection_.dispatching())
             return 0;
         // Also recovers a failed PostMessage when the Windows queue was full.
@@ -534,6 +534,7 @@ LRESULT Application::message(UINT message, WPARAM wparam, LPARAM lparam) {
         preferences_saved();
         drain_network_change();
         if (finished) {
+            network_change_at_ = 0;
             update_controls();
             if (closing_ && !storage_pending()) {
                 DestroyWindow(window_);

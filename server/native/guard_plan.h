@@ -7,7 +7,7 @@ typedef struct {
     Config *uci;
     J *before; /* Raw config snapshots loaded into this private cursor. */
     File local,rule_template,proxy_template;
-    const char *nft_owner; /* Native activation only; legacy fixtures are unmarked. */
+    const char *nft_owner;
     bool rule_exists,was_running;
 } GuardPlanSource;
 

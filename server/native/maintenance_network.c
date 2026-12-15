@@ -54,7 +54,7 @@ bool install_firewall_plan(const File *ocserv,const File *firewall,File *candida
         if(ok) { validated=settings_validate(settings,error); ok=validated!=NULL; }
     }
     bool records_changed=false;
-    if(ok) ok=firewall_apply(&config,member(validated,"settings"),&records_changed,error) &&
+    if(ok) ok=firewall_apply(&config,member(validated,"settings"),NULL,&records_changed,error) &&
         (!records_changed || fail(error,"offloading_state_invalid")) && config_export(&config,"firewall",candidate,error);
     json_object_put(dns); json_object_put(routes); json_object_put(reserved); json_object_put(validated); json_object_put(settings); json_object_put(current);
     config_close(&config); return ok;

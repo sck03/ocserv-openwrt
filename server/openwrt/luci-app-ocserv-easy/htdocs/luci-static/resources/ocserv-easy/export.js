@@ -76,10 +76,10 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
     var save = mutationButton(
       t("保存客户端设置", "Save client settings"),
       function () {
-        if (!form.reportValidity()) return;
+        if (draft.conflicts.size || !form.reportValidity()) return;
         complete({
           action: "client_profile",
-          revision: revision,
+          revision: state.revision,
           server: server.value.trim(),
           cert_mode: trust.value,
           platform: platform.value,
@@ -110,7 +110,7 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
       compatibility.textContent = reason ? errorText({code: reason}) : "";
       var option = trust.selectedOptions[0];
       profile.disabled = isBusy() || downloading || !!reason || !option || option.disabled;
-      save.disabled = !writable() || profile.disabled;
+      save.disabled = !writable() || profile.disabled || !!draft.conflicts.size;
     }
     function selectPlatform() {
       var target = targets.find(function (item) { return item.id === platform.value; });
@@ -126,7 +126,6 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
     }
     platform.addEventListener("change", selectPlatform);
     trust.addEventListener("change", function () { trustHint.hidden = true; updateDownload(); });
-    selectPlatform();
     var form = element("form", {}, [
       field(t("目标客户端", "Target client"), platform,
         t("仅提供该客户端支持的证书方式。所有客户端均可导入版本 1 的 .vpn 公共配置。",
@@ -157,7 +156,8 @@ window.OcservEasyExport = function ({ t, element, field, fetchDownload, isBusy, 
       }),
       element("div", { className: "easy-buttons" }, [save, profile]),
     ]);
-    var revision = drafts.bind("export", {platform: platform, server: server, trust: trust}, form, state.revision);
+    var draft = drafts.bind("export", {platform: platform, server: server, trust: trust}, form);
+    server.addEventListener("change", updateDownload);
     selectPlatform();
     if (!state.certificates_ready)
       content.appendChild(

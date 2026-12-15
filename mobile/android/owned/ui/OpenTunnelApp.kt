@@ -193,7 +193,6 @@ fun OpenTunnelApp(
                         activeProfileId = settings.activeProfileId,
                         profiles = profiles,
                         appLanguage = settings.appLanguage,
-                        hapticFeedbackEnabled = settings.hapticFeedbackEnabled,
                         onSelectProfile = viewModel::selectProfile,
                         onEditProfile = { id ->
                             viewModel.setEditingProfileId(id)

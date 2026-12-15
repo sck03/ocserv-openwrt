@@ -12,6 +12,8 @@ void Application::save_preferences() {
     std::wstring reason;
     if (!preferences_writer_.request(preferences_, reason))
         error(window_, reason);
+    else
+        update_timer();
 }
 bool Application::flush_preferences(std::wstring &reason) {
     // A critical operation also provides one explicit retry after an earlier

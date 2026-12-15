@@ -82,10 +82,11 @@ public:
                                      (connecting || (!storagePending && available && hasProfile)));
         for (auto *widget : {servers, newButton, editButton, deleteButton, importButton, login, retryCheck})
             gtk_widget_set_sensitive(widget, !busy && !storagePending && !closing && (available || smoke));
-        gtk_widget_set_sensitive(editButton, !busy && !storagePending && !closing && hasProfile);
-        gtk_widget_set_sensitive(deleteButton, !busy && !storagePending && !closing && hasProfile);
+        const bool editable = !busy && !storagePending && !closing && available;
+        gtk_widget_set_sensitive(editButton, editable && hasProfile);
+        gtk_widget_set_sensitive(deleteButton, editable && hasProfile);
         gtk_widget_set_sensitive(login,
-                                 !busy && !storagePending && !closing && (hasProfile || !autoID.empty()));
+                                 editable && (hasProfile || !autoID.empty()));
         std::string loginLabel = "登录后自动连接所选服务器";
         if (client && !autoID.empty()) {
             if (auto *profile = nm_client_get_connection_by_uuid(client, autoID.c_str()))
@@ -169,9 +170,35 @@ public:
         refreshing = false;
         update();
     }
+    void serviceChanged() {
+        if (!window || closing) return;
+        if (client && nm_client_get_nm_running(client) && (!connection || !connection->initialized()) &&
+            !lansyra_auth_dialog().empty()) {
+            GError *failure = nullptr;
+            connection = std::make_unique<ConnectionController>(client, [this] { connectionChanged(); }, &failure);
+            g_clear_error(&failure);
+        }
+        if (!client || !nm_client_get_nm_running(client) || !connection || !connection->initialized()) {
+            error = "configuration";
+            transition("failed", "系统 VPN 服务不可用",
+                       "请启动 NetworkManager，并安装 network-manager-openconnect-gnome。");
+            return;
+        }
+        if (connection->restore(retryFailed)) {
+            startup = false;
+            selectedID = connection->state().profile;
+        }
+        reload();
+        connectionChanged();
+    }
     void connectionChanged() {
         if (!connection || !window)
             return;
+        if (!nm_client_get_nm_running(client) && !connection->busy()) {
+            update();
+            maybeClose();
+            return;
+        }
         const auto current = connection->state();
         error = current.error;
         std::string label, description;
@@ -487,19 +514,11 @@ public:
         }
         GError *failure = nullptr;
         client = nm_client_new(nullptr, &failure);
-        if (client && nm_client_get_nm_running(client) && !lansyra_auth_dialog().empty())
-            connection =
-                std::make_unique<ConnectionController>(client, [this] { connectionChanged(); }, &failure);
-        if (!client || !connection || !connection->initialized() || !nm_client_get_nm_running(client)) {
-            error = "configuration";
-            transition("failed", "系统 VPN 服务不可用",
-                       "请启动 NetworkManager，并安装 network-manager-openconnect-gnome。");
-        } else {
-            if (connection->restore(retryFailed)) {
-                startup = false;
-                selectedID = connection->state().profile;
-            }
-            reload();
+        g_clear_error(&failure);
+        if (client) {
+            g_signal_connect(client, "notify::nm-running", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
+                                 static_cast<Application *>(data)->serviceChanged();
+                             }), this);
             g_signal_connect(client, "connection-added",
                              G_CALLBACK((+[](NMClient *, NMRemoteConnection *, gpointer data) {
                                  static_cast<Application *>(data)->reload();
@@ -511,8 +530,7 @@ public:
                              })),
                              this);
         }
-        g_clear_error(&failure);
-        update();
+        serviceChanged();
     }
 };
 } // namespace

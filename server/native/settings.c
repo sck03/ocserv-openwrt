@@ -56,10 +56,8 @@ J *settings_read(J *config,J *dns,J *routes) {
     json_object_object_add(out,"dns",dns_values);json_object_object_add(out,"routes",route_values);
     return out;
 }
-J *dns_validate(const char *url,const char *ipv6_pool,J *addresses,Error *error) {
-    char host[254]="";
-    if(*url) { char *normalized=server_url(url,host,false,error);if(!normalized) return NULL;free(normalized); }
-    if(!array_limit(addresses,3)||!json_object_array_length(addresses)) { fail(error,"invalid_dns");return NULL; }
+J *dns_validate(const char *host,const char *ipv6_pool,J *addresses,Error *error) {
+    if(!array_limit(addresses,SETTINGS_DNS_LIMIT)||!json_object_array_length(addresses)) { fail(error,"invalid_dns");return NULL; }
     J *out=json_object_new_array();bool has_ipv4=false;
     for(size_t i=0;i<json_object_array_length(addresses);i++) {
         const char *address=string_value(json_object_array_get_idx(addresses,i));uint32_t v4;uint8_t v6[16];
@@ -135,7 +133,7 @@ static bool certificate_path(const char *value) {
     size_t n=strlen(value);return n<3||strcmp(value+n-3,"/..");
 }
 static J *routes_validate(J *input,bool enabled,Error *error) {
-    if(!array_limit(input,128)||!json_object_array_length(input)) { fail(error,"invalid_routes");return NULL; }
+    if(!array_limit(input,SETTINGS_ROUTE_LIMIT)||!json_object_array_length(input)) { fail(error,"invalid_routes");return NULL; }
     J *out=json_object_new_array();
     for(size_t i=0;i<json_object_array_length(input);i++) {
         const char *value=string_value(json_object_array_get_idx(input,i)),*mask;
@@ -200,7 +198,13 @@ J *settings_validate_plan(J *input,J *plan,Error *error) {
     const char *domain=get(out,"default_domain");
     if(*domain&&!domain_name(domain)) { fail(error,"invalid_domain");goto cleanup; }
     if(!certificate_path(get(out,"server_cert"))||!certificate_path(get(out,"server_key"))) { fail(error,"invalid_certificate_path");goto cleanup; }
-    dns=dns_validate(get(out,"easy_public_url"),ip6,member(input,"dns"),error);if(!dns) goto cleanup;
+    char host[254]="";
+    const char *url=get(out,"easy_public_url");
+    if(*url) {
+        char *normalized=server_url(url,host,error); if(!normalized) goto cleanup;
+        put_string(out,"easy_public_url",normalized); free(normalized);
+    }
+    dns=dns_validate(host,ip6,member(input,"dns"),error);if(!dns) goto cleanup;
     const char *mode=get(input,"route_mode");
     if(strcmp(mode,"all")&&strcmp(mode,"split")) { fail(error,"invalid_route_mode");goto cleanup; }
     routes=!strcmp(mode,"split") ? routes_validate(member(input,"routes"),*ip6!=0,error) : json_object_new_array();

@@ -1,6 +1,6 @@
 # Lansyra Android / iOS 客户端
 
-Lansyra 移动端当前版本为 **Android 0.4.2 / iOS 0.3.0**，使用 **OpenConnect / Cisco AnyConnect 协议**连接本项目的 ocserv。Android / iOS 默认安装标识为 `io.github.sck03.lansyra`。Android 使用 schema 4 的独立配置/设置文件和加密命名空间，不增加旧格式迁移层；旧格式请重新导入公共配置并填写凭据。iOS 与 macOS 共用 `client/apple` 中的地址、数据包与会话代码；桌面使用方法见[桌面说明](DESKTOP.md)。
+Lansyra 移动端当前版本为 **Android 0.4.5 / iOS 0.3.1**，使用 **OpenConnect / Cisco AnyConnect 协议**连接本项目的 ocserv。Android / iOS 默认安装标识为 `io.github.sck03.lansyra`。Android 使用 schema 4 的独立配置/设置文件和加密命名空间，不增加旧格式迁移层；旧格式请重新导入公共配置并填写凭据。iOS 与 macOS 共用 `client/apple` 中的地址、数据包与会话代码；桌面使用方法见[桌面说明](DESKTOP.md)。
 
 ## GitHub Actions 构建
 
@@ -16,6 +16,8 @@ Android 同时编译 `arm64-v8a`、`armeabi-v7a`、`x86_64` 并打入一个 APK�
 ## Android
 
 公共 `.vpn` 导入与编辑器共用支持的协议列表，不支持的协议不会写入配置。日志和应用流量快照仅在对应分页选定并进入前台后订阅；离开日志页保留有界历史，不再为不可见页面复制列表。
+
+Android 配置管理页的编辑与上移操作随界面语言显示，窄屏可换行。应用流量采集器按 UID 复用应用名称和包名列表，成员或标签改变时更新。没有桌面小组件时，隧道服务跳过小组件刷新，不改变通知和可见页面的采样需求。
 
 Android 使用隧道提供的 DNS。本项目服务端已移除客户端 DNS 分流，DNS/代理规则在路由器侧处理。取消正在准备的连接会将界面恢复为空闲。同一服务重复收到连接命令时复用当前会话，等待旧工作线程释放资源时使用通知唤醒。
 

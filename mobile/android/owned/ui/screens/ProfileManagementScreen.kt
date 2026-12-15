@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ProfileManagementScreen(
     activeProfileId: String, profiles: List<VpnProfile>, appLanguage: AppLanguage,
-    hapticFeedbackEnabled: Boolean,
     onSelectProfile: (String) -> Unit, onEditProfile: (String) -> Unit,
     onAddProfile: () -> Unit, onDeleteProfile: suspend (String) -> Unit,
     onExportConnection: suspend () -> String, onImportConnection: suspend (String) -> VpnProfile,
@@ -42,7 +41,7 @@ fun ProfileManagementScreen(
         scope.launch {
             try { action() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error = "操作失败，原配置已保留；请检查文件格式、存储和权限。 / Operation failed; original profiles retained." }
+            catch (_: Exception) { error = Strings.profileOperationFailed(appLanguage) }
             finally { busy = false }
         }
     }
@@ -65,16 +64,16 @@ fun ProfileManagementScreen(
     }
     Scaffold(topBar = {
         TopAppBar(title = { Text(Strings.profileManagementTitle(appLanguage)) },
-            navigationIcon = { TextButton(onClick = onBack, enabled = !busy) { Text("返回 / Back") } })
+            navigationIcon = { TextButton(onClick = onBack, enabled = !busy) { Text(Strings.back(appLanguage)) } })
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onAddProfile, enabled = !busy) { Text(Strings.addProfile(appLanguage)) }
-                    OutlinedButton(onClick = { importFile.launch("*/*") }, enabled = !busy) { Text("导入 .vpn") }
-                    OutlinedButton(onClick = { exportFile.launch("Lansyra.vpn") }, enabled = !busy && profiles.isNotEmpty()) { Text("导出所选") }
+                    OutlinedButton(onClick = { importFile.launch("*/*") }, enabled = !busy) { Text(Strings.importProfile(appLanguage)) }
+                    OutlinedButton(onClick = { exportFile.launch("Lansyra.vpn") }, enabled = !busy && profiles.any { it.id == activeProfileId }) { Text(Strings.exportSelected(appLanguage)) }
                 }
-                Text("公共配置不包含账号、密码或令牌。 / Public profiles contain no credentials.",
+                Text(Strings.publicProfileHint(appLanguage),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -87,14 +86,14 @@ fun ProfileManagementScreen(
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(profile.displayName, style = MaterialTheme.typography.titleMedium)
                             Text(profile.server, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row {
-                                TextButton(onClick = { onEditProfile(profile.id) }, enabled = !busy) { Text("编辑 / Edit") }
+                            FlowRow {
+                                TextButton(onClick = { onEditProfile(profile.id) }, enabled = !busy) { Text(Strings.editCredentials(appLanguage)) }
                                 TextButton(onClick = { deleting = profile }, enabled = !busy) { Text(Strings.delete(appLanguage)) }
                                 TextButton(onClick = {
                                     val reordered = profiles.toMutableList()
                                     java.util.Collections.swap(reordered, index, index - 1)
                                     onReorderProfiles(reordered)
-                                }, enabled = !busy && index > 0) { Text("↑") }
+                                }, enabled = !busy && index > 0) { Text(Strings.moveUp(appLanguage)) }
                             }
                         }
                     }

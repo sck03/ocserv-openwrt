@@ -92,9 +92,13 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
       element("h4", { text: t("带宽与资源预算", "Bandwidth and resource budget") }), resourceFields,
       element("p", { className: "easy-muted", text: t("每台设备实际限速取单设备上限与预算份额中的较小值。请给旁路由其他业务预留带宽；此处不限制 CPU 或内存。", "Each device uses the lower of its limit and budget share. Reserve bandwidth for other router services; CPU and memory are not capped here.") }),
     ]);
-    if (state.capacity) general.appendChild(element("p", { className: "easy-muted",
-      text: t("当前地址池可分配设备数：", "Current pool device capacity: ") + state.capacity.direct.clients +
-        (state.capacity.proxy ? t("（直连），", " (direct), ") + state.capacity.proxy.clients + t("（代理）", " (proxy)") : "") }));
+    if (state.capacity) {
+      var pools = state.capacity;
+      general.appendChild(element("p", { className: "easy-muted",
+        text: t("当前地址池可分配设备数：", "Current pool device capacity: ") + pools.total +
+          t("；直连 ", "; direct ") + pools.direct.cidr + " (" + pools.direct.clients + ")" +
+          (pools.proxy ? t("；代理 ", "; proxy ") + pools.proxy.cidr + " (" + pools.proxy.clients + ")" : "") }));
+    }
     var dns = element("textarea", {
       value: array(s.dns).join("\n"),
       required: true,
@@ -204,8 +208,8 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
           "easy_public_url",
           t("员工连接地址", "Employee connection address"),
           t(
-            "填写客户端可访问的 HTTPS 域名或 IP；外网用户应使用公网入口。",
-            "Use an HTTPS hostname or IP reachable by clients; remote users need a public endpoint.",
+            "与客户端配置共用。可填写域名或 IP 和端口，默认使用 HTTPS。",
+            "Shared with client profiles. Enter a host and optional port; HTTPS is implied.",
           ),
           { placeholder: "https://vpn.example.com:10443" },
         ),
@@ -263,17 +267,15 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
     inputs.account_policy.addEventListener("change", accessVisibility);
     inputs.proxy_mode.addEventListener("change", accessVisibility);
     accessVisibility();
-    // The form retains its original permission/revision snapshot. Background
-    // status changes cannot silently rebase an edited form; writes detect conflicts.
     function canSave() {
-      return !isBusy() && writable() && state.permissions.settings && state.settings_supported &&
+      return !draft.conflicts.size && !isBusy() && writable() && state.permissions.settings && state.settings_supported &&
         state.firewall_sync !== false && !(state.guard && state.guard.enabled);
     }
     var save = element("button", {
       type: "submit",
       className: "cbi-button cbi-button-apply",
       text: t("保存并应用", "Save and apply"),
-      disabled: !canSave(),
+      disabled: true,
     });
     var form = element("form", {}, [
       general,
@@ -291,11 +293,11 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
         save,
       ]),
     ]);
-    var revision = drafts.bind("settings", inputs, form, state.revision);
+    var draft = drafts.bind("settings", inputs, form), revision = state.revision;
     routeVisibility();
     accessVisibility();
     var draftVersion = 0, planning = false;
-    function edited() { ++draftVersion; }
+    function edited() { ++draftVersion; save.disabled = planning || !canSave(); }
     form.addEventListener("input", edited);
     form.addEventListener("change", edited);
     form.addEventListener("submit", async function (event) {
@@ -309,18 +311,10 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
           input.type === "checkbox" ? (input.checked ? "1" : "0") :
             input.type === "number" && input.value !== "" ? String(input.valueAsNumber) : input.value;
       });
-      values.dns = dns.value
-        .split(/\r?\n/)
-        .map(function (x) {
-          return x.trim();
-        })
-        .filter(Boolean);
-      values.routes = routes.value
-        .split(/\r?\n/)
-        .map(function (x) {
-          return x.trim();
-        })
-        .filter(Boolean);
+      function lines(value) { return value.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean); }
+      values.easy_public_url = values.easy_public_url.trim();
+      values.dns = lines(dns.value);
+      values.routes = values.route_mode === "split" ? lines(routes.value) : [];
       planning = true;
       save.disabled = true;
       var finish = function () {
@@ -347,9 +341,12 @@ window.OcservEasySettings = function ({ t, element, field, array, writable, isBu
           if (impact.offloading_preserved) changes.push(t("保留外部修改的流量加速选项", "preserve externally modified offloading options"));
           if (plan.capacity && plan.capacity.proxy && Number(values.max_clients) > Math.min(plan.capacity.direct.clients, plan.capacity.proxy.clients))
             changes.push(t("连接总上限高于单类地址池容量；直连/代理各自最多：", "The total exceeds an individual pool; direct/proxy capacities: ") + plan.capacity.direct.clients + "/" + plan.capacity.proxy.clients);
-          if (plan.bandwidth && (Number(values.budget_upload_kbps) || Number(values.budget_download_kbps)))
+          var rates = plan.bandwidth;
+          if (rates && (rates.upload.kbps || rates.download.kbps)) {
+            function pair(key) { return rates.upload[key] + "/" + rates.download[key]; }
             changes.push(t("每台设备有效上传/下载上限（kbit/s，0 为不限）：", "Effective upload/download per device (kbit/s, 0 unlimited): ") +
-              plan.bandwidth.upload.kbps + "/" + plan.bandwidth.download.kbps);
+              pair("kbps") + t("，满额合计：", ", at capacity: ") + pair("aggregate_kbps") + t("，预算：", ", budget: ") + pair("budget_kbps"));
+          }
           var description = changes.length ? t("本次操作将：", "This operation will: ") + changes.join(t("；", "; ")) + "。" : t("保存配置，无需重启服务。", "Save configuration without restarting services.");
           if (impact.next_start) description += t("VPN 参数将在下次启动时使用。", "VPN parameters will be used on its next start.");
           confirm(t("应用服务设置", "Apply service settings"), description,

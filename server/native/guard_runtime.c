@@ -52,11 +52,6 @@ static J *plan(Snapshot *snapshot,const char *peer,const char *token,const char 
     return next;
 }
 static const char *owner(J *state) { return string_value(member(state,"nft_owner")); }
-static bool accept(J *state,void *context,Error *error) {
-    (void)context;
-    /* Legacy Lua journals are readable but never rewritten or adopted. */
-    return owner(state)!=NULL || fail(error,"guard_state_invalid");
-}
 static bool prepare(J *state,void *context,Error *error) {
     GuardJob *job=context;
     if(!pending(true,error) || !guard_nft_available(NULL,error) || !snapshot_open(&job->snapshot,error)) return false;
@@ -109,7 +104,7 @@ static bool restore(J *state,bool boot,size_t *preserved,void *context,Error *er
 bool guard_runtime_step(bool boot,Error *error) {
     int lock=lease_acquire(WORK_ROOT "/lock",boot ? 100 : 1,100,error);
     if(lock<0) return false;
-    GuardJob job={0}; const GuardWorker worker={.root=GUARD_ROOT,.context=&job,.accept=accept,.prepare=prepare,.apply=apply,.restore=restore};
+    GuardJob job={0}; const GuardWorker worker={.root=GUARD_ROOT,.context=&job,.prepare=prepare,.apply=apply,.restore=restore};
     bool ok=maintenance_state_clear(error) && transaction_recover(boot,error) && guard_work_locked(&worker,boot,error);
     guard_stage_free(&job.stage); snapshot_close(&job.snapshot); lease_release(lock);
     return ok;
@@ -120,8 +115,8 @@ J *guard_action_locked(Snapshot *snapshot,J *request,const char *peer,Error *err
     if(!ipv4(peer,NULL)) { fail(error,"guard_admin_not_lan"); return NULL; }
     J *active=NULL;
     if(!guard_state_load(GUARD_ROOT,&active,error)) return NULL;
-    bool exists=active!=NULL,owned=!exists || accept(active,NULL,error);
-    json_object_put(active); if(!owned) return NULL;
+    bool exists=active!=NULL;
+    json_object_put(active);
     if(str_eq(command,"enable")) {
         if(exists) { fail(error,"busy"); return NULL; }
         if(!guard_watch_running()) { fail(error,"guard_worker_failed"); return NULL; }

@@ -25,6 +25,7 @@ static J *json(const char *source) {
 }
 static J *queued(void) {
     J *out=json("{\"version\":5,\"phase\":\"queued\",\"started\":false,\"was_running\":true,\"deadline\":240,\"token\":\"" TOKEN "\","
+        "\"nft_owner\":\"0123456789abcdef0123456789abcdef\","
         "\"info\":{\"proxy\":\"openclash\",\"lan\":\"192.0.2.1\",\"admin\":\"" ADMIN "\",\"pool\":\"198.51.100.0\",\"prefix\":24,\"account_policy\":false,\"udp_enabled\":true},"
         "\"before\":{\"ocserv\":\"private password archive\",\"dhcp\":false,\"firewall\":false,\"openclash\":false,\"nikki\":false,\"momo\":false},"
         "\"ops\":[{\"package\":\"firewall\",\"id\":\"defaults\",\"key\":\"flow_offloading\",\"before\":\"1\",\"after\":\"0\"},"
@@ -43,6 +44,7 @@ static void schema(void) {
     state=queued(); put_string(state,"version","5"); invalid(state);
     state=queued(); put_string(state,"token","not-a-token"); invalid(state);
     state=queued(); put_string(state,"nft_owner","not-an-owner"); invalid(state);
+    state=queued(); json_object_object_del(state,"nft_owner"); invalid(state);
     state=queued(); put_bool(member(state,"before"),"network",false); invalid(state);
     state=queued(); json_object_object_del(member(state,"before"),"firewall"); invalid(state);
     state=queued(); J *ops=member(state,"ops"); json_object_array_add(ops,json_clone(json_object_array_get_idx(ops,0))); invalid(state);
@@ -211,7 +213,7 @@ static void planning(const char *template_path) {
     GuardInfo info={0}; CHECK(guard_parameters(settings,net,empty,empty,ADMIN,&info,&err)); info.proxy=proxy_provider("nikki");
     char local[]="# kept\n device = custom\ndns = 192.0.2.1\nroute=192.0.2.0/24\nkeepalive = 60\n";
     char proxy[]="const lan_inbound_device = [];\n";
-    GuardPlanSource source={.uci=&c,.before=before,.was_running=true,
+    GuardPlanSource source={.uci=&c,.before=before,.was_running=true,.nft_owner="0123456789abcdef0123456789abcdef",
         .local={.data=local,.length=strlen(local),.exists=true},.proxy_template={.data=proxy,.length=strlen(proxy),.exists=true}};
     CHECK(file_read(template_path,FILE_LIMIT,&source.rule_template,&err) && source.rule_template.exists);
     J *plan=guard_make_plan(&source,&info,TOKEN,111,&err);
@@ -242,7 +244,6 @@ static void planning(const char *template_path) {
     CHECK(guard_merge_config(&c,plan,"openclash",true,&changed,&preserved,&err) && changed>0 && !preserved); json_object_put(plan);
     info.accounts=true;
     CHECK(pool4("203.0.113.0","255.255.255.0",&info.proxy_pool,&err));
-    source.nft_owner="0123456789abcdef0123456789abcdef";
     plan=guard_make_plan(&source,&info,TOKEN,111,&err); CHECK(plan && guard_state_validate(plan,&err));
     files=member(plan,"files"); rules=string_value(member(json_object_array_get_idx(files,1),"after"));
     CHECK(field_eq(plan,"nft_owner",source.nft_owner) && strstr(rules,"comment \"lansyra-guard:0123456789abcdef0123456789abcdef\";"));
@@ -265,9 +266,6 @@ static void persisted_phase(const char *root,const char *phase) {
     CHECK(guard_state_load(root,&state,&err) && field_eq(state,"phase",phase)); json_object_put(state);
 }
 static uint64_t fixture_now(void *context) { return ((Fixture *)context)->now; }
-static bool fixture_reject(J *state,void *context,Error *error) {
-    (void)state; (void)context; return fail(error,"guard_state_invalid");
-}
 static bool fixture_prepare(J *state,void *context,Error *error) {
     Fixture *f=context; persisted_phase(f->root,"queued"); CHECK(!flag(state,"started"));
     f->now+=f->prepare_delay; return !f->prepare_fails || fail(error,"config_check_failed");
@@ -288,9 +286,7 @@ static void worker(void) {
     CHECK(guard_work_locked(&job,false,&err) && !f.apply_count && !f.restore_count);
     CHECK(guard_queue_locked(root,q,&err));
     CHECK(!guard_queue_locked(root,q,&err) && str_eq(err.code,"busy")); err.code=NULL;
-    job.accept=fixture_reject;
-    CHECK(!guard_work_locked(&job,true,&err) && str_eq(err.code,"guard_state_invalid") && !f.apply_count && !f.restore_count);
-    persisted_phase(root,"queued"); err.code=NULL; job.accept=NULL;
+    persisted_phase(root,"queued");
     CHECK(guard_work_locked(&job,false,&err) && f.apply_count==1); persisted_phase(root,"pending");
     CHECK(guard_work_locked(&job,false,&err) && f.apply_count==1 && !f.restore_count);
     CHECK(!guard_control_locked(root,GUARD_CONFIRM,f.now,"192.0.2.123",TOKEN,&err) && str_eq(err.code,"guard_confirmation_expired")); err.code=NULL;

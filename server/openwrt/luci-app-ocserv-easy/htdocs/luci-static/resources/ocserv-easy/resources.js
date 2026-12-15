@@ -6,6 +6,11 @@
     var slots = { export: api.readSlot("client-status"), guard: api.readSlot("guard-status") };
     var values = new WeakMap();
     var interrupted = null;
+    function invalidate(name, state) {
+      slots[name].cancel();
+      var loaded = values.get(state);
+      if (loaded) delete loaded[name];
+    }
     function cancel() {
       interrupted = null;
       Object.values(slots).forEach(function (slot) { slot.cancel(); });
@@ -43,6 +48,6 @@
             onClick: stale ? reload : function () { render(name, state, container, draw); }}));
       });
     }
-    return {render: render, cancel: cancel, suspend: suspend, resume: resume};
+    return {render: render, cancel: cancel, suspend: suspend, resume: resume, invalidate: invalidate};
   };
 })();

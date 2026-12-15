@@ -12,8 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument('--url', default='http://127.0.0.1:22981/')
 parser.add_argument('--browser-channel', default='chrome')
+parser.add_argument('--steady-polls', type=int, default=30, help='Number of unchanged five-second summary cycles')
 parser.add_argument('--output', type=Path, default=ROOT / 'test-results/server-tables')
 args = parser.parse_args()
+if args.steady_polls < 1:
+    parser.error('--steady-polls must be positive')
 args.output.mkdir(parents=True, exist_ok=True)
 checks, errors = [], []
 with sync_playwright() as pw:
@@ -108,12 +111,35 @@ with sync_playwright() as pw:
     expect(online.locator('.easy-scroll')).to_be_focused()
     expect(online.locator('tbody tr')).to_have_count(50)
     checks.append('insertions reuse existing rows and a departed focused session returns focus to the scroll area')
-    page.evaluate('window.rowsBefore = createdRows')
-    for _ in range(30):
+    # Precompute the static summary so the fixture does not hash 4096 rows on every poll.
+    steady = summary_payload(status)
+    def fixed_summary(route):
+        route.fulfill(json=steady)
+    page.route('**/easy/status', fixed_summary)
+    page.evaluate('''() => {
+        window.rowsBefore = createdRows;
+        window.tableChanges = 0;
+        window.tableObserver = new MutationObserver(records => { tableChanges += records.length; });
+        document.querySelectorAll('#easy-accounts table, #easy-online table').forEach(table =>
+            tableObserver.observe(table, {subtree:true, childList:true, attributes:true, characterData:true}));
+        window.detailReads = 0;
+        window.steadyFetch = window.fetch;
+        window.fetch = (url, ...args) => {
+            if (url.endsWith('/online')) detailReads++;
+            return steadyFetch(url, ...args);
+        };
+    }''')
+    for _ in range(args.steady_polls):
         with page.expect_response('**/easy/status'):
             page.clock.run_for(5000)
-    assert page.evaluate('createdRows === rowsBefore')
-    checks.append('30 unchanged polls allocate no new rows after row replacement and reordering')
+    page.unroute('**/easy/status', fixed_summary)
+    counts = page.evaluate('''() => {
+        tableObserver.disconnect();
+        window.fetch = steadyFetch;
+        return {rows: createdRows - rowsBefore, tableChanges, detailReads};
+    }''')
+    assert not any(counts.values()), counts
+    checks.append(f'{args.steady_polls} unchanged polls allocate no rows, mutate no table DOM and fetch no details')
     online.get_by_role('button', name='断开', exact=True).first.click()
     dialog = page.get_by_role('dialog')
     expect(dialog).to_contain_text('account-0050')

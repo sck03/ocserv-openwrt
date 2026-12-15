@@ -32,9 +32,11 @@ sh install.sh
 
 先用原版本关闭 VPN 专用上网并完成恢复，同时处理未提交的 UCI 和所有安装、普通配置或卸载事务。旧 Lua 恢复记录必须用原版本处理，不能直接删除或由 C 后端接管。安排无在线 VPN 用户的维护窗口。原地升级保留受支持的 UCI、账号、证书和设置，不等于迁移旧事务格式。
 
-准备已安装的每个 Lansyra APK 的**完全相同版本**及其 `SHA256SUMS`，放在独立目录。旧版提供 ocserv、LuCI 两个 APK；C 版还须提供 `lansyra-backend`。普通升级使用 `sh install.sh --rollback-dir /path/to/previous`。需要在最终提交前检查或演练真实降级时，用 `sh install.sh --stage-upgrade /path/to/previous`，从同一套装运行 `sh install.sh --commit-upgrade` 提交，或运行 `sh install.sh --recover` 离线回退。暂存期间不要修改配置或重启设备；管理写入会被恢复门禁拒绝。
+仅支持从完整的原生三包安装原地升级。将 `ocserv`、`lansyra-backend`、`luci-app-ocserv-easy` 与已装版本**完全匹配**的三个 APK 和 `SHA256SUMS` 放在独立目录。旧 Lua 两包版不支持直接升级，须先备份并按[原版本卸载](UNINSTALL.md)，再全新安装。
 
-回退资料在停止旧服务前写入 `/etc/ocserv/easy-upgrade-pending`；升级失败会尝试离线恢复旧 APK 及运行/开机启用状态。失败或发现外部配置修改时保留现场；不要强制安装、删记录或直接覆盖备份。升级期间旧 Lua 运行依赖可暂留供回退，C 产品本身不调用这些依赖。成功后旧 APK 保存在安装前备份中。若确需清空重装，按[卸载说明](UNINSTALL.md)使用与已安装实现匹配的卸载工具。
+普通升级使用 `sh install.sh --rollback-dir /path/to/previous`。如需在提交前检查，用 `sh install.sh --stage-upgrade /path/to/previous`，从同一套装运行 `sh install.sh --commit-upgrade` 提交，或运行 `sh install.sh --recover` 离线回退。暂存期间不要修改配置或重启设备，管理写入会被拒绝。
+
+停服前将回退资料写入 `/etc/ocserv/easy-upgrade-pending`（升级记录格式 2）。旧格式必须用创建记录的安装器恢复；首次网络初始化使用独立记录。升级失败会尝试离线恢复原 APK、运行和开机启用状态。回退失败或发现外部修改时保留现场，不要强制安装、删记录或覆盖备份。提交后原 APK 保存在安装前备份中。
 
 ### 首次网络初始化
 

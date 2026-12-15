@@ -15,7 +15,7 @@ window.OcservEasyOperations = function (request, options) {
   }
   function pause(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
   async function follow(id, initial) {
-    var receipt = initial, deadline = Date.now() + 1200000;
+    var receipt = initial, deadline = Date.now() + 1200000, failures = 0;
     while (Date.now() < deadline) {
       if (receipt) {
         if (receipt.id !== id || !["queued", "running", "succeeded", "failed"].includes(receipt.phase))
@@ -26,15 +26,20 @@ window.OcservEasyOperations = function (request, options) {
           return receipt.result;
         }
       }
-      await pause(1500);
-      try { receipt = await request("operation?id=" + id); }
+      await pause(Math.min(1500 * (2 ** failures), 10000));
+      try {
+        receipt = await request("operation?id=" + id);
+        failures = 0;
+      }
       catch (error) {
-        if (!error.uncertain && ["operation_unknown", "forbidden"].includes(error.code)) {
+        if (!error.uncertain && ["operation_unknown", "forbidden", "operation_state_invalid", "bad_request"].includes(error.code)) {
           remember(null);
           throw error;
         }
-        if (error.code === "session_expired") throw error; // Re-authenticate before querying again.
-        receipt = null; // Read failures never resubmit the mutation.
+        // Keep ambiguous receipts for an explicit refresh, never replay a write.
+        if (!error.uncertain && !["network_error", "request_timeout", "invalid_response", "busy"].includes(error.code)) throw error;
+        if (++failures >= 4) throw error;
+        receipt = null;
       }
     }
     throw { code: "action_timeout" };
@@ -52,7 +57,7 @@ window.OcservEasyOperations = function (request, options) {
     catch (error) {
       // Only a definitive rejection proves the worker did not accept the write.
       if (!error.uncertain && ["forbidden", "bad_request", "busy", "stale_revision",
-        "maintenance_pending", "invalid_settings"].includes(error.code)) remember(null);
+        "maintenance_pending", "invalid_settings", "operation_state_invalid"].includes(error.code)) remember(null);
       throw error;
     }
     return follow(id, receipt);

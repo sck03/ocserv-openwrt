@@ -47,9 +47,11 @@ static void test_offloading(void) {
 }
 static void test_firewall(void) {
     Error error={0}; Config c={0}; open_config(&c); J *s=settings();
-    CHECK(!firewall_matches(&c,s,&error) && !error.code); CHECK(firewall_apply(&c,s,NULL,&error)); CHECK(firewall_matches(&c,s,&error));
+    J *flow=offloading_plan(&c,field_eq(s,"account_policy","1"),&error); CHECK(flow);
+    CHECK(!firewall_matches(&c,s,flow,&error) && !error.code); CHECK(firewall_apply(&c,s,flow,NULL,&error)); json_object_put(flow);
+    flow=offloading_plan(&c,field_eq(s,"account_policy","1"),&error); CHECK(firewall_matches(&c,s,flow,&error)); json_object_put(flow);
     CHECK(config_string(&c,"firewall","ocserv_account_policy","path","/etc/unrelated.nft",&error));
-    put_string(s,"account_policy","0"); CHECK(!firewall_apply(&c,s,NULL,&error) && str_eq(error.code,"firewall_section_conflict"));
+    put_string(s,"account_policy","0"); CHECK(!firewall_apply(&c,s,NULL,NULL,&error) && str_eq(error.code,"firewall_section_conflict"));
     CHECK(str_eq(config_get(&c,"firewall","ocserv_account_policy","path",NULL),"/etc/unrelated.nft"));
     json_object_put(s); config_close(&c);
 }
@@ -60,6 +62,9 @@ static void test_openclash(void) {
     CHECK(field_eq(member(plan,"marker"),"pool","10.77.0.0/24")); CHECK(!proxy_matches(&c,plan)); CHECK(proxy_apply(&c,plan,&error)); CHECK(proxy_matches(&c,plan)); json_object_put(plan);
     reload(&c,"openclash");
     plan=proxy_plan(&c,s,fixture_read,(void *)original,&error); CHECK(plan && proxy_matches(&c,plan)); json_object_put(plan);
+    CHECK(config_delete(&c,"openclash","lansyra_accounts","before_format",&error));
+    CHECK(!proxy_plan(&c,s,fixture_read,(void *)original,&error) && str_eq(error.code,"access_proxy_acl_conflict"));
+    error.code=NULL; CHECK(config_string(&c,"openclash","lansyra_accounts","before_format","1",&error));
     /* An external DNS change and unrelated ACLs survive disabling the policy. */
     CHECK(config_string(&c,"openclash","config","enable_redirect_dns","0",&error)); put_string(s,"account_policy","0");
     plan=proxy_plan(&c,s,fixture_read,(void *)original,&error); CHECK(plan && !member(plan,"marker")); CHECK(proxy_apply(&c,plan,&error)); CHECK(proxy_matches(&c,plan)); json_object_put(plan);

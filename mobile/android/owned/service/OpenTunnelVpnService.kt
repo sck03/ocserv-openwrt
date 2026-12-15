@@ -224,7 +224,7 @@ class OpenTunnelVpnService : VpnService(), TunnelHost {
         statistics?.close(); statistics = null
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        TunnelWidget.notifyAll(this)
+        if (VpnBus.widgetStatisticsPresent.value) TunnelWidget.notifyAll(this)
         stopSelf()
     }
 
@@ -338,11 +338,7 @@ class OpenTunnelVpnService : VpnService(), TunnelHost {
                             }
                         }
                     }
-                    val widgetInterval = if (getSystemService<PowerManager>()?.isInteractive == true) 5_000L else 30_000L
-                    if (stageChanged || now - lastWidgetTime >= widgetInterval) {
-                        lastWidgetTime = now
-                        TunnelWidget.notifyAll(this@OpenTunnelVpnService)
-                    }
+                    updateWidgets(now, stageChanged)
 
                     if (status.stage == ConnectionStage.CONNECTED) {
                         // Ask once for battery-opt exemption so Doze never
@@ -351,6 +347,14 @@ class OpenTunnelVpnService : VpnService(), TunnelHost {
                     }
                 }
         }
+    }
+
+    private fun updateWidgets(now: Long, stageChanged: Boolean) {
+        if (!VpnBus.widgetStatisticsPresent.value) return
+        val interval = if (getSystemService<PowerManager>()?.isInteractive == true) 5_000L else 30_000L
+        if (!stageChanged && now - lastWidgetTime < interval) return
+        lastWidgetTime = now
+        TunnelWidget.notifyAll(this)
     }
 
     private fun observePrompts() {

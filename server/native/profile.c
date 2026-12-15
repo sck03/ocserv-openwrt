@@ -20,7 +20,7 @@ J *client_targets(void) {
 void client_profile_free(ClientProfile *profile) { free(profile->url); *profile=(ClientProfile){0}; }
 bool client_profile_validate(J *config,J *dns,const char *server,const char *mode,const char *platform,ClientProfile *profile,Error *error) {
     *profile=(ClientProfile){0};
-    profile->url=server_url(server,profile->host,true,error); if(!profile->url) return false;
+    profile->url=server_url(server,profile->host,error); if(!profile->url) return false;
     unsigned index=0;
     while(index<3 && !str_eq(modes[index],mode)) index++;
     if(index==3) { fail(error,"invalid_cert_mode"); goto invalid; }
@@ -30,7 +30,7 @@ bool client_profile_validate(J *config,J *dns,const char *server,const char *mod
     while(target<sizeof(targets)/sizeof(targets[0]) && !str_eq(targets[target].id,platform)) target++;
     if(target==sizeof(targets)/sizeof(targets[0])) { fail(error,"unsupported_client_profile"); goto invalid; }
     J *read=settings_read(config,dns,NULL);
-    J *values=dns_validate(profile->url,string_member(read,"ip6addr",""),member(read,"dns"),error);
+    J *values=dns_validate(profile->host,string_member(read,"ip6addr",""),member(read,"dns"),error);
     json_object_put(read); if(!values) goto invalid; json_object_put(values);
     if(!(targets[target].modes&(1u<<index))) { fail(error,"unsupported_client_profile"); goto invalid; }
     profile->platform=targets[target].id; return true;

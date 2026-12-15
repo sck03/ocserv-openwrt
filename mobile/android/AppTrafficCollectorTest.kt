@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.After
@@ -105,12 +106,15 @@ class AppTrafficCollectorTest {
                 selectedPackages = setOf(shared.packageName)))
             collector.tick()
             assertEquals(mode == SplitTunnelMode.INCLUDE_SELECTED, collector.entries.value.single().isVpnRouted)
+            assertSame(entry.packageNames, collector.entries.value.single().packageNames)
         }
         val queries = fakeStats.bulkQueries
         collector.loadApps(listOf(chromeMeta))
         assertEquals(queries, fakeStats.bulkQueries)
         collector.tick()
         assertEquals(120L, collector.entries.value.single().totalBytes)
+        assertEquals(listOf(chromeMeta.packageName), collector.entries.value.single().packageNames)
+        assertEquals(chromeMeta.label, collector.entries.value.single().label)
     }
 
     @Test fun recycledUidWithoutAnySharedPackageGetsANewBaseline() = runTest(testDispatcher) {

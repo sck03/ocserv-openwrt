@@ -30,7 +30,6 @@ run() { "$helper" run "$@"; }
 pending=/etc/ocserv/easy-install-pending
 network=/etc/ocserv/easy-install-network
 upgrade=/etc/ocserv/easy-upgrade-pending
-pin=.lansyra-rollback-runtime
 init=/etc/init.d/ocserv
 guard=/etc/init.d/ocserv-easy-guard
 for path in /etc/ocserv /etc/config/ocserv "$pending" "$network" "$upgrade"; do
@@ -103,12 +102,8 @@ check_backup_path() {
     case "$suffix" in ''|*[!a-zA-Z0-9]*) return 1 ;; esac
     [ -d "$1" ] && [ ! -L "$1" ]
 }
-drop_pin() {
-    apk info -e "$pin" >/dev/null 2>&1 || return 0
-    apk del "$pin"
-}
 rollback_upgrade() {
-    [ -d "$upgrade" ] && [ "$(cat "$upgrade/format")" = 1 ] || return 1
+    [ -d "$upgrade" ] && [ "$(cat "$upgrade/format")" = 2 ] || return 1
     saved=$(cat "$upgrade/backup") && check_backup_path "$saved" || return 1
     boot=$(cat "$upgrade/boot") && was_running=$(cat "$upgrade/running") && guard_boot=$(cat "$upgrade/guard") &&
         guard_running=$(cat "$upgrade/guard-running") || return 1
@@ -123,9 +118,7 @@ rollback_upgrade() {
     set -- "$upgrade"/*.apk
     check_apk_plan --no-network "$@" && apk add --no-network --allow-untrusted "$@" || return 1
     local_apk luci-app-ocserv-easy "$upgrade"/luci-app-ocserv-easy-*.apk && local_apk ocserv "$upgrade"/ocserv-*.apk || return 1
-    if [ -f "$upgrade/legacy" ] && apk info -e lansyra-backend >/dev/null 2>&1; then
-        apk del lansyra-backend || return 1
-    fi
+    local_apk lansyra-backend "$upgrade"/lansyra-backend-*.apk || return 1
     cmp -s /etc/config/ocserv "$saved/ocserv.uci" || return 1
     set_vpn_state "$boot" "$was_running" || return 1
     if [ -x "$guard" ]; then
@@ -134,11 +127,10 @@ rollback_upgrade() {
         else run 185 "$guard" stop && wait_state ocserv-easy-guard 0 || return 1; fi
     elif [ "$guard_running" = 1 ] || [ "$guard_boot" = enable ]; then return 1; fi
     run 20 /etc/init.d/rpcd restart || return 1
-    drop_pin || return 1
     mv "$upgrade" "$saved/rolled-back" && sync
 }
 commit_upgrade() {
-    [ -d "$upgrade" ] && [ "$(cat "$upgrade/format")" = 1 ] || return 1
+    [ -d "$upgrade" ] && [ "$(cat "$upgrade/format")" = 2 ] || return 1
     saved=$(cat "$upgrade/backup") && check_backup_path "$saved" || return 1
     was_running=$(cat "$upgrade/running") || return 1
     local_apk lansyra-backend "$PWD"/lansyra-backend-*.apk &&
@@ -146,7 +138,6 @@ commit_upgrade() {
     cmp -s /etc/config/ocserv "$saved/ocserv.uci" && wait_state ocserv "$was_running" && wait_state ocserv-easy-guard 1 || return 1
     mv "$upgrade" "$saved/previous-apks" || return 1
     armed=0; sync
-    drop_pin || echo "原版本回退辅助依赖未清理，可检查后运行 apk del $pin。" >&2
 }
 plan=$(mktemp /tmp/lansyra-apk-plan.XXXXXX)
 stage=''
@@ -196,9 +187,8 @@ if [ "$fresh" = 0 ]; then
     [ -n "$previous" ] || fail '原地升级须使用 --rollback-dir 提供与已安装版本完全匹配的原 APK。'
     (cd "$previous" && sha256sum -c SHA256SUMS >/dev/null) || fail '回退套装校验失败。'
     local_apk luci-app-ocserv-easy "$previous"/luci-app-ocserv-easy-*.apk && local_apk ocserv "$previous"/ocserv-*.apk || fail '回退包与已安装的版本不一致。'
-    if apk info -e lansyra-backend >/dev/null 2>&1; then
-        local_apk lansyra-backend "$previous"/lansyra-backend-*.apk || fail '回退 C 后端版本不一致。'
-    fi
+    apk info -e lansyra-backend >/dev/null 2>&1 || fail '仅支持原生三包安装的原地升级。'
+    local_apk lansyra-backend "$previous"/lansyra-backend-*.apk || fail '回退 C 后端版本不一致。'
     if running ocserv; then was_running=1; fi
     boot=disable; if run 10 "$init" enabled; then boot=enable; fi
 elif [ "$mode" = stage ]; then
@@ -217,7 +207,7 @@ if [ "$fresh" = 1 ]; then
     sync
 else
     stage=$(mktemp -d /etc/ocserv/.upgrade-XXXXXX)
-    printf '1\n' > "$stage/format"
+    printf '2\n' > "$stage/format"
     printf '%s\n' "$backup" > "$stage/backup"
     printf '%s\n' "$boot" > "$stage/boot"
     printf '%s\n' "$was_running" > "$stage/running"
@@ -225,18 +215,12 @@ else
     printf '%s\n' "$guard_boot" > "$stage/guard"
     guard_running=0; if running ocserv-easy-guard; then guard_running=1; fi
     printf '%s\n' "$guard_running" > "$stage/guard-running"
-    cp -p "$previous"/ocserv-*.apk "$previous"/luci-app-ocserv-easy-*.apk "$stage/"
-    if apk info -e lansyra-backend >/dev/null 2>&1; then cp -p "$previous"/lansyra-backend-*.apk "$stage/"; else : > "$stage/legacy"; fi
+    cp -p "$previous"/ocserv-*.apk "$previous"/luci-app-ocserv-easy-*.apk "$previous"/lansyra-backend-*.apk "$stage/"
     (cd "$stage" && sha256sum ./*.apk > SHA256SUMS)
     check_apk_plan --no-network "$stage"/*.apk || fail '当前设备不能离线安装回退 APK。'
     sync
     mv "$stage" "$upgrade"; stage=''; armed=1
     sync
-    if [ -f "$upgrade/legacy" ]; then
-        # Keep only the old VPN package's dependencies until rollback is no
-        # longer needed. Never bootstrap or use Lua in the new installer.
-        apk add --no-network --virtual "$pin" lua libuci-lua luci-lib-nixio luci-lib-jsonc luci-compat luci-lua-runtime
-    fi
     run 15 "$init" disable
     run 45 "$init" stop && wait_state ocserv 0 || fail '无法停止原 ocserv。'
     if [ -x "$guard" ]; then run 15 "$guard" disable; run 185 "$guard" stop; wait_state ocserv-easy-guard 0; fi

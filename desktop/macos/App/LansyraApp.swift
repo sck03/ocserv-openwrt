@@ -18,6 +18,12 @@ final class DesktopVPN: NSObject, ObservableObject {
     @Published var storageBusy = true
     @Published var connected = false
     @Published var loginEnabled = false
+    var loginLabel: String {
+        guard loginEnabled else { return "登录后自动启动并连接所选服务器" }
+        let target = UserDefaults.standard.string(forKey: "autoProfile")
+        let name = profiles.first { $0.id == target }?.name ?? "配置不可用"
+        return "登录后自动连接：\(name)"
+    }
     @Published var retryFailed = UserDefaults.standard.bool(forKey: "retryFailed") {
         didSet { UserDefaults.standard.set(retryFailed, forKey: "retryFailed") }
     }
@@ -93,6 +99,7 @@ final class DesktopVPN: NSObject, ObservableObject {
                 manager = active
                 let id = (active.protocolConfiguration as? NETunnelProviderProtocol)?.providerConfiguration?["profileID"] as? String
                 currentProfile = profiles.first { $0.id == id }
+                editor.select(currentProfile ?? VPNProfile())
                 epoch &+= 1
                 sessionID = UUID().uuidString
                 attempt = 1
@@ -103,7 +110,7 @@ final class DesktopVPN: NSObject, ObservableObject {
                 busy = false
                 if loginEnabled && storageReady,
                    let profile = profiles.first(where: { $0.id == UserDefaults.standard.string(forKey: "autoProfile") }) {
-                    editor.profile = profile
+                    editor.select(profile)
                     connect()
                 }
             }
@@ -414,7 +421,7 @@ struct ConnectionView: View {
                 }.disabled(vpn.busy || vpn.storageBusy)
                 Text("请使用管理员核实的服务器公钥指纹。支持 ocserv 用户名和密码认证。")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("登录后自动启动并连接", isOn: Binding(get: { vpn.loginEnabled }, set: vpn.setLogin)).disabled(vpn.busy || vpn.storageBusy)
+                Toggle(vpn.loginLabel, isOn: Binding(get: { vpn.loginEnabled }, set: vpn.setLogin)).disabled(vpn.busy || vpn.storageBusy)
                 Toggle("网络失败后重试（最多 3 次）", isOn: $vpn.retryFailed).disabled(vpn.busy || vpn.storageBusy)
                 HStack {
                     Circle().fill(vpn.connected ? Color.green : vpn.busy ? Color.blue : Color.secondary).frame(width: 8, height: 8)

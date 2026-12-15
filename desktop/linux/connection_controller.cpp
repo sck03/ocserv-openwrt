@@ -33,10 +33,6 @@ ConnectionController::ConnectionController(NMClient *client, std::function<void(
                              static_cast<ConnectionController *>(data)->changed_();
                          }),
                          this);
-    g_signal_connect(client_, "notify::nm-running", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
-                         static_cast<ConnectionController *>(data)->changed_();
-                     }),
-                     this);
 }
 ConnectionController::~ConnectionController() {
     if (retry_timer_)

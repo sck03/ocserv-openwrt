@@ -21,6 +21,12 @@ object Strings {
 
     // ── Screen Titles & Navigation ──────────────────────────────────────────
     fun profileManagementTitle(lang: AppLanguage): String = if (isChinese(lang)) "连接配置" else if (isRtl(lang)) "مدیریت پروفایل‌ها" else "Profile Management"
+    fun back(lang: AppLanguage) = if (isChinese(lang)) "返回" else if (isRtl(lang)) "بازگشت" else "Back"
+    fun importProfile(lang: AppLanguage) = if (isChinese(lang)) "导入 .vpn" else if (isRtl(lang)) "وارد کردن ‎.vpn" else "Import .vpn"
+    fun exportSelected(lang: AppLanguage) = if (isChinese(lang)) "导出所选" else if (isRtl(lang)) "صدور پروفایل انتخاب‌شده" else "Export selected"
+    fun moveUp(lang: AppLanguage) = if (isChinese(lang)) "上移" else if (isRtl(lang)) "انتقال به بالا" else "Move up"
+    fun publicProfileHint(lang: AppLanguage) = if (isChinese(lang)) "公共配置不包含账号、密码或令牌。" else if (isRtl(lang)) "پروفایل عمومی شامل نام کاربری، رمز عبور یا توکن نیست." else "Public profiles contain no username, password or token."
+    fun profileOperationFailed(lang: AppLanguage) = if (isChinese(lang)) "操作失败，请检查文件格式、存储和权限。" else if (isRtl(lang)) "عملیات انجام نشد. قالب فایل، فضای ذخیره‌سازی و مجوزها را بررسی کنید." else "Operation failed. Check the file format, storage and permissions."
     fun editProfileTitle(lang: AppLanguage, name: String): String = if (isChinese(lang)) (if (name.isBlank()) "新建配置" else "编辑“$name”") else
         if (isRtl(lang)) {
             if (name.isNotBlank()) "ویرایش «$name»" else "پروفایل جدید"

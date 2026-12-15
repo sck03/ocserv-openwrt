@@ -63,10 +63,10 @@ bool domain_name(const char *value) {
         } else if(!alnum_ascii((unsigned char)*p)&&*p!='-') return false;
     }
 }
-char *server_url(const char *value,char host[254],bool add_scheme,Error *error) {
+char *server_url(const char *value,char host[254],Error *error) {
     if(!plain_text(value,512)) { fail(error,"invalid_url"); return NULL; }
     Text full={0};
-    if(add_scheme&&!strstr(value,"://")) text_add(&full,"https://");
+    if(!strstr(value,"://")) text_add(&full,"https://");
     text_add(&full,value);
     char *out=text_take(&full);size_t n=strlen(out);
     if(n&&out[n-1]=='/') out[--n]=0;

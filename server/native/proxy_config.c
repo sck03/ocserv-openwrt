@@ -29,12 +29,8 @@ static void prior_save(J *row,const char *key,const char *value) {
     Text encoded={0}; text_format(&encoded,"value:%s",value); put_string(row,key,encoded.data); text_free(&encoded);
 }
 static const char *prior_get(J *row,const char *key) {
-    J *stored=member(row,key); const char *value=string_value(stored);
-    if(member(row,"before_format")) return field_eq(row,"before_format","1") && value && !strncmp(value,"value:",6) ? value+6 : NULL;
-    /* Shipped Lua persisted raw flags, including empty options on some UCI
-     * builds. Only these legacy scalar values can carry forward. */
-    if(!stored || (value && !*value)) return "";
-    return str_eq(value,"0") || str_eq(value,"1") || str_eq(value,"2") ? value : NULL;
+    const char *value=string_value(member(row,key));
+    return field_eq(row,"before_format","1") && value && !strncmp(value,"value:",6) ? value+6 : NULL;
 }
 
 const char *proxy_select(Config *config,J *settings,Error *error) {
@@ -215,29 +211,11 @@ J *proxy_restore_plan(Config *config,const ProxyProvider *provider,FileReader re
     fail(error,"bad_request"); return NULL;
 }
 static bool list_matches(J *current,J *expected) { J *value=list_without(current,NULL); bool same=json_object_equal(value,expected); json_object_put(value); return same; }
-static bool marker_matches(J *actual,J *expected,bool openclash) {
-    if(!actual || !expected || member(actual,"before_format")) return section_equal(actual,expected);
-    J *compat=json_clone(actual);
-    bool ok=compat!=NULL;
-    if(ok) {
-        put_string(compat,"before_format","1");
-        if(openclash) {
-            const char *prior=prior_get(actual,"dns_before");
-            if(prior) prior_save(compat,"dns_before",prior); else ok=false;
-        } else for(size_t i=0;ok && i<sizeof(options)/sizeof(*options);i++) {
-            char key[40]; snprintf(key,sizeof(key),"before_%s",options[i]);
-            const char *prior=prior_get(actual,key);
-            if(prior) prior_save(compat,key,prior); else ok=false;
-        }
-    }
-    ok=ok && section_equal(compat,expected);
-    json_object_put(compat); return ok;
-}
 bool proxy_matches(Config *config,J *plan) {
     if(!plan) return true;
     const char *name=string_member(plan,"name",""); bool openclash=!strcmp(name,"openclash"),same=true;
     J *marker=config_section(config,name,marker_id),*row=config_section(config,name,openclash ? "config" : "proxy");
-    if(!marker_matches(marker,member(plan,"marker"),openclash)) same=false;
+    if(!section_equal(marker,member(plan,"marker"))) same=false;
     if(openclash) {
         if(!list_matches(member(row,string_member(plan,"key","")),member(plan,"values")) || !list_matches(member(row,"wan_ac_black_ips"),member(plan,"destinations")) ||
            !str_eq(string_member(row,"enable_redirect_dns",""),string_member(plan,"dns",""))) same=false;

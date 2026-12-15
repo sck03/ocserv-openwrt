@@ -53,9 +53,9 @@ void PreferencesWriter::stop() {
     std::lock_guard<std::mutex> lock(mutex_);
     started_ = false;
 }
-bool PreferencesWriter::pending() const {
+bool PreferencesWriter::pending(bool include_result) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return dirty_ || writing_;
+    return dirty_ || writing_ || (include_result && result_pending_);
 }
 bool PreferencesWriter::ready() const {
     std::lock_guard<std::mutex> lock(mutex_);

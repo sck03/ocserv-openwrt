@@ -21,6 +21,6 @@ const char *guard_public_failure(const char *);
  * acting. trusted_peer is transport metadata, never part of an RPC payload. */
 bool guard_transition(J *,GuardEvent,uint64_t now,const char *trusted_peer,const char *token,Error *);
 GuardWork guard_next_work(J *,uint64_t now,bool boot,Error *);
-/* Reads legacy journals without modifying them. No live eligibility check. */
+/* Read-only projection of a validated journal. No live eligibility check. */
 J *guard_saved_status(const char *root,const char *trusted_peer,uint64_t now,bool include_last);
 #endif
