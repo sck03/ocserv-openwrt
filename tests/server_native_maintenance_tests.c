@@ -61,7 +61,8 @@ int main(void) {
     CHECK(strstr(candidate.data,"14443") && strstr(candidate.data,"14444") && strstr(candidate.data,"Keep me"));
     save(temp,"firewall",&candidate); save(temp,"ocserv",&config); file_free(&candidate);
     File clash=literal("config openclash 'config'\n\toption enable '0'\n\toption enable_redirect_dns '2'\n\tlist wan_ac_black_ips '192.168.1.0/24'\n\tlist lan_ac_black_ips '10.77.0.0/24'\n\tlist lan_ac_black_ips '172.16.0.0/24'\n"
-        "config lansyra_access 'lansyra_accounts'\n\toption mode '0'\n\toption added '1'\n\toption home_added '1'\n\toption pool '10.77.0.0/24'\n\toption home '192.168.1.0/24'\n\toption dns_before '1'\n");
+        "config lansyra_access 'lansyra_accounts'\n\toption mode '0'\n\toption added '1'\n\toption home_added '1'\n\toption pool '10.77.0.0/24'\n\toption home '192.168.1.0/24'\n"
+        "\toption dns_before 'value:1'\n\toption before_format '1'\n");
     save(temp,"openclash",&clash);
     File template=literal("const lan_inbound_device = [\"vpns*\"]; /* Lansyra VPN ingress */\n/* keep */\n");
     save(temp,"nikki-template",&template);
@@ -72,6 +73,13 @@ int main(void) {
     CHECK(!strstr(result.data,"lansyra_accounts") && !strstr(result.data,"10.77.0.0/24") && strstr(result.data,"172.16.0.0/24") && strstr(result.data,"enable_redirect_dns '1'")); file_free(&result);
     result=load(temp,"nikki-template");
     CHECK(!strcmp(result.data,"const lan_inbound_device = [];\n/* keep */\n")); file_free(&result);
+    /* Never guess a saved DNS value when the marker has no format. */
+    File untagged=clash;
+    untagged.length=(size_t)(strstr(clash.data,"\toption before_format")-clash.data);
+    save(temp,"openclash",&untagged);
+    CHECK(!uninstall_network_stage(temp,&error) && str_eq(error.code,"access_proxy_acl_conflict"));
+    error=(Error){0};
+    result=load(temp,"openclash"); CHECK(file_equal(&result,&untagged)); file_free(&result);
     File collision=literal("config rule 'ocserv_vpn_entry'\n\toption name 'Unrelated rule'\n");
     CHECK(!install_firewall_plan(&config,&collision,&candidate,&error) && str_eq(error.code,"firewall_section_conflict"));
     error=(Error){0}; save(temp,"firewall",&collision);
