@@ -194,8 +194,12 @@ if [ "$fresh" = 0 ]; then
 elif [ "$mode" = stage ]; then
     fail '--stage-upgrade 仅适用于已安装设备。'
 fi
-apk update
-check_apk_plan "$@" || fail '安装计划未通过。'
+apk_network=--no-network
+if ! check_apk_plan "$apk_network" "$@"; then
+    apk_network=''
+    apk update
+    check_apk_plan "$@" || fail '安装计划未通过。'
+fi
 backup=$(mktemp -d /root/lansyra-before-install-XXXXXX)
 for name in ocserv firewall dhcp openclash nikki momo; do
     [ ! -f "/etc/config/$name" ] || cp -p "/etc/config/$name" "$backup/$name.uci"
@@ -225,7 +229,7 @@ else
     run 45 "$init" stop && wait_state ocserv 0 || fail '无法停止原 ocserv。'
     if [ -x "$guard" ]; then run 15 "$guard" disable; run 185 "$guard" stop; wait_state ocserv-easy-guard 0; fi
 fi
-apk add --allow-untrusted "$@"
+apk add ${apk_network:+"$apk_network"} --allow-untrusted "$@"
 local_apk lansyra-backend "$1" && local_apk luci-app-ocserv-easy "$2" && local_apk ocserv "$3" || fail 'APK 安装版本核对失败。'
 /usr/libexec/lansyra-backend --version
 [ "$fresh" = 1 ] || cmp -s /etc/config/ocserv "$backup/ocserv.uci" || fail '升级期间 ocserv UCI 文件发生变化，未覆盖。'

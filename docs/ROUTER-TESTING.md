@@ -49,6 +49,8 @@ C 主机回归由 `scripts/test-native-server.sh` 运行；`server_native_instal
 
 网络命名空间测试验证真实的加密、认证、隧道和转发路径，但客户端仍在同一台路由器中，不能替代 Windows/手机、外网接入、长期重连或吞吐压力验收。未配置 OpenClash/Nikki/Momo 时，实机只验证隔离预检拒绝和无副作用；需要现有可用节点才能执行真实代理流量和隔离验收。`router_vpn_tests.py --guard-enabled` 可以单独检查已确认开启的隔离状态。
 
+`router_vpn_tests.py --openconnect /绝对路径` 可指定已核验的临时客户端。测试使用独立连接脚本，客户端仍需匹配设备架构和现有共享库；测试完成后清理临时二进制。
+
 ## 原生候选的只读检查
 
 原生 API 10 诊断包不安装、不切换管理入口。在管理电脑核对 Actions 构件的 ZIP 摘要，再使用包内 `SHA256SUMS` 核对 APK 和 `BUILDINFO.json`。选对架构且确认固件共享库兼容后，仅把 APK 上传到测试设备的临时目录。不要运行 `apk add`、生产 `install.sh` 或重启服务。

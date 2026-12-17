@@ -37,7 +37,10 @@ class Installer(unittest.TestCase):
         self.script('bin/apk', '''
 state=$FIXTURE/state
 case "$1" in
-    update) exit 0 ;;
+    update)
+        printf 'apk update\\n' >> "$FIXTURE/trace"
+        [ "${FAIL_UPDATE:-0}" = 0 ] || exit 1
+        touch "$state/.updated" ;;
     info)
         for version in "$state"/* "$state"/.*; do
             [ -f "$version" ] || continue
@@ -47,7 +50,15 @@ case "$1" in
         exit 1 ;;
     add)
         shift
-        for item; do [ "$item" != --simulate ] || exit 0; done
+        simulate=0 offline=0
+        for item; do
+            case "$item" in --simulate) simulate=1 ;; --no-network) offline=1 ;; esac
+        done
+        if [ "$simulate" = 1 ]; then
+            [ "$offline:${NEED_DOWNLOAD:-0}" != 1:1 ] || [ -f "$state/.updated" ] || exit 1
+            exit 0
+        fi
+        [ "${REQUIRE_OFFLINE:-0}" != 1 ] || [ "$offline" = 1 ] || exit 1
         while [ "$#" -gt 0 ]; do
             case "$1" in
                 --*) ;;
@@ -166,6 +177,25 @@ esac
         self.assertFalse((self.root / 'state/ocserv-easy-guard.enabled').exists())
         self.assertEqual(self.version('lansyra-backend'), '0.18.0-r1')
         self.assertFalse(self.record.exists())
+        self.assertEqual(self.config.read_bytes(), b'account and settings fixture\n')
+
+    def test_complete_upgrade_stays_offline_when_repositories_are_unavailable(self):
+        self.stage(FAIL_UPDATE='1', REQUIRE_OFFLINE='1')
+        self.assertNotIn('apk update', (self.root / 'trace').read_text())
+        self.assertTrue(self.record.is_dir())
+        self.assertEqual(self.version('lansyra-backend'), '0.18.0-r2')
+
+    def test_missing_dependencies_refresh_repositories_before_installing(self):
+        self.stage(NEED_DOWNLOAD='1')
+        trace = (self.root / 'trace').read_text()
+        self.assertLess(trace.index('apk update'), trace.index('apk lansyra-backend'))
+        self.assertTrue(self.record.is_dir())
+
+    def test_unavailable_required_dependency_preserves_original_installation(self):
+        self.stage(NEED_DOWNLOAD='1', FAIL_UPDATE='1', ok=False)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(self.version('lansyra-backend'), '0.18.0-r1')
+        self.assertTrue((self.root / 'state/ocserv.running').exists())
         self.assertEqual(self.config.read_bytes(), b'account and settings fixture\n')
 
     def test_commit_preserves_original_stopped_state_and_archives_rollback(self):

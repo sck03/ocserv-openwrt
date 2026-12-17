@@ -24,7 +24,7 @@ cd /tmp/lansyra
 sh install.sh
 ```
 
-脚本校验 `SHA256SUMS` 和 `APK-ARCHITECTURES`，再预演依赖安装并备份配置；错架构或计划变更内核模块时停止。计划中的普通依赖应来自当前固件的可信软件源。备份位于 `/root/lansyra-before-install-*`，含私有材料，请限制访问并另存到管理电脑。
+脚本校验 `SHA256SUMS` 和 `APK-ARCHITECTURES`，再预演依赖安装并备份配置。依赖已满足时，使用 `--no-network` 预演并安装本地三包；缺少依赖才刷新软件源并预演联网安装。错架构或计划变更内核模块时停止。计划中的普通依赖应来自当前固件的可信软件源。备份位于 `/root/lansyra-before-install-*`，含私有材料，请限制访问并另存到管理电脑。
 
 安装、账号 CLI、管理页、Guard 和卸载共用 `/var/run/ocserv-easy/lock` 的 POSIX 文件锁。套装的静态 `lansyra-maintenance` 在安装 C 后端之前就能使用，不需要安装 Lua、nixio 或系统 `timeout`。已有维护操作时稍后重试；不要删除锁文件。
 

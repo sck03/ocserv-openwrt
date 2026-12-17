@@ -20,6 +20,7 @@ TRANSPORT_CHAIN_NAMES = ('input', 'mangle_prerouting', 'dstnat', 'mangle_output'
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--host', required=True)
+    parser.add_argument('--openconnect', default='openconnect', help='Client command or absolute path on the router')
     parser.add_argument('--username', default='root')
     parser.add_argument('--known-hosts', type=Path)
     parser.add_argument('--exercise', action='store_true')
@@ -152,7 +153,7 @@ fi''')
     def connect(dtls):
         stop_client()
         command('rm -f ' + shlex.quote(work + '/ready') + ' ' + shlex.quote(work + '/client.pid'))
-        argv = ['ip', 'netns', 'exec', ns, 'openconnect', '--protocol=anyconnect', '--non-inter',
+        argv = ['ip', 'netns', 'exec', ns, args.openconnect, '--protocol=anyconnect', '--non-inter',
                 '--passwd-on-stdin', '--user=' + account, '--servercert=' + pin,
                 '--script=' + work + '/vpnc.sh', '--interface=lansyra-qa', '--background',
                 '--pid-file=' + work + '/client.pid', '--no-proxy']
@@ -191,7 +192,7 @@ fi''')
             command(shlex.join(prefix + ['ping', '-c', str(packets), '-W', '2', gateway]))
 
     try:
-        command('command -v openconnect >/dev/null && ip netns list >/dev/null')
+        command('command -v ' + shlex.quote(args.openconnect) + ' >/dev/null && ip netns list >/dev/null')
         status, routes = command('ip route show ' + str(TRANSPORT))
         if routes.strip():
             raise RuntimeError('The reserved test transport subnet is already in use')
