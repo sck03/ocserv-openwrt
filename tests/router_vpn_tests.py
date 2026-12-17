@@ -94,7 +94,7 @@ def main():
 
     def sample_resources():
         _, output = command('''set -e
-read -r pid < /var/run/ocserv.pid
+pid=$(cat /var/run/ocserv.pid)
 case "$pid" in ''|*[!0-9]*) exit 1;; esac
 [ "$(readlink "/proc/$pid/exe")" = /usr/sbin/ocserv ]
 printf '%s ' "$(find "/proc/$pid/fd" -mindepth 1 -maxdepth 1 | wc -l)"
