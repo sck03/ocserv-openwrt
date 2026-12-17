@@ -102,7 +102,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build pkg-config libgtk-3-dev libnm-dev libsecret-1-dev glib-networking dbus-x11
       - run: cmake -S desktop/linux -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build/linux && ctest --test-dir build/linux --output-on-failure
   apple-storage:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
