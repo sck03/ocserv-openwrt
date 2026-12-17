@@ -1,0 +1,99 @@
+{
+  "date": "2026-12-17",
+  "source_commit": "bea5abdacd6829de9977a8cf38193afd1cde5865",
+  "github": {
+    "regression_run": 50056775383,
+    "regression_result": "success",
+    "regression_jobs": 7,
+    "arm64_build_run": 50047812303,
+    "arm64_build_result": "success",
+    "apk_build_commit": "4b62b99b7733d5d9a9a1cc65704046a22d89f518",
+    "artifact_sha256": "7fbbcaec1dd48baef10bbc84643bb8caa311bb3ee665830fef7cbe3f5b5aa9de",
+    "original_bundle_files_verified": 24,
+    "release_published": false
+  },
+  "fixes": [
+    "Use macos-15-intel after ARM64 runner capacity prevented job acquisition.",
+    "Read the ocserv PID file without requiring a trailing newline.",
+    "Prefer offline planning and installation when all native package dependencies are present."
+  ],
+  "device": {
+    "host": "192.168.19.254",
+    "model": "Phicomm N1",
+    "firmware": "OPL_FW4 For N1 v0.0.8",
+    "kernel": "6.12.66-flippy-94+",
+    "sdk_version": "25.12.6",
+    "sdk_target": "armsr/armv8",
+    "architecture": "aarch64_generic",
+    "backend": "0.18.0-r7",
+    "management_ui": "0.18.0-r7",
+    "ocserv": "1.6.1-r7",
+    "management_api": 10,
+    "running": true,
+    "autostart": true,
+    "online_count": 0,
+    "guard_phase": "disabled",
+    "recovery_pending": false,
+    "installed_packages": 628,
+    "kernel_modules_replaced": false,
+    "immutable_package_files_verified": 38,
+    "original_material_files_verified": 14,
+    "original_material_files_changed": [],
+    "original_accounts_and_settings_preserved": true,
+    "firewall_check_exit_code": 0
+  },
+  "validation": {
+    "installer_fixture_tests": 10,
+    "package_tests": 17,
+    "luci_http_api_groups": 18,
+    "direct_vpn_checks": 8,
+    "openclash_vpn_checks": 8,
+    "live_browser_checks": 7,
+    "browser_script_errors": 0,
+    "reconnect_cycles": 10,
+    "server_fd_samples": [13, 13, 13],
+    "server_rss_samples_kib": [3612, 3612, 3612],
+    "proxy_listener_counter_verified": true,
+    "temporary_accounts_and_network_resources_removed": true,
+    "certificate_export_test_endpoint": "https://OPLForN1:10443",
+    "public_endpoint_ca_name_mismatch_rejected": true,
+    "original_pin_configuration_preserved": true
+  },
+  "idle_observation": {
+    "samples_per_endpoint": 12,
+    "status_median_ms": 102.79,
+    "online_median_ms": 106.71,
+    "data_median_ms": 298.24,
+    "reencoded_json_bytes": {"status": 274, "online": 127, "data": 2283},
+    "ocserv_rss_kib": 3612,
+    "ocserv_fds": 13
+  },
+  "backups": {
+    "router_directory": "/root/lansyra-before-install-AlkgLB",
+    "local_directory": "artifacts/backups/n1-20261217-r7",
+    "committed_backup_sha256": "94447a64b803897cd9f496cc5d49508500ecfc4ca327fb79ab823e8e176f7560",
+    "r6_offline_rollback_apks_verified": true
+  },
+  "corrected_local_bundle": {
+    "path": "dist/Lansyra-server-ocserv-1.6.1-r7-openwrt-25.12.6-aarch64_generic-ui-0.18.0-r7-20261217-200041-offline-tools.zip",
+    "sha256": "a1ff3771f0f3e6d8a04596cdab9b4274166f836c5462eb51ff24421f5f685319",
+    "bytes": 1604508,
+    "verified_files": 25,
+    "apks_unchanged_from_original_artifact": true,
+    "installer_and_corresponding_recipe_source_updated": true
+  },
+  "cleanup": {
+    "owned_router_temporary_directories_removed": true,
+    "temporary_test_packages_removed": true,
+    "local_staging_directory_removed": false,
+    "local_staging_directory": "artifacts/deploy-20261217-r7",
+    "local_cleanup_rejection": "Automatic approval review: blocked by policy. No more specific reason was supplied.",
+    "evidence_directory": "artifacts/verification/n1-20261217-r7"
+  },
+  "boundaries": [
+    "VPN clients ran in separate network namespaces on the N1, rather than on external devices.",
+    "CA export used the installed certificate's covered name; the existing public endpoint continues to use Pin.",
+    "Idle observations include CGI and network time and do not establish long-term memory, throughput or mobile power improvements.",
+    "Guard remained disabled; this run did not repeat Guard enable or timeout recovery on the N1."
+  ]
+}
